@@ -305,7 +305,8 @@ public static class Ucl
         // BCA (eq. 2-58..2-61)
         int less = 0;
         foreach (var m in means) if (m < meanAll) less++;
-        double z0 = NormalDistribution.Quantile(less / (double)runs);
+        // same guard as the KM BCA (UclWithNd): Quantile(0) and Quantile(1) are undefined
+        double z0 = less == 0 ? -6.0 : less == runs ? 6.0 : NormalDistribution.Quantile(less / (double)runs);
         // Jackknife acceleration (eq. 2-61): the leave-one-out mean is
         // (S - x_i)/(n - 1), O(n) instead of O(n^2); the mean of the jackknife
         // means equals the sample mean, so meanAll stands for it.

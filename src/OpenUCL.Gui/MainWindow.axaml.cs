@@ -182,7 +182,7 @@ public partial class MainWindow : Window
 
             if (asLong)
             {
-                var options = new LongTableReadOptions { ColumnSeparator = ';' };
+                var options = new LongTableReadOptions();
                 doc.Table = LongTableReader.ReadTable(path, options);
                 doc.TableOptions = options;
                 var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

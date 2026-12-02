@@ -39,6 +39,39 @@ public class PackedSeriesReaderTests
         Assert.Equal(2.0, mw02.Observations[2].Value, 12);
     }
 
+    /// <summary>Plan 2.1 / audit [W7]: comma-separated CSVs and Italian decimal
+    /// commas are read without --col-sep / --value-sep.</summary>
+    [Fact]
+    public void Auto_detects_comma_columns_and_decimal_comma_values()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"openucl-sep-{Guid.NewGuid():N}.csv");
+        File.WriteAllText(path,
+            "point,parameter,values\n" +
+            "MW-01,TCE,1.2|<0.5|2.1\n" +
+            "MW-02,TCE,\"1,2;0,8;2,1\"\n");      // decimal commas, ';' between values
+        try
+        {
+            var s = PackedSeriesReader.ReadFile(path).ToList();
+            Assert.Equal(new[] { "MW-01", "MW-02" }, s.Select(x => x.PointId));
+            Assert.Equal(3, s[0].N);
+            Assert.True(s[0].Observations[1].IsNondetect);
+            Assert.Equal(new[] { 1.2, 0.8, 2.1 }, s[1].DetectedValues());
+
+            var table = LongTableReader.ReadTable(path);      // same detection for the long reader
+            Assert.Equal(new[] { "point", "parameter", "values" }, table.Columns);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Semicolon_wins_ties_and_pipe_is_never_a_column_separator()
+    {
+        Assert.Equal(';', PackedSeriesReader.DetectColumnSeparator("MW-01;TCE;1.2|0.8|2.1"));
+        Assert.Equal(',', PackedSeriesReader.DetectColumnSeparator("MW-01,TCE,1.2|0.8|2.1|3.3"));
+        Assert.Equal(';', PackedSeriesReader.DetectColumnSeparator("A;1,2"));
+        Assert.Equal('\t', PackedSeriesReader.DetectColumnSeparator("point\tparameter\tvalues"));
+    }
+
     [Fact]
     public void Detected_values_exclude_nondetects()
     {

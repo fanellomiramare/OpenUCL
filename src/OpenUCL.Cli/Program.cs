@@ -117,7 +117,7 @@ internal static class Program
             {
                 var packedOptions = new PackedSeriesReadOptions
                 {
-                    ColumnSeparator = ColumnSep ?? ';',
+                    ColumnSeparator = ColumnSep,
                     ValueSeparator = ValueSep,
                     HasHeader = !NoHeader,
                 };
@@ -126,7 +126,7 @@ internal static class Program
 
             var tableOptions = new LongTableReadOptions
             {
-                ColumnSeparator = ColumnSep ?? ';',
+                ColumnSeparator = ColumnSep,
                 HasHeader = !NoHeader,
                 NdFlagColumn = NdFlagColumn,
                 NdFlagValue = NdFlagValue,
@@ -506,7 +506,7 @@ internal static class Program
         bool isSpreadsheet = Path.GetExtension(spec.File).ToLowerInvariant() is ".xlsx" or ".xlsm" or ".xls";
         var tableOptions = new LongTableReadOptions
         {
-            ColumnSeparator = spec.ColumnSep ?? ';',
+            ColumnSeparator = spec.ColumnSep,
             HasHeader = !spec.NoHeader,
         };
         var table = isSpreadsheet || spec.LongFormat
@@ -1350,7 +1350,7 @@ internal static class Program
                 // two-column paired mode: the first selected column vs the second
                 var tableOptions = new LongTableReadOptions
                 {
-                    ColumnSeparator = spec.ColumnSep ?? ';',
+                    ColumnSeparator = spec.ColumnSep,
                     HasHeader = !spec.NoHeader,
                     NdFlagColumn = spec.NdFlagColumn,
                     NdFlagValue = spec.NdFlagValue,
@@ -1377,7 +1377,7 @@ internal static class Program
             {
                 var tableOptions = new LongTableReadOptions
             {
-                ColumnSeparator = spec.ColumnSep ?? ';',
+                ColumnSeparator = spec.ColumnSep,
                 HasHeader = !spec.NoHeader,
                 NdFlagColumn = spec.NdFlagColumn,
                 NdFlagValue = spec.NdFlagValue,
@@ -1516,7 +1516,7 @@ internal static class Program
         var spec = InputSpec.Parse(rest.ToArray());
         var tableOptions = new LongTableReadOptions
         {
-            ColumnSeparator = spec.ColumnSep ?? ';',
+            ColumnSeparator = spec.ColumnSep,
             HasHeader = !spec.NoHeader,
             NdFlagColumn = spec.NdFlagColumn,
             NdFlagValue = spec.NdFlagValue,
@@ -1705,7 +1705,7 @@ internal static class Program
               long / xlsx           ProUCL layout: one observation per row (--long, or .xlsx file)
 
             options:
-              --col-sep <char>      column separator (default ';')
+              --col-sep <char>      column separator (default: auto-detect ';' ',' tab)
               --value-sep <char>    packed value separator (default: auto-detect ';' '|' ',' tab)
               --no-header           the file has no header row
               --long                read the file in long format

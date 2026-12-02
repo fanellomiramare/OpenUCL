@@ -22,22 +22,23 @@ size is effectively bounded only by disk space (and each single series must fit 
 - Values inside a cell are separated by a **value separator**. Default: `;`
   (recommended inside Excel cells). In plain text files `|` is recommended as the default,
   because `;` commonly doubles as the CSV column separator in Italian/European locales.
-  The separator is always configurable and auto-detected when possible.
+  The separator is always configurable (`--value-sep`) and auto-detected otherwise,
+  like the column separator of the file (`;`, `,` or tab; `--col-sep` to force it).
 - **Nondetects** are written with a leading `<` followed by the detection/reporting limit:
   `<0.68`. This is equivalent to ProUCL's separate "ND flag" + "detection limit" columns.
   Note on the flag column: ProUCL auto-treats any column whose name starts with `d_`/`D_`
   as a nondetect flag column. OpenUCL does **not** auto-detect those columns (a parameter
   may legitimately start with "D"): the ND flag column, when present, must be designated
-  explicitly (`--nd-flag-col` on the command line, or the ND flag column selection in the
-  graphical interface).
-- **Missing values**: empty slots (`;;`), `NA`, or `NaN` are skipped and reported in the
+  explicitly (`--nd-flag-col` on the command line; the selection in the graphical
+  interface is coming in an upcoming release).
+- **Missing values**: empty slots (`;;`), `NA`, `ND` or `NaN` are skipped and reported in the
   output: the per-series rows expose the columns `N` (observations kept) and `ND`
   (nondetects), and the footer reads "nondetects included in N; stats on detected
   values only".
 - Decimal separator: `.` by default; `,` accepted when the value separator is not `,`.
-  With decimal commas, set the value separator explicitly (`--value-sep ';'` or
-  `--value-sep '|'`): the auto-detection counts characters and would take the
-  decimal commas for separators (`1,2;0,8;2,1` → error on `2;0`).
+  The auto-detection handles decimal commas (`1,2;0,8;2,1` → three values); only a
+  single value such as `1,5` is ambiguous (read as two values) — set `--value-sep`
+  in that case.
 
 ## Example (semicolon-separated CSV, packed)
 

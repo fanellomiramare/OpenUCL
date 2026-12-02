@@ -104,11 +104,13 @@ public static class LongTableReader
         using var reader = new StreamReader(path);
         string? line;
         int lineNumber = 0;
+        char? columnSep = opts.ColumnSeparator;
         while ((line = reader.ReadLine()) is not null)
         {
             lineNumber++;
             if (string.IsNullOrWhiteSpace(line)) continue;
-            var fields = PackedSeriesReader.SplitCsvLine(line, opts.ColumnSeparator);
+            columnSep ??= PackedSeriesReader.DetectColumnSeparator(line);
+            var fields = PackedSeriesReader.SplitCsvLine(line, columnSep.Value);
 
             if (columns is null)
             {

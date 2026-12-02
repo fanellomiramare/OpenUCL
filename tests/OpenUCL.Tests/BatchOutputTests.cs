@@ -143,4 +143,28 @@ public class BatchOutputTests
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
+
+    /// <summary>Audit 2026-11-18 [E4]: numeric-looking well IDs ("001", "1.10"
+    /// vs "1.1") were written as numbers and lost or merged in the XLSX.</summary>
+    [Fact]
+    public void Xlsx_keeps_numeric_looking_identifiers_as_text()
+    {
+        var dir = TempDir();
+        try
+        {
+            var batch = new OpenUCL.Cli.BatchRun(dir, "btv", "ids.csv", bundle: false);
+            batch.SetHeader("point", "parameter", "n");
+            batch.AddRow("001", "TCE", "5");
+            batch.AddRow("1.10", "TCE", "4");
+            batch.AddRow("1.1", "TCE", "4");
+            batch.Flush("btv ids.csv", 3);
+
+            var rows = MiniExcelLibs.MiniExcel
+                .Query(batch.SummaryXlsxPath, useHeaderRow: true, sheetName: "summary")
+                .Cast<IDictionary<string, object>>().ToList();
+            Assert.Equal(new object[] { "001", "1.10", "1.1" }, rows.Select(r => r["point"]).ToArray());
+            Assert.Equal(5.0, (double)rows[0]["n"], 10);   // statistics stay numeric
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
 }

@@ -125,7 +125,7 @@ internal sealed class BatchRun
         {
             var dict = new Dictionary<string, object>();
             for (int i = 0; i < _header.Length && i < row.Length; i++)
-                dict[_header[i]] = NumericOrText(row[i]);
+                dict[_header[i]] = IsIdColumn(_header[i]) ? row[i] : NumericOrText(row[i]);
             summary.Add(dict);
         }
         MiniExcel.SaveAs(SummaryXlsxPath, new Dictionary<string, object>
@@ -134,6 +134,9 @@ internal sealed class BatchRun
             ["run info"] = runInfo,
         });
     }
+
+    // Identifiers stay text: "001" must not become 1, nor "1.10" and "1.1" the same well (audit [E4]).
+    private static bool IsIdColumn(string header) => header is "point" or "parameter" or "comparison";
 
     /// <summary>Invariant numeric cell when the text parses as a double, else the text.</summary>
     private static object NumericOrText(string cell)

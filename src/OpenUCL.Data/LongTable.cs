@@ -3,8 +3,8 @@ namespace OpenUCL.Data;
 /// <summary>Options for reading a classic (long) layout table: one observation per row.</summary>
 public sealed class LongTableReadOptions
 {
-    /// <summary>CSV column separator. Default ';' (Italian/European). Ignored for .xlsx.</summary>
-    public char ColumnSeparator { get; init; } = ';';
+    /// <summary>CSV column separator. Null (default) = auto-detect from the first line. Ignored for .xlsx.</summary>
+    public char? ColumnSeparator { get; init; }
 
     public bool HasHeader { get; init; } = true;
 

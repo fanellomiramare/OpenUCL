@@ -5,8 +5,8 @@ namespace OpenUCL.Data;
 
 public sealed class PackedSeriesReadOptions
 {
-    /// <summary>Separator between columns of a line. Default ';' (Italian/European CSV).</summary>
-    public char ColumnSeparator { get; init; } = ';';
+    /// <summary>Separator between columns of a line. Null (default) = auto-detect from the first line.</summary>
+    public char? ColumnSeparator { get; init; }
 
     /// <summary>
     /// Separator between values packed inside the values cell.
@@ -35,16 +35,18 @@ public static class PackedSeriesReader
         using var reader = new StreamReader(path);
         string? line;
         int lineNumber = 0;
+        char? columnSep = opts.ColumnSeparator;
         while ((line = reader.ReadLine()) is not null)
         {
             lineNumber++;
             if (string.IsNullOrWhiteSpace(line)) continue;
+            columnSep ??= DetectColumnSeparator(line);
             if (opts.HasHeader && lineNumber == 1) continue;
 
             SeriesRecord record;
             try
             {
-                var fields = SplitCsvLine(line, opts.ColumnSeparator);
+                var fields = SplitCsvLine(line, columnSep.Value);
                 if (fields.Length < 3)
                     throw new FormatException($"expected at least 3 columns, found {fields.Length}");
                 record = ParseRow(fields, opts);
@@ -70,17 +72,50 @@ public static class PackedSeriesReader
         return new SeriesRecord(pointId, parameter, observations, skipped);
     }
 
-    private static char DetectValueSeparator(string cell)
+    /// <summary>
+    /// Column separator of a CSV line (header or first record): the candidate
+    /// (';', ',', tab) giving the most fields outside quotes, ';' on ties.
+    /// '|' is left out: it is the recommended packed VALUE separator.
+    /// </summary>
+    internal static char DetectColumnSeparator(string line)
     {
         char best = ';';
-        int bestCount = 0;
-        foreach (char candidate in AutoDetectSeparators)
+        int bestFields = 1;
+        foreach (char candidate in new[] { ';', ',', '\t' })
         {
-            int count = 0;
-            foreach (char c in cell) if (c == candidate) count++;
-            if (count > bestCount) { best = candidate; bestCount = count; }
+            int fields = SplitCsvLine(line, candidate).Length;
+            if (fields > bestFields) { best = candidate; bestFields = fields; }
         }
         return best;
+    }
+
+    /// <summary>
+    /// Value separator of a packed cell: the most frequent candidate whose split
+    /// gives only numbers, '<'-nondetects or missing markers. ',' is tried last
+    /// because it is also the decimal comma: "1,2;0,8" splits on ';' (before
+    /// this check ',' won on count and the cell failed on "2;0", audit [W7]).
+    /// A lone "1,5" stays ambiguous and splits on ','.
+    /// </summary>
+    private static char DetectValueSeparator(string cell)
+    {
+        var ranked = AutoDetectSeparators.Where(c => c != ',')
+            .Select(c => (Sep: c, Count: cell.Count(x => x == c)))
+            .Where(t => t.Count > 0)
+            .OrderByDescending(t => t.Count)
+            .Select(t => t.Sep).ToList();
+        if (cell.Contains(',')) ranked.Add(',');
+        foreach (char sep in ranked)
+            if (cell.Split(sep).All(TokenParses)) return sep;
+        return ranked.Count > 0 ? ranked[0] : ';';
+    }
+
+    private static bool TokenParses(string raw)
+    {
+        var token = raw.Trim().Trim('"').Trim();
+        if (token.Length == 0 || IsMissingMarker(token)) return true;
+        if (token[0] == '<') token = token[1..];
+        return double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+            || double.TryParse(token.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out _);
     }
 
     private static (List<ValueObservation> Observations, int Skipped) ParseValues(string cell, char separator)
