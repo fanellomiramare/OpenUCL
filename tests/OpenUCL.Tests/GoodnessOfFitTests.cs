@@ -147,10 +147,36 @@ public class GoodnessOfFitTests
         Assert.Equal(lf.CriticalValue(0.05), lf.CriticalValue(1.0 - 0.95), 12);
         Assert.Equal(lf.CriticalValue(0.10), lf.CriticalValue(1.0 - 0.90), 12);
         Assert.Equal(lf.CriticalValue(0.01), lf.CriticalValue(1.0 - 0.99), 12);
-        Assert.Equal(0.173584, lf.CriticalValue(1.0 - 0.95), 6);
+        Assert.Equal(0.1726, lf.CriticalValue(1.0 - 0.95), 6);       // Abdi-Molin table, n = 25 (#91)
         Assert.Equal(0.05, LillieforsResult.TabulatedAlpha(1.0 - 0.95));
         Assert.Equal(0.01, LillieforsResult.TabulatedAlpha(1.0 - 0.99));
         Assert.Equal(0.05, LillieforsResult.TabulatedAlpha(0.025));   // between levels: the 0.05 factor (noted on the sheets)
+    }
+
+    /// <summary>
+    /// Decision #91: n &lt;= 50 uses the Abdi and Molin (2007) Monte Carlo table
+    /// cited by TG 5.2 §2.2.1.3; above 50 their large-sample formula, which ProUCL
+    /// 5.2 live sheets match to the 7th decimal (FP campaign, 1% at n = 55/56).
+    /// TG Table 2-10 ("UCLs Suggested by ProUCL 5.0 and later", n = 24) prints the
+    /// 1% critical value 0.205 = table 0.2053.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 0.20, 0.3027)]     // first row
+    [InlineData(24, 0.01, 0.2053)]    // TG Table 2-10: 0.205
+    [InlineData(50, 0.20, 0.1030)]    // the paper's worked example (Pr = .20 at N = 50)
+    [InlineData(20, 0.05, 0.1920)]    // the paper's worked example quotes .192 at N = 20
+    public void Lilliefors_critical_values_follow_the_abdi_molin_table(int n, double alpha, double expected)
+    {
+        Assert.Equal(expected, new LillieforsResult(n, 0.1).CriticalValue(alpha), 12);
+    }
+
+    [Theory]
+    [InlineData(55, 0.01, 0.1376675)]   // ProUCL 5.2 live, FP ON (scheda H)
+    [InlineData(56, 0.01, 0.1364674)]   // ProUCL 5.2 live, FP ON (scheda F)
+    [InlineData(55, 0.10, 0.1089369)]   // ProUCL 5.2 live, FP ON (scheda H, lognormal)
+    public void Lilliefors_beyond_50_uses_the_large_sample_formula_like_ProUCL(int n, double alpha, double expected)
+    {
+        Assert.Equal(expected, new LillieforsResult(n, 0.1).CriticalValue(alpha), 7);   // ProUCL prints 7 decimals
     }
 
     [Fact]

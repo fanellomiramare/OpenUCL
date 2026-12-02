@@ -302,7 +302,7 @@ internal static class Program
         }
         Console.WriteLine(new string('-', 92));
         Console.WriteLine($"{series} series. S-W = Shapiro-Wilk (Royston AS R94); Lill = Lilliefors K-S");
-        Console.WriteLine("(D-crit for n<=50 uses the large-sample formula: ProUCL's exact Molin-Abdi table pending).");
+        Console.WriteLine("(D-crit: Abdi-Molin 2007 table for n<=50, their large-sample formula above n=50.)");
         if (largeN)
             Console.WriteLine("(S-W is performed for n <= 2000, the ProUCL range — TG 2.2.1.2; larger series are judged by Lilliefors alone.)");
         double lfAlpha = LillieforsResult.TabulatedAlpha(alpha);
