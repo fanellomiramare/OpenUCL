@@ -108,8 +108,10 @@ against live ProUCL 5.2 output (the golden tests embed the original sample data
 sets and run in full on every machine and in CI):
 
 - **Descriptive statistics** — batch over every series of a file (packed or long layout)
-- **Goodness of fit** — Shapiro-Wilk (Royston AS R94), Lilliefors K-S; gamma
-  Anderson-Darling and K-S with the Singh, Singh & Iaci critical values
+- **Goodness of fit** — Shapiro-Wilk (Royston AS R94), Lilliefors K-S (critical
+  values from the Abdi & Molin 2007 table cited by the Technical Guide for n ≤ 50,
+  their large-sample formula above); gamma Anderson-Darling and K-S with the
+  Singh, Singh & Iaci critical values
 - **UCLs/EPCs** — Student's t, modified-t, jackknife, CLT, adjusted CLT, Chebyshev,
   approximate and adjusted gamma, bootstrap (standard, percentile, BCA, bootstrap-t;
   seeded xoshiro256**, seed printed on every sheet), with and without nondetects
