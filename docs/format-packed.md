@@ -35,6 +35,9 @@ size is effectively bounded only by disk space (and each single series must fit 
   output: the per-series rows expose the columns `N` (observations kept) and `ND`
   (nondetects), and the footer reads "nondetects included in N; stats on detected
   values only".
+- Non-finite numbers (`Infinity`, or an overflow such as `1e999`) are not data: in the packed
+  format they stop the read with an error naming the token; in long-format files the cell is
+  skipped as missing.
 - Decimal separator: `.` by default; `,` accepted when the value separator is not `,`.
   The auto-detection handles decimal commas (`1,2;0,8;2,1` → three values); only a
   single value such as `1,5` is ambiguous (read as two values) — set `--value-sep`

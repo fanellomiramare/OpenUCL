@@ -91,7 +91,8 @@ agree to display precision; outside that range, OpenUCL remains exact. The
 Land, tolerance-factor, Shapiro-Wilk and percentile rows are golden-locked
 against live ProUCL 5.2 output at Full Precision (seven decimals),
 verification campaigns of November 2026; the Dixon row is checked against
-the published tables.
+the published tables. Shapiro-Wilk is the exception to "agree to display
+precision": there ProUCL's statistic itself is approximate (see its row).
 
 | Method | ProUCL 5.2 | OpenUCL |
 |---|---|---|
@@ -99,6 +100,7 @@ the published tables.
 | UTL tolerance factor K | tabulated for n ≤ 30 (2.309 vs exact 2.30929 at n = 24), Natrella approximation beyond (−0.28% vs exact at n = 56) | exact noncentral-t K for any n, confidence level and coverage — no table/approximation switch |
 | Dixon outlier test | tabulated critical values (historical tables, e.g. Gilbert 1987) | exact critical values by integration of order-statistic ratios (n ≤ 25, any α) |
 | Shapiro-Wilk W | Royston's 1982 approximation (AS 181, with Blom scores) — reproduced to 7 decimals on live ProUCL output, p-values included. For n > 20 its weights drift from the exact Shapiro-Wilk weights (largest weight +0.024 at n = 50), so W is off: silver n = 56 gives 0.2058 where the exact W is 0.1836. Conclusions can differ near the cut-off | Royston's 1995 revision (AS R94), the algorithm in R and scipy (identical to 7 decimals on 5 data sets): within 2·10⁻⁴ of the exact W (computed from the exact weights) on every data set checked |
+| Wilcoxon signed-rank | tabulated exact critical values for n ≤ 20, normal approximation above (Technical Guide §6.6.4, eq. 6-4) | exact up to n = 1000, the same normal approximation above |
 | Nonparametric percentile | Excel PERCENTILE.INC convention — while the TG's own worked example contradicts the TG text (it uses p·n) | same Excel convention as ProUCL, with the TG discrepancy documented |
 
 ## What OpenUCL computes today
@@ -133,11 +135,12 @@ sets and run in full on every machine and in CI):
   A series that cannot be analysed (e.g. all values identical) gets a summary
   row with the reason and the batch goes on
 - **Outlier tests** — Dixon (n ≤ 25) and Rosner (n ≥ 25)
-- **One-sample hypothesis tests** — Student's t, exact sign test, exact
-  Wilcoxon signed-rank
+- **One-sample hypothesis tests** — Student's t, exact sign test, Wilcoxon
+  signed-rank (exact up to n = 1000)
 - **Two-sample hypothesis tests** — Student's t (pooled), Satterthwaite,
   Wilcoxon-Mann-Whitney, F test, Gehan, Tarone-Ware (with nondetects)
-- **ANOVA & trend** — one-way ANOVA, Kruskal-Wallis, Mann-Kendall, Theil-Sen, OLS
+- **ANOVA & trend** — one-way ANOVA, Kruskal-Wallis, Mann-Kendall, Theil-Sen
+  (median of all pairwise slopes, up to n = 5000), OLS
 - **Historical methods** — MVUE of the lognormal mean (Finney/Bradu-Mundlak),
   Chebyshev (MVUE), Hall's skewness-adjusted bootstrap, Land's exact H-UCL
   (1975 conditional-t polar integration; ProUCL computes the same statistic by
