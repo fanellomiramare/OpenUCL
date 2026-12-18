@@ -1266,7 +1266,7 @@ internal static class Program
             try
             {
                 var w = OneSampleTests.WilcoxonSignedRank(detected, cs, !lowerTail, alpha);
-                sec.AddRow("Wilcoxon signed-rank (exact)", w.TestForm, F(w.Statistic), F(w.PValueOneSided), w.RejectNull ? "yes" : "no");
+                sec.AddRow(w.N <= OneSampleTests.WilcoxonExactMaxN ? "Wilcoxon signed-rank (exact)" : "Wilcoxon signed-rank (normal approx.)", w.TestForm, F(w.Statistic), F(w.PValueOneSided), w.RejectNull ? "yes" : "no");
                 wS = F(w.Statistic); wP = F(w.PValueOneSided); wR = w.RejectNull ? "yes" : "no";
             }
             catch (ArgumentException ex) { sec.AddRow("Wilcoxon signed-rank (exact)", "-", "-", "-", $"n/a: {ex.Message}"); warns.Add($"wilcoxon: {ex.Message}"); }
@@ -1645,7 +1645,10 @@ internal static class Program
 
             var slopes = sheet.AddSection("slopes");
             slopes.ColumnsAre("method", "slope", "extra");
-            slopes.AddRow("Theil-Sen", F(t.TheilSenSlope), "median of pairwise slopes");
+            bool senSkipped = double.IsNaN(t.TheilSenSlope);
+            if (senSkipped) warns.Add($"Theil-Sen not computed above n = {Trend.TheilSenMaxN}");
+            slopes.AddRow("Theil-Sen", F(t.TheilSenSlope),
+                senSkipped ? $"not computed above n = {Trend.TheilSenMaxN}" : "median of all pairwise slopes");
             slopes.AddRow("OLS slope", F(t.OlsSlope), $"intercept {F(t.OlsIntercept)}");
             slopes.AddRow("OLS R-squared", F(t.OlsR2), $"slope p (two-sided) = {F(t.OlsSlopePValue)}");
 
@@ -1655,7 +1658,7 @@ internal static class Program
             batch?.AddRow(s.PointId, s.Parameter, s.N.ToString(CultureInfo.InvariantCulture),
                 BatchRun.Num(t.MkS), BatchRun.Num(t.MkZ), BatchRun.Num(t.MkPValueTwoSided), t.MkTrend,
                 BatchRun.Num(t.TheilSenSlope), BatchRun.Num(t.OlsSlope), BatchRun.Num(t.OlsIntercept),
-                BatchRun.Num(t.OlsR2), "");
+                BatchRun.Num(t.OlsR2), warns.Count == 0 ? "" : $"{warns.Count}: {warns[0]}");
             series++;
         }
         if (batch is null)

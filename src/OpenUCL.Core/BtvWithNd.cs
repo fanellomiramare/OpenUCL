@@ -103,7 +103,7 @@ public static class BtvWithNd
         double uplWh = double.NaN, uplHw = double.NaN, pctWh = double.NaN, pctHw = double.NaN;
         double utlWh = double.NaN, utlHw = double.NaN, uslWh = double.NaN, uslHw = double.NaN;
         double kmGammaK = double.NaN, kmGammaTheta = double.NaN, pctGammaChi = double.NaN;
-        if (allPositive)
+        if (allPositive && km.Sd > 0)   // KM sd 0 (e.g. all detects equal): no gamma shape
         {
             kmGammaK = km.Mean * km.Mean / (km.Sd * km.Sd);        // TG 4.6.2 moments
             kmGammaTheta = km.Sd * km.Sd / km.Mean;

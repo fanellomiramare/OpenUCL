@@ -77,9 +77,18 @@ public static class OneSampleTests
     }
 
     /// <summary>
-    /// Exact Wilcoxon signed-rank test (section 6.6.4): ranks of |x - Cs| with zeros
+    /// Largest number of nonzero differences for which the Wilcoxon signed-rank
+    /// p-value is exact (O(n^3) dynamic programming, about 0.3 s at this size);
+    /// above it the TG eq. 6-4 normal approximation is used. ProUCL switches to
+    /// the normal approximation above n = 20.
+    /// </summary>
+    public const int WilcoxonExactMaxN = 1000;
+
+    /// <summary>
+    /// Wilcoxon signed-rank test (section 6.6.4): ranks of |x - Cs| with zeros
     /// discarded; ties share the average rank; W+ = sum of ranks of positive
-    /// differences; exact p-value by subset dynamic programming over the ranks.
+    /// differences; exact p-value by subset dynamic programming over the ranks
+    /// up to <see cref="WilcoxonExactMaxN"/>, normal approximation above.
     /// </summary>
     public static OneSampleTestResult WilcoxonSignedRank(ReadOnlySpan<double> data, double cs, bool upperTail, double alpha = 0.05)
     {
@@ -113,42 +122,67 @@ public static class OneSampleTests
             if (diffs[k].Diff > 0) { wPlus += ranks[k]; positives++; }
         }
 
-        // Exact null distribution of W+ over all 2^n sign assignments of the ranks,
-        // computed in half-rank units so tied (average) ranks stay integral
-        // (subset-sum DP; n is small — zeros are already discarded).
-        double totalWeight = Math.Pow(2.0, n);
-        var dist = new Dictionary<long, double> { [0] = 1.0 };
-        for (int k = 0; k < n; k++)
+        double p;
+        bool reject;
+        if (n <= WilcoxonExactMaxN)
         {
-            long rk = (long)Math.Round(ranks[k] * 2.0);
-            var next = new Dictionary<long, double>(dist.Count * 2);
-            foreach (var (w, cnt) in dist)
+            // Exact null distribution of W+ over all 2^n sign assignments of the ranks,
+            // in half-rank units so tied (average) ranks stay integral. Probabilities
+            // (halved at each step) instead of counts: 2^n overflows a double past n = 1023.
+            int maxHalf = n * (n + 1);
+            var dist = new double[maxHalf + 1];
+            dist[0] = 1.0;
+            int reach = 0;
+            for (int k = 0; k < n; k++)
             {
-                next[w] = next.GetValueOrDefault(w) + cnt;
-                next[w + rk] = next.GetValueOrDefault(w + rk) + cnt;
+                int rk = (int)Math.Round(ranks[k] * 2.0);
+                for (int w = reach; w >= 0; w--)
+                {
+                    double half = 0.5 * dist[w];
+                    dist[w] = half;
+                    dist[w + rk] += half;
+                }
+                reach += rk;
             }
-            dist = next;
-        }
-        long wKey = (long)Math.Round(wPlus * 2.0);
-        double atLeast = 0, atMost = 0;
-        foreach (var (w, cnt) in dist)
-        {
-            if (w >= wKey) atLeast += cnt;
-            if (w <= wKey) atMost += cnt;
-        }
-        double p = Math.Clamp(upperTail ? atLeast / totalWeight : atMost / totalWeight, 0.0, 1.0);
+            int wKey = (int)Math.Round(wPlus * 2.0);
+            double atLeast = 0, atMost = 0;
+            for (int w = 0; w <= reach; w++)
+            {
+                if (w >= wKey) atLeast += dist[w];
+                if (w <= wKey) atMost += dist[w];
+            }
+            p = Math.Clamp(upperTail ? atLeast : atMost, 0.0, 1.0);
 
-        // exact critical W+ at alpha (upper tail): smallest w whose upper tail <= alpha
-        double? critHalf = null;
-        double cum = 0;
-        foreach (var (w, cnt) in dist.OrderBy(kv => kv.Key))
-        {
-            cum += cnt / totalWeight;
-            if (cum >= 1.0 - alpha) { critHalf = w; break; }
+            // exact critical W+ at alpha (upper tail): smallest w whose upper tail <= alpha
+            int? critHalf = null;
+            double cum = 0;
+            for (int w = 0; w <= reach; w++)
+            {
+                cum += dist[w];
+                if (cum >= 1.0 - alpha) { critHalf = w; break; }
+            }
+            reject = upperTail
+                ? critHalf is not null && wKey >= critHalf
+                : p <= alpha;
         }
-        bool reject = upperTail
-            ? critHalf is not null && wPlus * 2.0 >= critHalf
-            : p <= alpha;
+        else
+        {
+            // Large-sample normal approximation with tie correction (TG 5.2 eq. 6-4).
+            double tieTerm = 0;
+            int g = 0;
+            while (g < n)
+            {
+                int h = g;
+                while (h + 1 < n && sortedAbs[h + 1].Abs == sortedAbs[g].Abs) h++;
+                double t = h - g + 1;
+                tieTerm += t * (t * t - 1.0);
+                g = h + 1;
+            }
+            double variance = n * (n + 1.0) * (2.0 * n + 1.0) / 24.0 - tieTerm / 48.0;
+            double z = (wPlus - n * (n + 1.0) / 4.0) / Math.Sqrt(variance);
+            p = Math.Clamp(upperTail ? 1.0 - NormalDistribution.Cdf(z) : NormalDistribution.Cdf(z), 0.0, 1.0);
+            reject = p <= alpha;
+        }
 
         return new OneSampleTestResult
         {

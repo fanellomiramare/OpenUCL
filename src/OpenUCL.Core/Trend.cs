@@ -12,7 +12,7 @@ public sealed record TrendResult
     public required string MkTrend { get; init; }         // "increasing" / "decreasing" / "no trend"
 
     // Theil-Sen
-    public required double TheilSenSlope { get; init; }   // median of pairwise slopes
+    public required double TheilSenSlope { get; init; }   // median of all pairwise slopes; NaN above Trend.TheilSenMaxN
 
     // OLS regression on time index (0-based)
     public required double OlsSlope { get; init; }
@@ -23,6 +23,13 @@ public sealed record TrendResult
 
 public static class Trend
 {
+    /// <summary>
+    /// Largest series for which the Theil-Sen slope is computed: it needs all
+    /// n(n-1)/2 pairwise slopes in memory (100 MB at this size). Above it the
+    /// slope is NaN; Mann-Kendall and OLS are still computed.
+    /// </summary>
+    public const int TheilSenMaxN = 5000;
+
     /// <summary>
     /// Mann-Kendall trend test, Theil-Sen slope and OLS regression against the
     /// observation order (time index 0..n-1). Requires at least 4 observations.
@@ -56,13 +63,21 @@ public static class Trend
             : pTwo <= 0.05 && s < 0 ? "decreasing"
             : "no trend";
 
-        // ---- Theil-Sen slope: median of the pairwise slopes ----
-        var slopes = new List<double>();
-        for (int i = 0; i < n - 1; i++)
-            for (int j = i + 1; j < n; j++)
-                if (x[j] != x[i]) slopes.Add((x[j] - x[i]) / (j - i));
-        slopes.Sort();
-        double sen = slopes.Count > 0 ? PercentileMedian(slopes) : 0.0;
+        // ---- Theil-Sen slope: median of ALL n(n-1)/2 pairwise slopes, zero
+        // slopes between equal values included (TG 5.2 section 10.2.2.1) ----
+        double sen = double.NaN;
+        if (n <= TheilSenMaxN)
+        {
+            var slopes = new double[n * (n - 1) / 2];
+            int m = 0;
+            for (int i = 0; i < n - 1; i++)
+                for (int j = i + 1; j < n; j++)
+                    slopes[m++] = (x[j] - x[i]) / (j - i);
+            Array.Sort(slopes);
+            sen = slopes.Length % 2 == 1
+                ? slopes[slopes.Length / 2]
+                : 0.5 * (slopes[slopes.Length / 2 - 1] + slopes[slopes.Length / 2]);
+        }
 
         // ---- OLS on the time index ----
         double tMean = (n - 1.0) / 2.0;
@@ -94,9 +109,4 @@ public static class Trend
         };
     }
 
-    private static double PercentileMedian(List<double> sorted)
-    {
-        int m = sorted.Count;
-        return m % 2 == 1 ? sorted[m / 2] : 0.5 * (sorted[m / 2 - 1] + sorted[m / 2]);
-    }
 }

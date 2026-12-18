@@ -114,8 +114,7 @@ public static class PackedSeriesReader
         var token = raw.Trim().Trim('"').Trim();
         if (token.Length == 0 || IsMissingMarker(token)) return true;
         if (token[0] == '<') token = token[1..];
-        return double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out _)
-            || double.TryParse(token.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+        return LongTable.TryParseDouble(token, out _);
     }
 
     private static (List<ValueObservation> Observations, int Skipped) ParseValues(string cell, char separator)
@@ -147,11 +146,8 @@ public static class PackedSeriesReader
 
     private static double ParseDouble(string token)
     {
-        // Invariant '.' first; then accept ',' as decimal separator.
-        if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
-            return v;
-        if (double.TryParse(token.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v))
-            return v;
+        // Invariant '.' first; then ',' as decimal separator; finite values only.
+        if (LongTable.TryParseDouble(token, out double v)) return v;
         throw new FormatException($"'{token}' is not a valid number");
     }
 

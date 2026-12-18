@@ -69,12 +69,20 @@ public sealed class LongTable
         };
     }
 
+    /// <summary>
+    /// Parses a finite number ('.' or ',' decimal). "NaN", "Infinity" and
+    /// overflowing tokens such as "1e999" are not numbers: they would otherwise
+    /// enter the statistics as NaN or infinite values.
+    /// </summary>
     internal static bool TryParseDouble(string token, out double value)
     {
-        if (double.TryParse(token, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out value))
+        if ((double.TryParse(token, System.Globalization.NumberStyles.Float,
+                 System.Globalization.CultureInfo.InvariantCulture, out value)
+             || double.TryParse(token.Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                 System.Globalization.CultureInfo.InvariantCulture, out value))
+            && double.IsFinite(value))
             return true;
-        return double.TryParse(token.Replace(',', '.'), System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out value);
+        value = 0;
+        return false;
     }
 }

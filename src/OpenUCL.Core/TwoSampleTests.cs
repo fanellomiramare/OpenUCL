@@ -171,8 +171,7 @@ public static class TwoSampleTests
         double sd = Math.Sqrt(Math.Max(variance, 0.0));
 
         // continuity correction by 0.5 toward the null in the direction of the test
-        double z = sd > 0 ? (upperTail ? u1 - 0.5 : u1 + 0.5) - n1 * n2 / 2.0 : 0.0;
-        z /= sd;
+        double z = sd > 0 ? ((upperTail ? u1 - 0.5 : u1 + 0.5) - n1 * n2 / 2.0) / sd : 0.0;
         double p = upperTail ? 1.0 - NormalDistribution.Cdf(z) : NormalDistribution.Cdf(z);
         p = Math.Clamp(p, 0.0, 1.0);
         double zCrit = NormalDistribution.Quantile(1.0 - alpha);
