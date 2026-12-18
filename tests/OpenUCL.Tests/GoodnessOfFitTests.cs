@@ -67,10 +67,10 @@ public class GoodnessOfFitTests
     // normalization subtracted the poly-adjusted weights instead of the
     // original Blom weights; after the fix our W matches R 4.6.2 and
     // scipy 1.17.1 exactly on every dataset (see the referee golden below).
-    // ProUCL's own W deviates from AS R94 in a different direction (e.g.
-    // silver n=56: ProUCL 0.2058465 vs canonical 0.1835390); conclusions
-    // agree at the sheet significance levels. This test guards against
-    // accidental algorithm changes.
+    // ProUCL's W is Royston's 1982 AS 181 approximation with Blom scores
+    // (decision #94: reproduced to 7 decimals on live output, e.g. silver
+    // n=56: 0.2058465), whose weights drift from the exact ones for n > 20.
+    // This test guards against accidental algorithm changes.
     [Fact]
     public void ShapiroWilk_regression_pin_n20()
     {
@@ -89,9 +89,10 @@ public class GoodnessOfFitTests
     /// (2026-11-16, decision #77): mtcars mpg n=32 (0.9695029), silver raw
     /// n=56 (0.1835390), silver logged (0.9527821), silver without the 560
     /// outlier n=55 (0.4029366), and the (0,1,2,100) n=4 probe (0.64550176).
-    /// ProUCL 5.2's own W deviates from the canonical algorithm in a
-    /// different direction than our pre-fix port did (e.g. silver: ProUCL
-    /// 0.2058465); documented deviation, conclusions agree.
+    /// The exact W (weights V⁻¹m/‖V⁻¹m‖ from numerically integrated normal
+    /// order-statistic moments, validated against the exact 1965 table at
+    /// n = 10 and 20; decision #94) is within 2e-4 of ours, while ProUCL's
+    /// AS 181 W is not (silver: exact 0.18361, ProUCL 0.2058465).
     /// </summary>
     [Fact]
     public void ShapiroWilk_matches_canonical_AS_R94_referee()
@@ -102,6 +103,9 @@ public class GoodnessOfFitTests
         Assert.Equal(0.9527821, GoodnessOfFit.ShapiroWilk(BtvUnitTests.Silver.Select(v => Math.Log(v)).ToArray()).W, 5); // R/scipy: 0.9527821
         Assert.Equal(0.4029366, GoodnessOfFit.ShapiroWilk(BtvUnitTests.Silver.Where(v => v != 560).ToArray()).W, 5); // R/scipy: 0.4029366
         Assert.Equal(0.64550176, GoodnessOfFit.ShapiroWilk(new double[] { 0, 1, 2, 100 }).W, 5); // R/scipy: 0.64550176
+        // Exact W (decision #94): silver 0.18361, silver logged 0.95277.
+        Assert.InRange(GoodnessOfFit.ShapiroWilk(BtvUnitTests.Silver).W, 0.18361 - 2e-4, 0.18361 + 2e-4);
+        Assert.InRange(GoodnessOfFit.ShapiroWilk(BtvUnitTests.Silver.Select(v => Math.Log(v)).ToArray()).W, 0.95277 - 2e-4, 0.95277 + 2e-4);
     }
 
     [Fact]
