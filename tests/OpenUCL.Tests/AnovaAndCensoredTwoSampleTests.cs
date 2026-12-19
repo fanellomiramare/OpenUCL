@@ -71,11 +71,11 @@ public class CensoredTwoSampleTestsCore
     {
         // 10 vs 10: bg = 10 x 5 (ranks 1..10, avg 5.5), site = 10 x 10 (ranks 11..20, avg 15.5)
         // TG score a(R) = 2R - N - 1 = 2R - 21: bg = -10, site = +10
-        // G = 10*10 / sqrt(20/100 * (10*100 + 10*100)) = 100 / sqrt(400) = 5.0
+        // G = 10*10 / sqrt(10*10/(20*19) * 2000) = sqrt(19), the largest |z| possible for N = 20
         var bg10 = Enumerable.Repeat(5.0, 10).Select(D).ToList();
         var site10 = Enumerable.Repeat(10.0, 10).Select(D).ToList();
         var g = CensoredTwoSample.Gehan(site10, bg10, upperTail: true);
-        Assert.Equal(5.0, g.Statistic, 10);
+        Assert.Equal(Math.Sqrt(19), g.Statistic, 10);
         Assert.True(g.RejectNull);
     }
 
@@ -95,10 +95,7 @@ public class CensoredTwoSampleTestsCore
     /// <summary>
     /// Golden: ProUCL 5.2 live output on Tarone-ware-data.xls (Comp n=8, 1 ND
     /// vs Bckgrnd n=6, 3 ND; run 2026-11-11): TW = 1.850, p = 0.0322, Reject;
-    /// our Tarone-Ware reproduces it exactly. NOTE on Gehan: our TG-prescribed
-    /// midrank Gehan gives G = 1.6591 while ProUCL's internal Gehan prints
-    /// 1.812 — a ProUCL-specific convention not documented in the Technical
-    /// Guide (Tarone-Ware, the preferred test, matches exactly).
+    /// our Tarone-Ware reproduces it exactly. Gehan: z = 1.812, p = 0.0350.
     /// </summary>
     [Fact]
     public void TaroneWare_comp_vs_bckgrnd_matches_ProUCL_live_output()
@@ -111,16 +108,17 @@ public class CensoredTwoSampleTestsCore
         Assert.Equal(0.0322, tw.PValueOneSided, 4);
         Assert.True(tw.RejectNull);
 
-        // regression anchor for our TG-exact Gehan (ProUCL prints 1.812)
         var g = CensoredTwoSample.Gehan(comp, bckgrnd, upperTail: true);
-        Assert.Equal(1.659119, g.Statistic, 5);
+        Assert.Equal(1.812, g.Statistic, 3);
+        Assert.Equal(0.0350, g.PValueOneSided, 4);
     }
 
     /// <summary>
     /// Golden: ProUCL 5.2 live output on WMW-with NDs.xls (Site n=11, 3 ND vs
     /// Background n=11, 3 ND; run 2026-11-11): TW = 1.022, p = 0.153, Do Not
-    /// Reject — our Tarone-Ware matches exactly; our Gehan (TG midranks)
-    /// gives 1.5377 while ProUCL prints 1.152 (same documented deviation).
+    /// Reject — our Tarone-Ware matches exactly. Gehan: ProUCL prints 1.152 because
+    /// it does not average the tied ranks (25 in both samples); averaged: 1.1866,
+    /// whichever sample comes first.
     /// </summary>
     [Fact]
     public void TaroneWare_site_vs_background_matches_ProUCL_live_output()
@@ -134,7 +132,20 @@ public class CensoredTwoSampleTestsCore
         Assert.False(tw.RejectNull);
 
         var g = CensoredTwoSample.Gehan(site, background, upperTail: true);
-        Assert.Equal(1.537680, g.Statistic, 5);
+        Assert.Equal(1.1866, g.Statistic, 4);
+        Assert.Equal(-g.Statistic, CensoredTwoSample.Gehan(background, site, upperTail: true).Statistic, 12);
+    }
+
+    /// <summary>Without nondetects Gehan is the Wilcoxon-Mann-Whitney test with tie
+    /// correction: R wilcox.test(x, y, exact = FALSE, correct = FALSE).</summary>
+    [Fact]
+    public void Gehan_without_nondetects_equals_R_wilcoxon()
+    {
+        var x = new double[] { 3, 5, 5, 7, 9, 9, 12, 15, 15, 20, 22 }.Select(D).ToList();
+        var y = new double[] { 1, 2, 3, 5, 5, 6, 7, 9, 10, 12 }.Select(D).ToList();
+        var g = CensoredTwoSample.Gehan(x, y, upperTail: true);
+        Assert.Equal(1.877075962, g.Statistic, 7);
+        Assert.Equal(0.030253842, g.PValueOneSided, 7);
     }
 }
 

@@ -2,8 +2,8 @@
 
 Small ready-made inputs for trying the OpenUCL command line. Every file is a valid
 packed-format input (see [the packed format documentation](../docs/format-packed.md));
-run the commands from the repository root, or download the example files from the
-release archives.
+run the commands from this folder. The release archives contain only the program, so
+download the files from here or clone the repository.
 
 | file | what it is | try it with |
 |---|---|---|

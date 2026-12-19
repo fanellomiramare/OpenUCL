@@ -23,7 +23,7 @@ public sealed record CensoredTwoSampleResult
 /// </summary>
 public static class CensoredTwoSample
 {
-    /// <summary>Gehan test (TG 6.9.2): midrank scores a(R) = 2R - N - 1.</summary>
+    /// <summary>Gehan test (TG 6.9.2): pairwise scores, a nondetect is below every detect >= its DL.</summary>
     public static CensoredTwoSampleResult Gehan(IReadOnlyList<ValueObservation> site,
         IReadOnlyList<ValueObservation> background, bool upperTail, double alpha = 0.05)
         => Compute(site, background, upperTail, alpha, taroneWare: false);
@@ -46,30 +46,27 @@ public static class CensoredTwoSample
             .OrderBy(t => t.Value)
             .ToArray();
 
-        // ---- Gehan: midrank scores a(R) = 2R - N - 1 over the pooled sample ----
-        double sumA = 0, sumA2 = 0;
-        double siteScoreSum = 0;
-        int i = 0;
-        while (i < total)
-        {
-            int j = i;
-            while (j + 1 < total && pooled[j + 1].Value == pooled[i].Value) j++;
-            double avg = (i + j) / 2.0 + 1.0;
-            double score = 2.0 * avg - total - 1.0;
-            for (int k = i; k <= j; k++)
-            {
-                sumA += score;
-                sumA2 += score * score;
-                if (pooled[k].h == 1) siteScoreSum += score;
-            }
-            i = j + 1;
-        }
-
         if (!taroneWare)
         {
-            double varianceTerm = total / (double)(m * n) * sumA2;
-            double g = varianceTerm > 0 ? siteScoreSum / Math.Sqrt(varianceTerm) : 0.0;
-            return BuildResult(n, m, "Gehan", g, upperTail, alpha);
+            // Gehan (1965) score of each observation: how many others are certainly below
+            // it minus how many are certainly above. It equals 2R - N - 1 with the censored
+            // ranks of Palachek et al. (1993), averaged over ties. ProUCL leaves tied ranks
+            // in listing order, so there z depends on which sample comes first.
+            double siteScoreSum = 0, sumSquares = 0;
+            foreach (var x in pooled)
+            {
+                double score = 0;
+                foreach (var y in pooled)
+                {
+                    if (x.IsDetect && (y.IsDetect ? y.Value < x.Value : y.Value <= x.Value)) score++;
+                    else if (y.IsDetect && (x.IsDetect ? x.Value < y.Value : x.Value <= y.Value)) score--;
+                }
+                sumSquares += score * score;
+                if (x.h == 1) siteScoreSum += score;
+            }
+            // Permutation variance, TG eq. 6-12.
+            double variance = m * (double)n * sumSquares / (total * (total - 1.0));
+            return BuildResult(n, m, "Gehan", variance > 0 ? siteScoreSum / Math.Sqrt(variance) : 0.0, upperTail, alpha);
         }
 
         // ---- Tarone-Ware (TG 6.9.3.2, steps 2-7) ----
