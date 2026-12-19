@@ -124,6 +124,16 @@ public class GammaGofTests
         Assert.Equal(0.187026, GammaGofCriticalValues.Lookup(GammaGofTest.KolmogorovSmirnov, 0.05, 30, 0.05), 11);
     }
 
+    /// <summary>
+    /// K-S between table rows (n = 10 and 15): ProUCL 5.2 live values, which a
+    /// 300 000-run simulation confirms (0.2579 and 0.2522, +/- 0.0005).
+    /// </summary>
+    [Theory]
+    [InlineData(11, 2.2566164, 0.2581199)]   // Oahu detects
+    [InlineData(12, 1.0236367, 0.2522162)]   // Blood_PB detects
+    public void Ks_critical_value_between_rows_matches_live_ProUCL(int n, double k, double proucl) =>
+        Assert.Equal(proucl, GammaGofCriticalValues.Lookup(GammaGofTest.KolmogorovSmirnov, 0.05, n, k), 5e-4);
+
     [Fact]
     public void Critical_value_interpolation_behaves()
     {

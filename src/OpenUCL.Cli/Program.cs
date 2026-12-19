@@ -862,7 +862,7 @@ internal static class Program
             Row(ndSec, UclMethod.KmBootstrapT, "KM bootstrap-t", F(un.KmBootstrapT), "TG 4.7 bootstrap-t on KM mean/SE");
             if (!double.IsNaN(un.KmGammaApproximate))
             {
-                Row(ndSec, null, "k-hat (KM)", F(un.KmGammaK), $"KM mean^2 / KM variance (TG 4.6.2); nu = {F(un.KmGammaNu)}");
+                Row(ndSec, null, "k-hat (KM)", F(un.KmGammaK), $"KM mean^2 / KM variance (TG 4.6.2); bias-corrected k-star = {F(un.KmGammaKStar)}, nu-star = {F(un.KmGammaNu)}");
                 Row(ndSec, UclMethod.KmApproximateGamma, "KM gamma approximate", F(un.KmGammaApproximate), "TG eq. 2-34 on KM estimates (use when n>=50)");
                 if (!double.IsNaN(un.KmGammaAdjusted))
                     Row(ndSec, UclMethod.KmAdjustedGamma, "KM gamma adjusted", F(un.KmGammaAdjusted), "TG eq. 2-35 on KM estimates (use when n<50)");

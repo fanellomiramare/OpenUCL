@@ -9,7 +9,7 @@ public sealed record RosResult(
     double[] ImputedValues,      // the k imputed ND values, in ascending-DL order of the NDs
     double Intercept,            // OLS intercept on the modelled scale
     double Slope,                // OLS slope
-    bool NegativeImputations);   // true when some imputed NDs came out <= 0 (known GROS issue)
+    bool NegativeImputations);   // true when the OLS line gave some NDs <= 0, before the GROS floor
 
 /// <summary>
 /// Estimation methods for left-censored data sets (nondetects), following
@@ -42,6 +42,14 @@ public static class Censored
             if (xs.Count > 0 && xs[^1] == o.Value) { ms[^1]++; continue; }
             xs.Add(o.Value);
             ms.Add(1);
+        }
+        // Nondetects below every detect: the mass left there sits at the smallest
+        // observation, its DL (Efron's convention: ProUCL 5.2 and R survfit), not
+        // at the smallest detect.
+        if (sorted[0].IsNondetect && sorted[0].Value < xs[0])
+        {
+            xs.Insert(0, sorted[0].Value);
+            ms.Insert(0, 0);
         }
         int np = xs.Count;
         var ns = new int[np];
@@ -113,17 +121,22 @@ public static class Censored
 
     /// <summary>
     /// Robust ROS for a gamma distribution (ProUCL GROS): OLS regression of raw detects
-    /// on gamma quantiles (MLE shape from detected data). May yield negative imputations
-    /// for skewed data with outliers — a documented limitation of GROS.
+    /// on gamma quantiles (MLE shape from detected data). Skewed data with outliers may
+    /// impute negative values: like ProUCL (TG 4.5.3.3), anything below 0.01 is raised to
+    /// 0.01 — but never above the detection limit of that nondetect.
     /// </summary>
     public static RosResult RosGamma(IReadOnlyList<ValueObservation> observations) =>
         Ros(observations, logScale: false);
+
+    private const double GrosFloor = 0.01;
 
     private static RosResult Ros(IReadOnlyList<ValueObservation> observations, bool logScale)
     {
         int n = observations.Count;
         var detects = new List<double>();
         foreach (var o in observations) if (!o.IsNondetect) detects.Add(o.Value);
+        // The regression pairs the ORDERED detects with the ordered quantiles (TG 4.5.2).
+        detects.Sort();
         if (detects.Count < 2)
             throw new ArgumentException("ROS requires at least 2 detected observations.", nameof(observations));
 
@@ -140,12 +153,13 @@ public static class Censored
 
         var qDetect = new List<double>();
         var qNd = new List<double>();
+        var dls = new List<double>();
         for (int i = 0; i < n; i++)
         {
             double q = logScale
                 ? NormalDistribution.Quantile(positions[i])
                 : GammaDistribution.Quantile(positions[i], kHat, thetaHat);
-            if (sorted[i].IsNondetect) qNd.Add(q);
+            if (sorted[i].IsNondetect) { qNd.Add(q); dls.Add(sorted[i].Value); }
             else qDetect.Add(q);
         }
 
@@ -153,11 +167,14 @@ public static class Censored
         (double a, double b) = Ols(qDetect.ToArray(), yDetect);
 
         var imputed = qNd.Select(q => a + b * q).ToArray();
-        if (logScale) imputed = imputed.Select(Math.Exp).ToArray();
+        bool negative = !logScale && imputed.Any(v => v <= 0);
+        imputed = logScale
+            ? imputed.Select(Math.Exp).ToArray()
+            : imputed.Select((v, i) => Math.Max(v, Math.Min(GrosFloor, dls[i]))).ToArray();
 
         var full = new List<double>(detects);
         full.AddRange(imputed);
-        return new RosResult(full.ToArray(), imputed, a, b, imputed.Any(v => v <= 0));
+        return new RosResult(full.ToArray(), imputed, a, b, negative);
     }
 
     /// <summary>
@@ -207,7 +224,7 @@ public static class Censored
             {
                 int j = ThresholdIndex(thresholds, o.Value);
                 c[j]++;
-                for (int t = 1; t <= j; t++) b[t]++;
+                for (int t = j; t <= m; t++) b[t]++;
             }
             else
             {

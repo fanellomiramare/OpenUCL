@@ -62,12 +62,13 @@ openucl ndstats wells.csv                 # Kaplan-Meier, ROS, DL/2 with nondete
 Older releases and changelogs: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
 > [!NOTE]
-> **v0.16.0 changes some results.** The UCL recommendation now follows the
-> ProUCL 5.2 decision flowcharts (Technical Guide, Appendix C), the adjusted
-> gamma UCL is computed only where ProUCL defines it, and the bootstrap
-> generator is now the standard xoshiro256** — bootstrap UCLs move within
-> seed noise. Details and before/after values in the
-> [v0.16.0 release notes](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.0).
+> **v0.16.1 corrects results for data with nondetects — please update.** LROS
+> and GROS UCLs could be wrong with several detection limits or unsorted
+> detects, ProUCL 0/1 nondetect columns could be read as all detected, and the
+> KM-gamma limits now match ProUCL 5.2. Before/after values in the
+> [v0.16.1 release notes](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.1);
+> coming from v0.15.x, read the
+> [v0.16.0 notes](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.0) too.
 
 ---
 
@@ -91,16 +92,17 @@ agree to display precision; outside that range, OpenUCL remains exact. The
 Land, tolerance-factor, Shapiro-Wilk and percentile rows are golden-locked
 against live ProUCL 5.2 output at Full Precision (seven decimals),
 verification campaigns of November 2026; the Dixon row is checked against
-the published tables. Shapiro-Wilk is the exception to "agree to display
-precision": there ProUCL's statistic itself is approximate (see its row).
+the published tables. Shapiro-Wilk and the KM BCA bootstrap are the exceptions
+to "agree to display precision": there ProUCL's own result is off (see their rows).
 
 | Method | ProUCL 5.2 | OpenUCL |
 |---|---|---|
-| Land's H-UCL | H interpolated from Land's (1975) tables; 90% and 95% levels only (+3.6% vs exact at n = 55, +5.3% at n = 56) | exact H for any sample size and confidence level (conditional-t polar integration) |
+| Land's H-UCL | H interpolated from Land's (1975) tables; 90% and 95% levels only (H-UCL +3.6% vs exact at n = 55, +5.3% at n = 56, +19% for the KM H-UCL of the very skewed TRS example, log sd 3.29) | exact H for any sample size and confidence level (conditional-t polar integration) |
 | UTL tolerance factor K | tabulated for n ≤ 30 (2.309 vs exact 2.30929 at n = 24), Natrella approximation beyond (−0.28% vs exact at n = 56) | exact noncentral-t K for any n, confidence level and coverage — no table/approximation switch |
 | Dixon outlier test | tabulated critical values (historical tables, e.g. Gilbert 1987) | exact critical values by integration of order-statistic ratios (n ≤ 25, any α) |
-| Shapiro-Wilk W | Royston's 1982 approximation (AS 181, with Blom scores) — reproduced to 7 decimals on live ProUCL output, p-values included. For n > 20 its weights drift from the exact Shapiro-Wilk weights (largest weight +0.024 at n = 50), so W is off: silver n = 56 gives 0.2058 where the exact W is 0.1836. Conclusions can differ near the cut-off | Royston's 1995 revision (AS R94), the algorithm in R and scipy (identical to 7 decimals on 5 data sets): within 2·10⁻⁴ of the exact W (computed from the exact weights) on every data set checked |
+| Shapiro-Wilk W | the published 1965 weights and critical values up to n = 50, Royston's 1982 approximation (AS 181, with Blom scores) above — both reproduced to 7 decimals on live ProUCL output. For n > 20 those weights drift from the exact Shapiro-Wilk weights (largest weight +0.024 at n = 50), so W is off: silver n = 56 gives 0.2058 where the exact W is 0.1836. Conclusions can differ near the cut-off | Royston's 1995 revision (AS R94), the algorithm in R and scipy (identical to 7 decimals on 5 data sets): within 2·10⁻⁴ of the exact W (computed from the exact weights) on every data set checked |
 | Wilcoxon signed-rank | tabulated exact critical values for n ≤ 20, normal approximation above (Technical Guide §6.6.4, eq. 6-4) | exact up to n = 1000, the same normal approximation above |
+| BCA bootstrap of the KM mean | below the BCA computed by R's `boot` package on all three data sets checked, and below ProUCL's own percentile bootstrap on one (TRS: 12 625 vs 12 698) although the data are right-skewed. R gives 1.287, 13 868 and 0.0707 where ProUCL prints 1.226, 12 625 and 0.0673 (Oahu, TRS, Blood_PB) | the Technical Guide's own formulas (eq. 4-14 to 4-17), in agreement with R within bootstrap noise (1.308, 14 305 and 0.0709) |
 | Nonparametric percentile | Excel PERCENTILE.INC convention — while the TG's own worked example contradicts the TG text (it uses p·n) | same Excel convention as ProUCL, with the TG discrepancy documented |
 
 ## What OpenUCL computes today
@@ -122,13 +124,14 @@ sets and run in full on every machine and in CI):
   Appendix C): goodness of fit at the flowchart levels (normal 1%, gamma 5%,
   lognormal 10%), then the suggested 95% UCL by distribution, sample size and
   skewness; the reasoning is printed on the sheet. Matched on live ProUCL 5.2
-  sheets for data sets without nondetects; the branches with nondetects follow
-  the flowcharts and are being confirmed on live runs
+  sheets for data sets without nondetects and, with nondetects, for the normal
+  and the two KM-gamma branches; the other nondetect branches follow the flowcharts
 - **Background values (BTVs)** — upper percentiles, UPL1/UPLk/UPLk-mean, UTL 95-95
   (exact noncentral-t tolerance factor), USLs for full and censored data sets
   (normal, lognormal, gamma WH/HW), nonparametric limits with achieved confidence
-- **Nondetect estimation** — Kaplan-Meier (validated against the Technical Guide's
-  Oahu example), robust ROS (LROS/GROS) with Helsel-Cohn plotting positions, DL/2
+- **Nondetect estimation** — Kaplan-Meier, robust ROS (LROS/GROS) with Helsel-Cohn
+  plotting positions, DL/2. KM, KM-gamma, LROS and GROS results match live ProUCL 5.2
+  output on three of its example files (Oahu, TRS, Blood_PB)
 - **Batch output** — `-o` folder mode on every analysis module: per-series sheets,
   summary CSV and Excel (XLSX) with a run-info header; `--bundle` writes one
   combined file ([walkthrough](docs/format-packed.md#a-complete-batch-example)).

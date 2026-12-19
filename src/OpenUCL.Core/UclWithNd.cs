@@ -23,10 +23,12 @@ public sealed record UclWithNdResult
     public double KmPercentileBootstrap { get; init; }
     public double KmBcaBootstrap { get; init; }
 
-    // Gamma on KM estimates (TG 4.6.2, Table 4-4): k-hat(KM) = KM mean² / KM
-    // variance — not bias corrected, ProUCL prints "k hat (KM)" — nu = 2 n k,
-    // then eq. 2-34 (approximate) and 2-35 (adjusted, beta of table 2-2).
+    // Gamma on KM estimates (TG 4.6.2): k-hat(KM) = KM mean² / KM variance, bias
+    // corrected to k-star(KM) like the full-data gamma UCLs, nu = 2 n k-star, then
+    // eq. 2-34 (approximate) and 2-35 (adjusted, beta of table 2-2). ProUCL 5.2
+    // output uses k-star; TG Table 4-4 still shows the older k-hat UCLs.
     public double KmGammaK { get; init; } = double.NaN;
+    public double KmGammaKStar { get; init; } = double.NaN;
     public double KmGammaNu { get; init; } = double.NaN;
     public double KmGammaApproximate { get; init; } = double.NaN;  // ProUCL: "use when n>=50"
     public double KmGammaAdjusted { get; init; } = double.NaN;     // ProUCL: "use when n<50"
@@ -157,13 +159,13 @@ public static class UclWithNd
             KmBcaBootstrap = Ordered(kmMeans, Math.Clamp(alpha2, 1.0 / bootstrapRuns, 1.0 - 1.0 / bootstrapRuns)),
         };
 
-        // Gamma UCLs on KM estimates (TG 4.6.2; Oahu Table 4-4: k-hat(KM) 1.771,
-        // nu 85.02, approximate 1.246, adjusted 1.27). The KM method does not
+        // Gamma UCLs on KM estimates (TG 4.6.2). The KM method does not
         // need positive data: the requirement is a positive k (TG note in 4.6.2).
         if (km.Mean > 0 && km.Sd > 0)
         {
             double kKm = km.Mean * km.Mean / (km.Sd * km.Sd);
-            double nuKm = 2.0 * n * kKm;
+            double kStarKm = GammaDistribution.BiasCorrectedShape(kKm, n);
+            double nuKm = 2.0 * n * kStarKm;
             double approx = nuKm * km.Mean / GammaDistribution.Quantile(alpha, nuKm / 2.0, 2.0);
             double beta = Ucl.AdjustedSignificance(alpha, n);
             double adjusted = beta > 0
@@ -171,7 +173,7 @@ public static class UclWithNd
                 : double.NaN;
             result = result with
             {
-                KmGammaK = kKm, KmGammaNu = nuKm,
+                KmGammaK = kKm, KmGammaKStar = kStarKm, KmGammaNu = nuKm,
                 KmGammaApproximate = approx, KmGammaAdjusted = adjusted,
             };
         }

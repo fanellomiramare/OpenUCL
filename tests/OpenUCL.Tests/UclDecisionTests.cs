@@ -284,17 +284,17 @@ public class DegenerateAndKmUclTests
 
     /// <summary>
     /// TG Table 4-4 (Oahu, n = 24): "Gamma Kaplan-Meier (KM) Statistics" —
-    /// k hat (KM) 1.771, nu hat (KM) 85.02, 95% Gamma Approximate KM-UCL 1.246,
-    /// 95% Gamma Adjusted KM-UCL 1.27 (beta at n = 24: 0.0392).
+    /// k hat (KM) 1.771. The TG UCLs there (1.246, 1.27) come from k hat; ProUCL 5.2
+    /// itself prints k star (KM) 1.5776783 and UCLs built on it.
     /// </summary>
     [Fact]
-    public void Km_gamma_ucls_match_TG_table_4_4()
+    public void Km_gamma_shape_matches_TG_table_4_4_and_live_k_star()
     {
         var un = UclWithNd.Compute(KaplanMeierTests.Oahu(), 0.95, 2000, 381);
         Assert.Equal(1.771, un.KmGammaK, 3);
-        Assert.Equal(85.02, un.KmGammaNu, 2);
-        Assert.Equal(1.246, un.KmGammaApproximate, 3);
-        Assert.Equal(1.27, un.KmGammaAdjusted, 2);
+        Assert.Equal(1.5776783, un.KmGammaKStar, 6);
+        Assert.Equal(1.2677704, un.KmGammaApproximate, 5);
+        Assert.Equal(1.2942238, un.KmGammaAdjusted, 5);
     }
 
     /// <summary>

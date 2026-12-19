@@ -55,9 +55,12 @@ public static class GammaDistribution
             if (converged) break;
         }
 
-        double kStar = (n - 3.0) * k / n + 2.0 / (3.0 * n);   // TG eq. 2-29
+        double kStar = BiasCorrectedShape(k, n);
         return new GammaMLE(n, mean, m, k, mean / k, kStar, mean / kStar, iterations);
     }
+
+    /// <summary>k* = (n-3)k/n + 2/(3n) (TG eq. 2-29).</summary>
+    internal static double BiasCorrectedShape(double k, int n) => (n - 3.0) * k / n + 2.0 / (3.0 * n);
 
     /// <summary>Gamma CDF F(x; k, θ) = P(k, x/θ).</summary>
     public static double Cdf(double x, double k, double theta)

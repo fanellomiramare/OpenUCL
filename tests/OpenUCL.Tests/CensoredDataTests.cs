@@ -12,13 +12,14 @@ public class KaplanMeierTests
     public void Hand_computed_small_example()
     {
         // Data: ND(1), ND(1), 2, 3, 4 (n=5, k=2). TG §4.4 F(x) = prod over detected
-        // x'_h > x of (n_h-m_h)/n_h: F(2)=3/5, F(3)=4/5, F(4)=1.
-        // mean = 2(3/5)+3(1/5)+4(1/5) = 2.6; meanSq = 37/5; sd = sqrt(37/5 - 2.6^2) = 0.8.
+        // x'_h > x of (n_h-m_h)/n_h: F(1)=2/5, F(2)=3/5, F(3)=4/5, F(4)=1; the 2/5 left
+        // below every detect sits at the smallest DL (ProUCL 5.2, R survfit).
+        // mean = 1(2/5)+(2+3+4)/5 = 2.2; meanSq = 31/5; sd = sqrt(6.2 - 2.2^2) = sqrt(1.36).
         var obs = new List<ValueObservation> { Nd(1), Nd(1), D(2), D(3), D(4) };
         var km = Censored.KaplanMeier(obs);
 
-        Assert.Equal(2.6, km.Mean, 12);
-        Assert.Equal(0.8, km.Sd, 12);
+        Assert.Equal(2.2, km.Mean, 12);
+        Assert.Equal(Math.Sqrt(1.36), km.Sd, 12);
     }
 
     [Fact]

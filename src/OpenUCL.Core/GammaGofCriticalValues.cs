@@ -9,7 +9,8 @@ namespace OpenUCL.Core;
 /// (e.g. Table A-4, n=200: k=0.025 → 0.070489 &lt; k=0.05 → 0.074659, interpolated
 /// by the EPA developers themselves).
 ///
-/// Lookup interpolates linearly in n and in ln(k) between grid nodes, and clamps
+/// Lookup interpolates linearly in ln(k), and in n for A-D or 1/sqrt(n) for K-S (D scales
+/// as 1/sqrt(n): linear in n is 1% too high at n = 11-12, by simulation), and clamps
 /// outside the grid (n ∈ [5, 1000], k ∈ [0.025, 50]).
 /// </summary>
 public static class GammaGofCriticalValues
@@ -268,7 +269,9 @@ public static class GammaGofCriticalValues
         int i1 = Math.Min(i0 + 1, NRows.Length - 1);
         int j1 = Math.Min(j0 + 1, KColumns.Length - 1);
 
-        double tn = NRows[i1] == NRows[i0] ? 0 : (nn - NRows[i0]) / (NRows[i1] - NRows[i0]);
+        double OnScale(double v) => test == GammaGofTest.KolmogorovSmirnov ? 1.0 / Math.Sqrt(v) : v;
+        double tn = NRows[i1] == NRows[i0] ? 0
+            : (OnScale(nn) - OnScale(NRows[i0])) / (OnScale(NRows[i1]) - OnScale(NRows[i0]));
         double tk = KColumns[j1] == KColumns[j0] ? 0
             : Math.Log(kk / KColumns[j0]) / Math.Log(KColumns[j1] / KColumns[j0]);
 

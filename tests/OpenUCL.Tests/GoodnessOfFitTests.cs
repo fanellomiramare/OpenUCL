@@ -67,9 +67,10 @@ public class GoodnessOfFitTests
     // normalization subtracted the poly-adjusted weights instead of the
     // original Blom weights; after the fix our W matches R 4.6.2 and
     // scipy 1.17.1 exactly on every dataset (see the referee golden below).
-    // ProUCL's W is Royston's 1982 AS 181 approximation with Blom scores
-    // (decision #94: reproduced to 7 decimals on live output, e.g. silver
-    // n=56: 0.2058465), whose weights drift from the exact ones for n > 20.
+    // ProUCL's W, reproduced to 7 decimals on live output, uses the 1965
+    // published weights up to n = 50 and Royston's 1982 AS 181 approximation
+    // with Blom scores above (silver n=56: 0.2058465); both drift from the
+    // exact weights for n > 20.
     // This test guards against accidental algorithm changes.
     [Fact]
     public void ShapiroWilk_regression_pin_n20()

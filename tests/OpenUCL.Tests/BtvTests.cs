@@ -129,7 +129,7 @@ public class BtvUnitTests
         Assert.InRange(un.KmBootstrapT, 1.31, 1.40);         // TG Table 4-4: bootstrap-t 1.368 (seed-dependent; ours 1.345 @ seed 381)
 
         var bn = BtvWithNd.Compute(oahu, 0.95, 0.95, 1);
-        Assert.InRange(bn.PercentileGammaChi, 2.33, 2.35);   // TG Table 5-2: 2.328
+        Assert.Equal(2.4307336, bn.PercentileGammaChi, 6);   // ProUCL 5.2 live, k star (KM); TG Table 5-2 (k hat): 2.328
     }
 
     [Fact]
