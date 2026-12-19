@@ -42,6 +42,7 @@ public static class LongTableReader
         int[] valueCols = selection.ValueColumns.Select(table.ColumnIndex).ToArray();
         int groupCol = selection.GroupColumn is null ? -1 : table.ColumnIndex(selection.GroupColumn);
         int flagCol = opts.NdFlagColumn is null ? -1 : table.ColumnIndex(opts.NdFlagColumn);
+        string ndValue = flagCol < 0 ? "" : opts.NdFlagValue ?? DefaultNdFlagValue(table, flagCol);
         int dlCol = opts.DetectionLimitColumn is null ? -1 : table.ColumnIndex(opts.DetectionLimitColumn);
 
         // groupKey -> per-value-column buffers
@@ -70,7 +71,7 @@ public static class LongTableReader
                 if (value is null) { miss[i]++; continue; }
 
                 bool isNd = flagCol >= 0 &&
-                            string.Equals(table.GetString(row, flagCol).Trim(), opts.NdFlagValue,
+                            string.Equals(table.GetString(row, flagCol).Trim(), ndValue,
                                 StringComparison.OrdinalIgnoreCase);
                 if (isNd)
                 {
@@ -95,6 +96,23 @@ public static class LongTableReader
                     SkippedTokens: missing[key][i]);
             }
         }
+    }
+
+    private static string DefaultNdFlagValue(LongTable table, int flagCol)
+    {
+        string name = table.Columns[flagCol].Trim();
+        var values = Enumerable.Range(0, table.RowCount)
+            .Select(row => table.GetString(row, flagCol).Trim())
+            .Where(v => v.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        if (values.Count == 0 || values.Contains("ND", StringComparer.OrdinalIgnoreCase)) return "ND";
+        // Only the "D_" name fixes the meaning of 0/1: elsewhere 1 may mark the censored rows.
+        if (name.StartsWith("D_", StringComparison.OrdinalIgnoreCase) && values.All(v => v is "0" or "1")) return "0";
+
+        throw new FormatException(
+            $"Nondetect flag column '{name}' has no \"ND\" value (found: {string.Join(", ", values.Take(5))}" +
+            $"{(values.Count > 5 ? ", ..." : "")}). State which value marks a nondetect (command line: --nd-flag-value).");
     }
 
     private static LongTable ReadCsv(string path, LongTableReadOptions opts)

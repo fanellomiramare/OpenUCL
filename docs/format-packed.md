@@ -30,7 +30,9 @@ size is effectively bounded only by disk space (and each single series must fit 
   as a nondetect flag column. OpenUCL does **not** auto-detect those columns (a parameter
   may legitimately start with "D"): the ND flag column, when present, must be designated
   explicitly (`--nd-flag-col` on the command line; the selection in the graphical
-  interface is coming in an upcoming release).
+  interface is coming in an upcoming release). In a designated `D_` column holding 0/1,
+  `0` marks the nondetects, as in ProUCL; in any other flag column the marker is `ND`.
+  If a flag column contains neither, the read stops and asks for `--nd-flag-value`.
 - **Missing values**: empty slots (`;;`), `NA`, `ND` or `NaN` are skipped and reported in the
   output: the per-series rows expose the columns `N` (observations kept) and `ND`
   (nondetects), and the footer reads "nondetects included in N; stats on detected

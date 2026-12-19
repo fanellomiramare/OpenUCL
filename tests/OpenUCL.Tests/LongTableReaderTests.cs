@@ -88,6 +88,38 @@ public class LongTableReaderTests
         }
     }
 
+    private static SeriesRecord ReadFlagged(string column, string? ndValue, params object?[] flags)
+    {
+        var table = new LongTable(new[] { "X", column },
+            flags.Select((f, i) => new object?[] { i + 1.0, f }).ToArray());
+        return LongTableReader.ToSeries(table, new SeriesSelection { ValueColumns = new[] { "X" } },
+            new LongTableReadOptions { NdFlagColumn = column, NdFlagValue = ndValue }).Single();
+    }
+
+    [Fact]
+    public void Nd_flag_value_defaults_to_the_column_convention()
+    {
+        // ProUCL status column: 0 = nondetect, 1 = detect.
+        var proucl = ReadFlagged("D_X", null, 0.0, 1.0, 0.0);
+        Assert.Equal(new[] { true, false, true }, proucl.Observations.Select(o => o.IsNondetect));
+        Assert.Equal(0, ReadFlagged("d_x", null, 1.0, 1.0).NondetectCount);
+        Assert.Equal(1, ReadFlagged("C", null, "nd", "det", null).NondetectCount);
+        Assert.Equal(0, ReadFlagged("C", null, null, null).NondetectCount);
+        // An explicit value always wins.
+        Assert.Equal(1, ReadFlagged("D_X", "1", 0.0, 1.0, 0.0).NondetectCount);
+        Assert.Equal(0, ReadFlagged("C", "ND", "det", "det").NondetectCount);
+    }
+
+    [Fact]
+    public void Nd_flag_column_of_unknown_meaning_is_rejected()
+    {
+        // 0/1 outside a D_ column may mean the opposite (1 = censored).
+        var ex = Assert.Throws<FormatException>(() => ReadFlagged("Censored", null, 0.0, 1.0));
+        Assert.Contains("--nd-flag-value", ex.Message);
+        Assert.Throws<FormatException>(() => ReadFlagged("C", null, "U", "det"));
+        Assert.Throws<FormatException>(() => ReadFlagged("D_X", null, 0.0, 1.0, 2.0));
+    }
+
     [Fact]
     public void Unknown_column_throws_with_available_names()
     {

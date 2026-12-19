@@ -11,8 +11,12 @@ public sealed class LongTableReadOptions
     /// <summary>Name of the column that flags nondetect rows (e.g. "C" or "ND"). Null = no nondetects.</summary>
     public string? NdFlagColumn { get; init; }
 
-    /// <summary>Value of the flag column marking a nondetect row. Default "ND" (case-insensitive).</summary>
-    public string NdFlagValue { get; init; } = "ND";
+    /// <summary>
+    /// Value of the flag column marking a nondetect row (case-insensitive). Null (default):
+    /// 0 for a ProUCL status column ("D_" name, 0/1 values), "ND" otherwise; a column where
+    /// neither rule applies is rejected, never read as all detected.
+    /// </summary>
+    public string? NdFlagValue { get; init; }
 
     /// <summary>
     /// Column holding the detection limit for nondetect rows. When null, ProUCL convention

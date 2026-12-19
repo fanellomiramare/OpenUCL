@@ -72,7 +72,7 @@ internal static class Program
         public List<string> ValueColumns = new();
         public string? GroupColumn;
         public string? NdFlagColumn;
-        public string NdFlagValue = "ND";
+        public string? NdFlagValue;
         public string? DlColumn;
 
         public static InputSpec Parse(string[] args)
@@ -1715,7 +1715,8 @@ internal static class Program
               --value-col <name>    long format: value column (repeatable; default: all numeric columns)
               --group-col <name>    long format: group column (one series per group)
               --nd-flag-col <name>  long format: nondetect flag column
-              --nd-flag-value <s>   long format: flag value marking nondetects (default ND)
+              --nd-flag-value <s>   long format: flag value marking nondetects (default ND;
+                                    0 for a ProUCL D_ column holding 0/1)
               --dl-col <name>       long format: detection limit column (default: value column holds DL)
               --alpha <x>           gof/ucl: significance level (default 0.05)
               --out <dir>, -o <dir> batch mode for ucl/btv/gof/ndstats/test1/test2/outlier/
