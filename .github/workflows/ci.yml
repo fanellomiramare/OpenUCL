@@ -59,10 +59,12 @@ jobs:
             cp target/${{ matrix.target }}/release/openucl* out/ && rm -f out/*.d out/*.pdb
           fi
           cp LICENSE out/
+          bash .github/third-party-licenses.sh ${{ matrix.target }} ${{ matrix.second }} > out/THIRD-PARTY-LICENSES.txt
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" out/RUST-LIBRARY-LICENSES.html
           out/openucl ucl examples/x-example-packed.csv
           cd out
-          if [ "$RUNNER_OS" = Windows ]; then 7z a cli-${{ matrix.package }}.zip openucl.exe LICENSE
-          else zip cli-${{ matrix.package }}.zip openucl LICENSE; fi
+          if [ "$RUNNER_OS" = Windows ]; then 7z a cli-${{ matrix.package }}.zip openucl.exe LICENSE *-LICENSES.*
+          else zip cli-${{ matrix.package }}.zip openucl LICENSE *-LICENSES.*; fi
 
       - name: Check that the tag is the version of the program
         if: startsWith(github.ref, 'refs/tags/')

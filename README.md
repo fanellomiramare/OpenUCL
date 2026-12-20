@@ -213,7 +213,8 @@ binaries are never decompiled or disassembled). The people and agents behind the
 
 ## License and disclaimer
 
-[Apache-2.0](LICENSE) · [Full disclaimer](DISCLAIMER.md).
+[Apache-2.0](LICENSE) · [Full disclaimer](DISCLAIMER.md). Every download carries the licenses
+of the libraries it includes.
 
 OpenUCL is an independent open-source project, **not** affiliated with, endorsed by
 or sponsored by the U.S. EPA. All methods are implemented from publicly available
