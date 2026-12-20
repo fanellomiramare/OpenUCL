@@ -70,13 +70,51 @@ programs agree (Tarone-ware-data: 1.812 in both).
 \* computed with the method that reproduces ProUCL's printed values, sign turned back
 for comparison; not run in ProUCL. Tarone-Ware matches ProUCL on every data set checked.
 
+### Rosner outlier test
+
+At every stage the test divides the largest distance from the mean by the standard
+deviation (Rosner 1983, sample standard deviation). ProUCL divides by the population
+standard deviation, with n instead of n − 1, at the first stage only; from the second
+stage on it uses the sample one. Its first statistic is therefore too high by a factor
+√(n / (n − 1)): 2% at n = 25, 0.9% at n = 56 (live, pyrene: 7.2417 against 7.17675). Near
+the cut-off ProUCL can report one outlier more. The other stages and the critical values
+agree.
+
+### Wilcoxon-Mann-Whitney test, Form 2
+
+The normal approximation includes a continuity correction of 0.5 towards the null
+hypothesis, so its sign depends on the alternative. ProUCL always applies the one of
+Form 1 (HA: sample 1 greater). In Form 2 (HA: sample 1 less) it has the wrong direction
+and the p-value is slightly too low. In the Technical Guide's Table 6-7 ProUCL gives
+z = −4.093 and p = 2.13E-5; the right values, given also by R, are −4.073 and 2.32E-5. The
+effect grows as the samples get smaller.
+
+### Kruskal-Wallis test with nondetects
+
+The Technical Guide (section 9.3) ties all the nondetects together, but does not say how to
+rank the detected values below the largest detection limit. OpenUCL ties them with the
+nondetects, as the guide requires for the Wilcoxon-Mann-Whitney test (section 6.9.1.2), of
+which Kruskal-Wallis is the extension to several groups. With a single detection limit
+below every detected value the two readings give the same result. **This is our choice and
+has not been compared with ProUCL output.** It can matter: for zinc in
+Zn-Cu-two-zones-NDs, H = 5.565 (p = 0.018) with our reading and 6.701 (p = 0.0096) when
+only the nondetects are tied.
+
 ### Dixon and Wilcoxon signed-rank tests
 
 ProUCL uses tables of critical values: historical tables for Dixon; for the
 signed-rank test, tables up to n = 20 and a normal approximation above (Technical
 Guide 6.6.4). OpenUCL computes the exact distributions: Dixon up to n = 25 at any
-significance level, signed-rank up to n = 1000. The Dixon values were checked against
-the published tables. Neither test has been compared with live ProUCL output.
+significance level, signed-rank up to n = 1000.
+
+The Dixon values were checked against the published tables, not against ProUCL output. For
+the signed-rank test, OpenUCL finds the same T+ = 39 as ProUCL in the guide's Example 6-2
+(Blood_PB); ProUCL's p there, 0.000123, is the normal approximation.
+
+### Sign test
+
+ProUCL uses a normal approximation above n = 40; OpenUCL uses the exact binomial
+distribution for any n.
 
 ### Bootstrap UCLs
 

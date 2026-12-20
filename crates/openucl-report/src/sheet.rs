@@ -1,0 +1,88 @@
+//! A result sheet: sections of aligned tables with notes.
+
+#[derive(Debug, Clone)]
+pub struct Sheet {
+    pub title: String,
+    pub header: Vec<(&'static str, String)>,
+    pub sections: Vec<Section>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Section {
+    pub name: String,
+    pub columns: Vec<&'static str>,
+    pub rows: Vec<Row>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Row {
+    pub cells: Vec<String>,
+    /// The recommended result.
+    pub highlighted: bool,
+}
+
+const WIDTH: usize = 100;
+
+impl Sheet {
+    /// `title` follows the name and version of the program; the time closes the header.
+    pub fn new(title: &str, mut header: Vec<(&'static str, String)>) -> Self {
+        header.push(("generated", crate::utc_now()));
+        Self { title: format!("OpenUCL {} - {title}", crate::VERSION), header, sections: Vec::new() }
+    }
+
+    pub fn section(&mut self, name: impl Into<String>, columns: &[&'static str]) -> &mut Section {
+        self.sections.push(Section { name: name.into(), columns: columns.to_vec(), ..Section::default() });
+        self.sections.last_mut().expect("just added")
+    }
+
+    /// Fixed-width text.
+    pub fn render_text(&self) -> String {
+        let line = |c: &str| c.repeat(WIDTH);
+        let mut out = vec![line("="), format!(" {}", self.title), line("-")];
+        out.extend(self.header.iter().map(|(key, value)| format!(" {key:<12}: {value}")));
+        out.push(line("-"));
+        for section in &self.sections {
+            out.push(format!(" {}", section.name.to_uppercase()));
+            section.render_table(&mut out);
+            out.extend(section.notes.iter().map(|n| format!("   note: {n}")));
+            out.push(line("-"));
+        }
+        out.join("\n") + "\n"
+    }
+}
+
+impl Section {
+    pub fn row<const N: usize>(&mut self, cells: [&str; N]) {
+        self.row_if_suggested(false, cells);
+    }
+
+    pub fn row_if_suggested<const N: usize>(&mut self, suggested: bool, cells: [&str; N]) {
+        self.rows.push(Row { cells: cells.map(String::from).to_vec(), highlighted: suggested });
+    }
+
+    pub fn note(&mut self, note: impl Into<String>) {
+        self.notes.push(note.into());
+    }
+
+    fn render_table(&self, out: &mut Vec<String>) {
+        if self.columns.is_empty() {
+            return;
+        }
+        let width = |(i, name): (usize, &&str)| {
+            let cells = self.rows.iter().map(|r| r.cells[i].chars().count());
+            cells.max().unwrap_or(0).max(name.chars().count())
+        };
+        let widths: Vec<usize> = self.columns.iter().enumerate().map(width).collect();
+        let layout = |cells: &mut dyn Iterator<Item = &str>| {
+            let padded: Vec<String> = cells.zip(&widths).map(|(c, width)| format!("{c:<width$}")).collect();
+            padded.join(" ").trim_end().to_string()
+        };
+        out.push(format!("   {}", layout(&mut self.columns.iter().copied())));
+        out.push(format!("   {}", "-".repeat(WIDTH - 6)));
+        for row in &self.rows {
+            let marker = if row.highlighted { " > " } else { "   " };
+            out.push(format!("{marker}{}", layout(&mut row.cells.iter().map(String::as_str))));
+        }
+    }
+}

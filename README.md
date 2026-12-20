@@ -3,9 +3,9 @@
 # OpenUCL
 
 **Open-source, cross-platform environmental statistics** — a clean-room reimplementation
-of the statistical methods made popular by the U.S. EPA **ProUCL 5.2** software (desktop
-interface modeled on the ProUCL workflow), designed for **large "packed" data sets**,
-batch processing and full automation.
+of the statistical methods made popular by the U.S. EPA **ProUCL 5.2** software, designed
+for **large "packed" data sets**, batch processing and full automation. Written in Rust:
+one small program, nothing to install.
 
 [![CI](https://github.com/fanellomiramare/OpenUCL/actions/workflows/ci.yml/badge.svg)](https://github.com/fanellomiramare/OpenUCL/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fanellomiramare/OpenUCL)](https://github.com/fanellomiramare/OpenUCL/releases/latest)
@@ -22,27 +22,24 @@ referenced only to document methodological interoperability.*
 
 ## Download
 
-Every release ships **self-contained, single-file executables** (no runtime to install)
-built automatically by CI for all three operating systems.
-👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
+Each release is a single executable for the command line, built and tested by CI on all
+three systems. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
+
+| System | Download | Notes |
+|---|---|---|
+| **Windows** | [cli-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-win-x64.zip) | Windows 10 or later (x64). Unzip and run. |
+| **macOS** | [cli-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip) | Intel and Apple Silicon. Install with the commands below to avoid the Gatekeeper warning. |
+| **Linux** | [cli-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-arm64.zip) | Any distribution. Unzip, `chmod +x openucl`, run. |
 
 > [!IMPORTANT]
-> **OpenUCL today works through the CLI only.**
-> The GUI download is a graphical shell under development
-> (roadmap Phase 4 — reporting & desktop GUI): it opens data files
-> (packed and ProUCL-style long layout), previews them in a data grid
-> and computes outlier sheets on long-layout files without nondetects —
-> nondetect designation and the other analysis modules are being added.
-
-| OS | CLI — the working interface (batch) | GUI — shell in development | Notes |
-|---|---|---|---|
-| **Windows** | [cli-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-win-x64.zip) | [gui-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-win-x64.zip) | Windows 10+ (x64). Unzip and run — nothing to install. |
-| **macOS** | [cli-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip) | [gui-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-osx-universal.zip) | Native on Intel **and** Apple Silicon (universal binary). First run: right-click → *Open*, or install with the command below — no Gatekeeper warning. |
-| **Linux** | [cli-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-arm64.zip) | [gui-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-arm64.zip) | glibc-based distributions. Unzip, `chmod +x`, run. |
+> **There is no graphical interface in this version.** A new one, modeled on the ProUCL
+> workflow, is the next step of the [roadmap](#roadmap-to-10-beta). The earlier .NET
+> window, which only computed outlier sheets, remains in
+> [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
 
 > [!NOTE]
-> **macOS, no Gatekeeper friction (free):** browser downloads are quarantined;
-> downloads made with `curl` are not.
+> **macOS:** browser downloads are quarantined by Gatekeeper, downloads made with `curl`
+> are not.
 > ```sh
 > curl -fLO https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip
 > unzip cli-osx-universal.zip && chmod +x openucl
@@ -67,14 +64,17 @@ ProUCL's own files open directly, for example its Oahu data with nondetects:
 ./openucl ucl Oahu.xls --value-col Arsenic --nd-flag-col D_Arsenic
 ```
 
+`./openucl --help` lists every command and option.
+
 Older releases and changelogs: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
-> [!NOTE]
-> **Recent versions correct results for data with nondetects — please update.**
-> v0.16.2 fixes the Gehan test, wrong in every version since v0.10.0. v0.16.1 fixes
-> LROS and GROS UCLs, the reading of ProUCL 0/1 nondetect columns and the KM-gamma
-> limits. Before/after values in the release notes:
-> [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2),
+> [!WARNING]
+> **Please update: v0.17.0 corrects results of every earlier version.** The most serious
+> case is the nonparametric 95-95 upper tolerance limit (`btv`), far too low from 249
+> values up. It also corrects Rosner's test, the conclusions of the sign and F tests, and
+> the rank tests with nondetects. Details and before/after values:
+> [v0.17.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.0). Earlier
+> corrections: [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2),
 > [v0.16.1](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.1),
 > [v0.16.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.0).
 
@@ -86,11 +86,11 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 |---|---|---|
 | Platform | Windows only | Windows, macOS, Linux |
 | Data layout | one series per column | one series per **row** (packed values) + classic layout |
-| Scale | in-memory Excel sheet | batch over every series of a file; packed files are read row by row, long-layout files in memory |
+| Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time |
 | Automation | none | full CLI, exit codes, scriptable |
 | Reproducibility | fixed output sheets | self-documenting sheets: command, options, seed, input hash |
 | License | free, closed source | open source (Apache-2.0) |
-| Distribution | Windows installer | ready-to-run executables for all 3 OS |
+| Distribution | Windows installer | one executable per system, nothing to install |
 
 ### Where OpenUCL differs from ProUCL
 
@@ -104,7 +104,9 @@ uses the correct method and says so:
 | BCA bootstrap of the Kaplan-Meier mean | lower than R's `boot` package | Technical Guide formulas, agrees with R | ProUCL 5% to 9% below R on 3 data sets |
 | Tolerance factor K (UTL) | table up to n = 30, approximation above | exact for any n, confidence and coverage | −0.28% at n = 56 |
 | Gehan test with tied values | z depends on which sample is listed first | tied ranks averaged: same z either way | z −1.372 against −0.708 for copper in the Technical Guide's Table 6-8; same conclusion |
-| Dixon, Wilcoxon signed-rank | tables of critical values; normal approximation for the signed-rank test above n = 20 | exact distributions (Dixon n ≤ 25, signed-rank n ≤ 1000) | not compared with live ProUCL output |
+| Rosner outlier test | the first stage divides by n instead of n − 1 | sample standard deviation at every stage | ProUCL's first statistic is 2% too high at n = 25, 0.9% at n = 56 |
+| Wilcoxon-Mann-Whitney, Form 2 | continuity correction of Form 1, in the wrong direction | correction in the direction of the test, as in R | ProUCL's p slightly too low: 2.13E-5 instead of 2.32E-5 in the Technical Guide's Table 6-7 |
+| Dixon, Wilcoxon signed-rank | tables of critical values; normal approximation for the signed-rank test above n = 20 | exact distributions (Dixon n ≤ 25, signed-rank n ≤ 1000) | small differences in p; Dixon not compared with ProUCL output |
 | Bootstrap UCLs | its own random generator | xoshiro256**, seed printed on every sheet | small random differences: usually under 1%, up to 5% for bootstrap-t |
 
 Figures, checks and smaller differences:
@@ -112,9 +114,11 @@ Figures, checks and smaller differences:
 
 ## What OpenUCL computes today
 
-Checked against the worked examples of the public ProUCL 5.2 Technical Guide and,
-for most modules, against live ProUCL 5.2 output. The tests embed the original data
-sets and run in CI on all three operating systems.
+Checked against the worked examples of the public ProUCL 5.2 Technical Guide, against R
+and, for most modules, against live ProUCL 5.2 output. The Rust engine was compared with
+the earlier C# one on about 140 000 values, and the differences found are listed in the
+[v0.17.0 release notes](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.0).
+The tests run in CI on all three systems.
 
 - **Descriptive statistics**
 - **Goodness of fit** — normal and lognormal (Shapiro-Wilk, Lilliefors), gamma
@@ -130,19 +134,21 @@ sets and run in CI on all three operating systems.
 - **Nondetect estimates** — Kaplan-Meier, LROS, GROS, DL/2
 - **Outlier tests** — Dixon (n ≤ 25) and Rosner (n ≥ 25)
 - **Hypothesis tests** — one sample (t, sign, Wilcoxon signed-rank); two samples
-  (t, Satterthwaite, F, Wilcoxon-Mann-Whitney); with nondetects Tarone-Ware and Gehan
-- **ANOVA and trend** — one-way ANOVA, Kruskal-Wallis, Mann-Kendall, Theil-Sen, OLS
+  (t, Satterthwaite, F, Wilcoxon-Mann-Whitney, and with nondetects Tarone-Ware and Gehan);
+  several groups (one-way ANOVA, Kruskal-Wallis). The rank and sign tests account for the
+  nondetects as the Technical Guide asks; t, F and ANOVA use the detected values only
+- **Trend** — Mann-Kendall, Theil-Sen, OLS
 - **Batch output** — one sheet per series plus CSV and XLSX summaries
   ([walkthrough](docs/format-packed.md#a-complete-batch-example)); a series that cannot
   be analysed gets a row with the reason and the batch goes on
 
 ### Current limits
 
-- In ProUCL but not yet here: goodness of fit with nondetects, Wilcoxon-Mann-Whitney
-  with nondetects, graphs.
-- Long-layout files: one nondetect column applies to every value column, so files with
-  one per variable must be analysed one variable at a time.
-- The desktop GUI only computes outlier sheets, for data without nondetects.
+- In ProUCL but not yet here: the graphical interface, graphs, goodness of fit with
+  nondetects, the proportion test, two-sided tests, tests with a substantial difference,
+  sample size calculations.
+- Not yet compared with live ProUCL output: the sign, Wilcoxon-Mann-Whitney and
+  Kruskal-Wallis tests with nondetects, and the Dixon test.
 
 ## Roadmap to 1.0-beta
 
@@ -154,21 +160,18 @@ sets and run in CI on all three operating systems.
 | 2 | Background values | percentiles, UPL1/UPLk, UTL 95-95, USL, KM-based with NDs | ✅ v0.7–v0.10 |
 | 2 | Parametric USLs | d2max critical values, USL with nondetects | ✅ v0.14 |
 | 3 | Outlier tests | Dixon (exact critical values), Rosner | ✅ v0.8 |
-| 3 | Hypothesis tests | one- & two-sample, with nondetects, ANOVA/Kruskal-Wallis, trend | ✅ v0.8–v0.10 |
+| 3 | Hypothesis tests | one- & two-sample, ANOVA/Kruskal-Wallis, trend; rank and sign tests with nondetects | ✅ v0.8–v0.17 |
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
-| 4 | Desktop GUI | document model, file loading, data grid, outlier module | 🔄 started (v0.16.0) |
+| 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | ⬜ next |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 
-Phases 1–3 — the statistical engine — are complete and shipping, and the
-CLI side of Phase 4 (batch output) is done. The upcoming work is the
-desktop GUI (Phase 4), graphs (Phase 5) and the validation campaign that
-leads to 1.0.0-beta (Phase 6).
+The statistical engine and the command line are complete. Next come the desktop GUI,
+graphs and the validation campaign that leads to 1.0.0-beta.
 
-Every phase ships runnable CLI executables — see the
-[Releases](https://github.com/fanellomiramare/OpenUCL/releases) page for the
-version-by-version changelog.
+Version-by-version changelog: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
 ## Documentation
 
@@ -183,20 +186,27 @@ version-by-version changelog.
 
 ## Building from source
 
-Requirements: [.NET SDK 8.0](https://dotnet.microsoft.com/download/dotnet/8.0).
+Requirements: a current stable [Rust](https://www.rust-lang.org/tools/install).
 
 ```sh
 git clone https://github.com/fanellomiramare/OpenUCL.git
 cd OpenUCL
-dotnet build
-dotnet test
+cargo build --release     # the program is target/release/openucl
+cargo test --release
 ```
+
+| Crate | Content |
+|---|---|
+| [`openucl-core`](crates/openucl-core) | statistical methods, no dependencies |
+| [`openucl-data`](crates/openucl-data) | CSV, XLS and XLSX readers |
+| [`openucl-report`](crates/openucl-report) | result sheets and CSV/XLSX summaries |
+| [`openucl-cli`](crates/openucl-cli) | the `openucl` command |
 
 ## Contributing
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) first —
 in particular the **contribution policy**: OpenUCL's statistical code must never be
-derived from the ProUCL binaries; the UI workflow is modeled on the ProUCL application
+derived from the ProUCL binaries; the UI workflow will be modeled on the ProUCL application
 by black-box observation only (ProUCL embeds licensed third-party components, so its
 binaries are never decompiled or disassembled). The people and agents behind the project are listed in
 [CONTRIBUTORS.md](CONTRIBUTORS.md).

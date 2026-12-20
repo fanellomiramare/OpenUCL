@@ -1,23 +1,11 @@
 # Build artifacts
-bin/
-obj/
-out/
-publish/
-artifacts/
-*.user
-*.suo
+/target/
+/out/
 
 # IDE
-.vs/
 .vscode/
 .idea/
 *.swp
-
-# Test results
-TestResults/
-*.trx
-coverage/
-*.coverage
 
 # macOS
 .DS_Store

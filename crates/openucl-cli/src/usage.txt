@@ -1,0 +1,61 @@
+Open-source reimplementation of the ProUCL 5.2 statistical methods
+(not affiliated with or endorsed by the U.S. EPA)
+
+usage: openucl <command> <file> [options]
+
+commands:
+  summary <file>        descriptive statistics of every series
+  gof <file>            goodness of fit of every series: Shapiro-Wilk and Lilliefors,
+                        or the gamma tests with --gamma
+  ndstats <file>        estimates with nondetects: DL/2, Kaplan-Meier, LROS, GROS
+  ucl <file>            UCLs of the mean with the ProUCL 5.2 recommendation
+  btv <file>            background threshold values: percentiles, UPL, UTL, USL
+  outlier <file>        Dixon (n <= 25) and Rosner (n >= 25) outlier tests
+  test1 <file>          one-sample tests against --cs: t, sign, Wilcoxon
+  test2 <file> [file]   two-sample tests: t, Satterthwaite, WMW, F; Gehan and Tarone-Ware
+                        with nondetects. Two files, or one file with --group-a/--group-b,
+                        or one file with two --value-col
+  anova <file>          one-way ANOVA and Kruskal-Wallis across the groups of a parameter
+  trend <file>          Mann-Kendall, Theil-Sen and least squares trend of every series
+  dump <file>           the table as it is read
+
+input formats:
+  packed (default)      one series per row: point, parameter, "v1;v2;<dl;..."
+  long                  ProUCL layout, one observation per row: every .xls and .xlsx file;
+                        CSV files with --long or any of the long format options
+
+input options:
+  --col-sep <char>      column separator (default: detected among ';' ',' tab)
+  --value-sep <char>    packed: separator of the values (default: detected)
+  --no-header           the file has no header row
+  --long                read a CSV file in long format
+  --value-col <name>    long: value column, repeatable (default: all numeric columns)
+  --group-col <name>    long: group column, one series per group
+  --nd-flag-col <name>  long: column flagging the nondetects; once for all the variables,
+                        or once for each --value-col, in the same order
+  --nd-flag-value <s>   long: flag value of the nondetects (default ND; 0 for a ProUCL
+                        D_ column holding 0/1)
+  --dl-col <name>       long: detection limits (default: the value column holds them)
+
+options:
+  --alpha <x>           significance level, 1 - confidence (default 0.05)
+  --lognormal, --gamma  gof: distribution to test instead of the normal
+  --boot <n>            ucl: bootstrap runs (default 2000)
+  --seed <n>            ucl: bootstrap seed (default 381)
+  --coverage <x>        btv: coverage of percentiles and tolerance limits (default 0.95)
+  --k <n>               btv: future comparisons of the simultaneous UPL (default 5)
+  --max-outliers <n>    outlier: suspected outliers of Rosner's test, 1 to 10 (default 10)
+  --cs <x>              test1: comparison value
+  --lower               test1, test2: the alternative is "less than" (TG Form 2)
+  --group-a, --group-b  test2: the two groups to compare
+  --out <dir>, -o <dir> write the sheets in <dir>/<command>/ and a summary, as CSV and
+                        XLSX, in <dir>
+  --bundle              with --out: all the sheets in one file
+  --version, --help
+
+examples:
+  openucl ucl wells.csv -o results
+  openucl ucl data.xls --value-col TCE --nd-flag-col D_TCE --group-col Well
+  openucl test2 data.xls --value-col Site --nd-flag-col D_Site
+                         --value-col Background --nd-flag-col D_Background
+  openucl test2 data.xlsx --value-col Zn --group-col Zone --group-a Site --group-b Background

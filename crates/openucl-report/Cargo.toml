@@ -1,0 +1,16 @@
+[package]
+name = "openucl-report"
+description = "Result sheets and batch summaries of OpenUCL, shared by its front ends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+openucl-core = { path = "../openucl-core" }
+openucl-data = { path = "../openucl-data" }
+rust_xlsxwriter = "0.106"
+sha2 = "0.11"
+
+[lints]
+workspace = true
