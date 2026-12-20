@@ -1,0 +1,113 @@
+//! Packed files: one series per row (point, parameter, value list; see
+//! docs/format-packed.md). Rows are read one at a time, whatever the file size.
+
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+
+use openucl_core::Observation;
+
+use crate::{DataError, Result, Series, detect_separator, parse_number, split_line};
+
+#[derive(Debug, Clone)]
+pub struct PackedOptions {
+    /// Separator of the columns. None: detected from the first line.
+    pub separator: Option<char>,
+    /// Separator of the values inside their cell. None: detected for every row.
+    pub value_separator: Option<char>,
+    pub has_header: bool,
+}
+
+impl Default for PackedOptions {
+    fn default() -> Self {
+        Self { separator: None, value_separator: None, has_header: true }
+    }
+}
+
+/// Reads the series one by one; after an error the iteration can go on.
+pub fn read(path: &Path, options: PackedOptions) -> Result<impl Iterator<Item = Result<Series>>> {
+    let name = path.display().to_string();
+    let file = File::open(path).map_err(|e| DataError(format!("{name}: {e}")))?;
+    let mut lines = BufReader::new(file).split(b'\n');
+    let mut separator = options.separator;
+    let mut skip_header = options.has_header;
+    let mut number = 0;
+    Ok(std::iter::from_fn(move || {
+        loop {
+            number += 1;
+            let failed = |e: String| Some(Err(DataError(format!("{name}, line {number}: {e}"))));
+            let bytes = match lines.next()? {
+                Ok(bytes) => bytes,
+                Err(e) => return failed(e.to_string()),
+            };
+            if number == 1 && (bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF])) {
+                return failed("UTF-16 text is not supported, save the file as UTF-8".into());
+            }
+            let line = String::from_utf8_lossy(&bytes);
+            let line = line.trim_start_matches('\u{feff}').trim_end_matches('\r');
+            if line.trim().is_empty() {
+                continue;
+            }
+            let separator = *separator.get_or_insert_with(|| detect_separator(line));
+            if std::mem::take(&mut skip_header) {
+                continue;
+            }
+            match parse_row(&split_line(line, separator), options.value_separator) {
+                Ok(series) => return Some(Ok(series)),
+                Err(e) => return failed(e),
+            }
+        }
+    }))
+}
+
+fn parse_row(fields: &[String], value_separator: Option<char>) -> std::result::Result<Series, String> {
+    let [point, parameter, values, ..] = fields else {
+        return Err(format!("expected at least 3 columns, found {}", fields.len()));
+    };
+    let (point, parameter) = (point.trim(), parameter.trim());
+    if point.is_empty() {
+        return Err("empty point id (column 1)".into());
+    }
+    if parameter.is_empty() {
+        return Err("empty parameter (column 2)".into());
+    }
+    let separator = value_separator.unwrap_or_else(|| detect_value_separator(values));
+    let mut observations = Vec::new();
+    let mut missing = 0;
+    for token in values.split(separator) {
+        match parse_token(token)? {
+            Some(o) => observations.push(o),
+            None => missing += 1,
+        }
+    }
+    Ok(Series { point: point.into(), parameter: parameter.into(), observations, missing })
+}
+
+/// `<DL` is a nondetect; an empty token, NA, ND or NaN is a missing value (None).
+fn parse_token(token: &str) -> std::result::Result<Option<Observation>, String> {
+    let token = token.trim().trim_matches('"').trim();
+    if token.is_empty() || ["NA", "ND", "NaN"].iter().any(|m| token.eq_ignore_ascii_case(m)) {
+        return Ok(None);
+    }
+    let (number, nondetect) = match token.strip_prefix('<') {
+        Some(limit) => (limit, true),
+        None => (token, false),
+    };
+    match parse_number(number) {
+        Some(value) => Ok(Some(Observation { value, nondetect })),
+        None => Err(format!("'{number}' is not a valid number")),
+    }
+}
+
+/// The most frequent separator that leaves only valid tokens. ',' comes last because it is
+/// also the decimal comma: "1,2;0,8" splits on ';', while a lone "1,5" splits on ','.
+fn detect_value_separator(cell: &str) -> char {
+    let count = |c: char| cell.matches(c).count();
+    let mut candidates: Vec<char> = [';', '|', '\t'].into_iter().filter(|c| count(*c) > 0).collect();
+    candidates.sort_by_key(|c| std::cmp::Reverse(count(*c)));
+    if cell.contains(',') {
+        candidates.push(',');
+    }
+    let valid = |c: &char| cell.split(*c).all(|token| parse_token(token).is_ok());
+    candidates.iter().copied().find(valid).or(candidates.first().copied()).unwrap_or(';')
+}

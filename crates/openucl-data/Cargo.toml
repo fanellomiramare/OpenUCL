@@ -1,0 +1,17 @@
+[package]
+name = "openucl-data"
+description = "Readers of OpenUCL input files: long tables (CSV, XLS, XLSX) and packed series"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# 0.39 and 0.40 refuse two of ProUCL's sample files (SuperFund.xls, Time-series-by-groups.xls:
+# directory entries out of order). Run the proucl_files test before raising it.
+calamine = "0.38"
+encoding_rs = "0.8.44"
+openucl-core = { path = "../openucl-core" }
+
+[lints]
+workspace = true

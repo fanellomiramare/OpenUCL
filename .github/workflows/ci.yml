@@ -3,29 +3,90 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  build-test:
-    name: build & test (${{ matrix.os }})
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  # Tests on every system and packages exactly what a release ships.
+  build:
+    name: build & test (${{ matrix.package }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        include:
+          # C runtime and libc are linked in: nothing to install, any Linux distribution.
+          - { package: win-x64, os: windows-latest, target: x86_64-pc-windows-msvc, rustflags: '-C target-feature=+crt-static' }
+          - { package: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { package: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { package: osx-universal, os: macos-latest, target: aarch64-apple-darwin, second: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Restore
-        run: dotnet restore
-
-      - name: Build (Release, warnings as errors)
-        run: dotnet build --no-restore -c Release
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add ${{ matrix.target }} ${{ matrix.second }}
 
       - name: Test
-        run: dotnet test --no-build -c Release
+        run: cargo test --release --locked --workspace --target ${{ matrix.target }}
+
+      - name: Package
+        run: |
+          mkdir -p out
+          for target in ${{ matrix.target }} ${{ matrix.second }}; do
+            cargo build --release --locked --target "$target"
+          done
+          if [ -n "${{ matrix.second }}" ]; then
+            lipo -create -output out/openucl target/{${{ matrix.target }},${{ matrix.second }}}/release/openucl
+          else
+            cp target/${{ matrix.target }}/release/openucl* out/ && rm -f out/*.d out/*.pdb
+          fi
+          cp LICENSE out/
+          bash .github/third-party-licenses.sh ${{ matrix.target }} ${{ matrix.second }} > out/THIRD-PARTY-LICENSES.txt
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" out/RUST-LIBRARY-LICENSES.html
+          out/openucl ucl examples/x-example-packed.csv
+          cd out
+          if [ "$RUNNER_OS" = Windows ]; then 7z a cli-${{ matrix.package }}.zip openucl.exe LICENSE *-LICENSES.*
+          else zip cli-${{ matrix.package }}.zip openucl LICENSE *-LICENSES.*; fi
+
+      - name: Check that the tag is the version of the program
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$(out/openucl --version | tr -d '\r')" = "openucl ${GITHUB_REF_NAME#v}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.package }}
+          path: out/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [lint, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: out/
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: out/*.zip

@@ -1,0 +1,193 @@
+//! Runs the `openucl` binary on small files.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+use calamine::{Data, Reader};
+
+const PACKED: &str = "point;parameter;values
+001;TCE;\"1.2;0.8;<0.5;2.1;3.3\"
+MW-02;TCE;\"4;5;6;7\"
+mw-02;TCE;\"4;4;4;4\"
+";
+
+/// A folder of its own for every test, removed at the end.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(test: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("openucl-cli-{test}-{}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn file(&self, name: &str, text: &str) -> String {
+        let path = self.0.join(name);
+        fs::write(&path, text).unwrap();
+        path.display().to_string()
+    }
+
+    fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.0.join(name)).unwrap()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Exit code, standard output, standard error.
+fn run(args: &[&str]) -> (i32, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_openucl")).args(args).output().unwrap();
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (output.status.code().unwrap(), text(output.stdout), text(output.stderr))
+}
+
+#[test]
+fn every_command_writes_its_summary() {
+    let folder = Folder::new("batch");
+    let input = folder.file("wells.csv", PACKED);
+    let out = folder.0.join("out").display().to_string();
+    for command in ["summary", "gof", "ndstats", "ucl", "btv", "outlier", "test1", "trend"] {
+        let mut args = vec![command, &input, "-o", &out];
+        if command == "test1" {
+            args.extend(["--cs", "4"]);
+        }
+        let (code, _, errors) = run(&args);
+        assert_eq!(code, 0, "{command}: {errors}");
+        let summary = folder.read(&format!("out/wells_{command}_summary.csv"));
+        assert!(summary.starts_with(&format!("\u{feff}# command: {command}\n# arguments: ")));
+        // Four lines on the run, the header, and a row for every series, also the skipped ones.
+        assert_eq!(summary.lines().count(), 8, "{command}");
+    }
+    // The third series is constant: no UCL, but the others are done.
+    assert!(folder.read("out/wells_ucl_summary.csv").contains("mw-02,TCE,4,0,0,,"));
+    assert_eq!(fs::read_dir(folder.0.join("out/ucl")).unwrap().count(), 2);
+    // Names that differ only in case need two files.
+    assert!(folder.read("out/trend/mw-02__TCE(2).txt").contains("mw-02 / TCE"));
+
+    let mut workbook = calamine::open_workbook_auto(folder.0.join("out/wells_ucl_summary.xlsx")).unwrap();
+    let sheet = workbook.worksheet_range("summary").unwrap();
+    assert_eq!(sheet[(1, 0)], Data::String("001".into()));
+    assert_eq!(sheet[(1, 2)], Data::Float(5.0));
+}
+
+#[test]
+fn bundle_holds_every_sheet_of_the_last_run() {
+    let folder = Folder::new("bundle");
+    let input = folder.file("wells.csv", PACKED);
+    let out = folder.0.join("out").display().to_string();
+    for _ in 0..2 {
+        assert_eq!(run(&["trend", &input, "--out", &out, "--bundle"]).0, 0);
+    }
+    let text = folder.read("out/trend/wells_trend_bundle.txt");
+    assert_eq!(text.matches("TREND ANALYSIS").count(), 3);
+    assert_eq!(fs::read_dir(folder.0.join("out/trend")).unwrap().count(), 1);
+}
+
+#[test]
+fn two_samples_from_files_groups_or_columns_agree() {
+    let folder = Folder::new("two");
+    let a = folder.file("a.csv", "point;parameter;values\nA;Zn;\"1.5;2.2;2.9\"\n");
+    let b = folder.file("b.csv", "point;parameter;values\nB;Zn;\"0.8;<1.2;3.1;4.2\"\n");
+    let long = folder
+        .file("long.csv", "Group;Zn;D_Zn\nA;1.5;1\nA;2.2;1\nA;2.9;1\nB;0.8;1\nB;1.2;0\nB;3.1;1\nB;4.2;1\n");
+    let columns = folder.file("columns.csv", "A;D;B\n1.5;1;0.8\n2.2;1;1.2\n2.9;1;3.1\n;1;4.2\n");
+    let results = |args: &[&str]| -> Vec<String> {
+        let (code, text, errors) = run(args);
+        assert_eq!(code, 0, "{errors}");
+        let squeeze = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+        text.lines().filter(|l| l.contains("Form 1 (HA")).map(squeeze).collect()
+    };
+    let files = results(&["test2", &a, &b]);
+    assert_eq!(files.len(), 5, "with nondetects Gehan and Tarone-Ware are there too");
+    let options = ["--group-col", "Group", "--value-col", "Zn", "--nd-flag-col", "D_Zn"];
+    let groups = [&["test2", &long, "--group-a", "a", "--group-b", "B"], &options[..]].concat();
+    assert_eq!(results(&groups), files);
+    assert_eq!(results(&["test2", &columns, "--value-col", "A", "--value-col", "B"]).len(), 3);
+
+    // Every column with its own flags, whatever the place of the options.
+    let flagged = folder.file("flagged.csv", "A;B;D_A;D_B\n1.5;0.8;1;1\n2.2;1.2;1;0\n2.9;3.1;1;1\n;4.2;;1\n");
+    let pairs = ["--nd-flag-col", "D_A", "--value-col", "A", "--value-col", "B", "--nd-flag-col", "D_B"];
+    assert_eq!(results(&[&["test2", &flagged], &pairs[..]].concat()), files);
+    let too_many = [&["summary", &flagged], &pairs[..], &["--nd-flag-col", "D_B"]].concat();
+    assert_eq!(run(&too_many).0, 3);
+    assert_eq!(run(&["summary", &flagged, "--nd-flag-col", "D_A", "--nd-flag-col", "D_B"]).0, 3);
+
+    let (code, text, _) = run(&[&["anova", &long], &options[..]].concat());
+    assert_eq!(code, 0);
+    assert!(text.contains("Zn    2 groups, 7 observations"));
+}
+
+#[test]
+fn a_test_rejects_when_its_p_value_says_so() {
+    let folder = Folder::new("reject");
+    let input = folder.file("one.csv", "p;x;v\nA;few;\"1;2;3\"\nA;many;\"1;5;6;7;8;9;10;11;12;13;14\"\n");
+    let (_, text, _) = run(&["test1", &input, "--cs", "3.5"]);
+    let sign: Vec<&str> = text.lines().filter(|l| l.contains("sign (exact")).collect();
+    // 0 of 3 above: p = 1. 10 of 11: p = 12/2048.
+    assert!(sign[0].ends_with(" 1             no"), "{}", sign[0]);
+    assert!(sign[1].ends_with(" 0.00585938    yes"), "{}", sign[1]);
+    assert!(text.contains("Form 1 (HA: mean > Cs)"));
+    assert!(run(&["test1", &input, "--cs", "3.5", "--lower"]).1.contains("Form 2 (HA: mean < Cs)"));
+}
+
+#[test]
+fn the_technical_guide_example_gives_the_published_ucls() {
+    let (code, text, errors) =
+        run(&["ucl", concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/x-example-packed.csv")]);
+    assert_eq!(code, 0, "{errors}");
+    let ucl = |method: &str| {
+        let row = text.lines().find_map(|l| l.trim_start_matches([' ', '>']).strip_prefix(method)).unwrap();
+        row.split_whitespace().next().unwrap().to_string()
+    };
+    // TG Example 2-2.
+    assert_eq!(ucl("Student's t "), "61.657");
+    assert_eq!(ucl("gamma adjusted "), "74.2685");
+}
+
+#[test]
+fn an_unused_status_column_is_reported() {
+    let folder = Folder::new("status");
+    let input = folder.file("data.csv", "Zn;d_Zn;Cu;D_Cu;Pb;D_Pb\n1;1;4;1;7;1\n2;0;5;0;8;1\n3;1;6;1;9;1\n");
+    let warned = |args: &[&str]| {
+        let (code, _, errors) = run(&[&["summary", &input], args].concat());
+        assert_eq!(code, 0);
+        ["d_Zn", "D_Cu", "D_Pb"].map(|c| errors.contains(&format!("column {c} marks nondetects")))
+    };
+    // Pb has only detects: nothing to report.
+    assert_eq!(warned(&["--long"]), [true, true, false]);
+    assert_eq!(warned(&["--value-col", "Zn"]), [true, false, false]);
+    assert_eq!(warned(&["--value-col", "Zn", "--nd-flag-col", "D_ZN"]), [false, false, false]);
+    // The flags of one variable say nothing about another.
+    assert_eq!(warned(&["--value-col", "Cu", "--nd-flag-col", "d_Zn"]), [false, true, false]);
+}
+
+#[test]
+fn errors_have_their_exit_code() {
+    let folder = Folder::new("errors");
+    let input = folder.file("wells.csv", PACKED);
+    let broken = folder.file("broken.csv", "point;parameter;values\nA;x;\"1;two;3\"\n");
+    assert_eq!(run(&["--version"]).0, 0);
+    assert_eq!(run(&["nope", &input]).0, 2);
+    for args in [
+        &["ucl"][..],
+        &["ucl", "missing.csv"],
+        &["ucl", &broken],
+        &["ucl", &input, "--alpha", "0.6"],
+        &["ucl", &input, "--alpha"],
+        &["ucl", &input, "--cs", "3"],
+        &["ucl", &input, "--bundle"],
+        &["ucl", &input, "--nd-flag-value", "0"],
+        &["test1", &input],
+        &["test2", &input],
+        &["anova", &folder.file("one.csv", "p;x;v\nA;x;\"1;2;3\"\n")],
+    ] {
+        let (code, output, errors) = run(args);
+        assert_eq!((code, output.as_str()), (3, ""), "{args:?}");
+        assert!(errors.starts_with("error: "), "{args:?}");
+    }
+}

@@ -9,14 +9,15 @@ methods, designed for large packed-series datasets and batch automation.
 Implementation assistant working under Matteo's direction: statistical engine
 (descriptive statistics, Shapiro-Wilk, Lilliefors, gamma GOF), data engine
 (packed and long layouts, CSV/XLSX/XLS readers), command-line interface,
-CI/CD pipelines, and the test suite.
+CI/CD pipelines, and the test suite of the original C# version (up to v0.16).
 
 ## Claude (AI coding assistant — Anthropic)
 Project assistant under Matteo's direction since November 2026: audit of the
 code base, corrections to the statistical engine (UCL recommendation logic
 transcribed from the Technical Guide decision flowcharts, adjusted gamma
 significance levels, nondetect UCLs on KM estimates, batch robustness,
-bootstrap generator) and the related tests and documentation.
+bootstrap generator) and the related tests and documentation. Port of the whole
+project from C# to Rust (v0.17.0).
 
 ---
 

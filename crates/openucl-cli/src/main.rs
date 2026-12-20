@@ -1,0 +1,416 @@
+//! The `openucl` command. Exit codes: 0 done, 2 unknown command, 3 input or option error.
+
+use std::io::{self, ErrorKind, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use openucl_core::Alternative;
+use openucl_core::btv::BtvOptions;
+use openucl_core::ucl::Bootstrap;
+use openucl_data::{Cell, Series};
+use openucl_report::batch::Batch;
+use openucl_report::hypothesis::{self, Sample, TestOptions};
+use openucl_report::listing::{self, Line};
+use openucl_report::sheet::{Row, Sheet};
+use openucl_report::ucl::{UclOptions, gamma_level};
+use openucl_report::{Report, Source, btv, identification, num, outliers, series_name, trend, ucl};
+
+mod options;
+
+use options::Options;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+const USAGE: &str = include_str!("usage.txt");
+
+fn main() -> ExitCode {
+    let mut out = io::stdout().lock();
+    match run(&mut out).and_then(|code| Ok(out.flush().map(|()| code)?)) {
+        Ok(code) => code,
+        // The reader of our output went away, as with `openucl ... | head`.
+        Err(e) if e.downcast_ref().is_some_and(|e: &io::Error| e.kind() == ErrorKind::BrokenPipe) => {
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(3)
+        }
+    }
+}
+
+fn run(out: &mut dyn Write) -> Result<ExitCode> {
+    let args = std::env::args_os().skip(1).map(|a| a.into_string());
+    let args: Vec<String> =
+        args.collect::<std::result::Result<_, _>>().map_err(|a| format!("unreadable argument {a:?}"))?;
+    let Some((command, rest)) = args.split_first() else {
+        write!(out, "openucl {}\n{USAGE}", openucl_report::VERSION)?;
+        return Ok(ExitCode::SUCCESS);
+    };
+    let options = |accepted: &[&str]| Options::parse(rest, accepted);
+    let mut job = Job { out, arguments: rest.join(" ") };
+    match command.as_str() {
+        "-h" | "--help" => write!(job.out, "openucl {}\n{USAGE}", openucl_report::VERSION)?,
+        "--version" => writeln!(job.out, "openucl {}", openucl_report::VERSION)?,
+        "summary" => job.summary(&options(&["--out"])?)?,
+        "gof" => job.gof(&options(&["--alpha", "--lognormal", "--gamma", "--out"])?)?,
+        "ndstats" => job.nondetect_estimates(&options(&["--out"])?)?,
+        "ucl" => job.ucl(&options(&["--alpha", "--boot", "--seed", "--out", "--bundle"])?)?,
+        "btv" => job.btv(&options(&["--alpha", "--coverage", "--k", "--out", "--bundle"])?)?,
+        "outlier" => job.outliers(&options(&["--max-outliers", "--out", "--bundle"])?)?,
+        "test1" => job.one_sample(&options(&["--cs", "--alpha", "--lower", "--out", "--bundle"])?)?,
+        "test2" => {
+            let accepted = ["--group-a", "--group-b", "--alpha", "--lower", "--out", "--bundle"];
+            job.two_sample(&options(&accepted)?)?;
+        }
+        "anova" => job.anova(&options(&["--alpha", "--out", "--bundle"])?)?,
+        "trend" => job.trend(&options(&["--out", "--bundle"])?)?,
+        "dump" => job.dump(&options(&[])?)?,
+        _ => {
+            eprintln!("error: unknown command '{command}' (see openucl --help)");
+            return Ok(ExitCode::from(2));
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The result of one series or comparison, with the names of its sheet.
+struct Item {
+    point: String,
+    parameter: String,
+    /// Cells of the summary when there is no report.
+    identification: Vec<String>,
+    report: std::result::Result<Report, String>,
+}
+
+struct Job<'a> {
+    out: &'a mut dyn Write,
+    /// As typed, for the summaries.
+    arguments: String,
+}
+
+impl Job<'_> {
+    fn summary(&mut self, o: &Options) -> Result<()> {
+        let title = "DESCRIPTIVE STATISTICS (detected values)";
+        self.listing(o, "summary", title, &listing::SUMMARY_HEADER, &[], listing::summary)
+    }
+
+    fn gof(&mut self, o: &Options) -> Result<()> {
+        let alpha = level(o)?;
+        match (o.has("--lognormal"), o.has("--gamma")) {
+            (true, true) => Err("--gamma and --lognormal are mutually exclusive".into()),
+            (_, true) => {
+                let tabulated = gamma_level(alpha);
+                let title = format!("GOODNESS OF FIT, GAMMA (alpha = {})", num(tabulated));
+                let mut notes =
+                    vec!["critical values: Singh, Singh and Iaci (2002), TG Appendix A.".to_string()];
+                if tabulated != alpha {
+                    let used = num(tabulated);
+                    notes.push(format!(
+                        "critical values exist for alpha 0.10, 0.05 and 0.01: {used} is used."
+                    ));
+                }
+                let header = &listing::GAMMA_GOF_HEADER;
+                self.listing(o, "gof", &title, header, &notes, |s| listing::gamma_gof(s, tabulated))
+            }
+            (lognormal, _) => {
+                let distribution = if lognormal { "LOGNORMAL" } else { "NORMAL" };
+                let title = format!("GOODNESS OF FIT, {distribution} (alpha = {})", num(alpha));
+                let mut notes = vec![
+                    "Shapiro-Wilk by AS R94 (Royston 1995), up to n = 2000 as in ProUCL; Lilliefors critical \
+                     values by Abdi and Molin (2007)."
+                        .to_string(),
+                ];
+                let tabulated = openucl_core::gof::tabulated_alpha(alpha);
+                if (tabulated - alpha).abs() > 1e-9 {
+                    notes.push(format!(
+                        "Lilliefors critical values at the tabulated level {}.",
+                        num(tabulated)
+                    ));
+                }
+                let header = &listing::GOF_HEADER;
+                self.listing(o, "gof", &title, header, &notes, |s| listing::gof(s, alpha, lognormal))
+            }
+        }
+    }
+
+    fn nondetect_estimates(&mut self, o: &Options) -> Result<()> {
+        let title = "ESTIMATES WITH NONDETECTS";
+        let notes = ["KM = Kaplan-Meier (TG eq. 4-1..4-3); LROS, GROS = robust ROS (TG section 4.5).".into()];
+        self.listing(o, "ndstats", title, &listing::NONDETECT_HEADER, &notes, listing::nondetect_estimates)
+    }
+
+    fn ucl(&mut self, o: &Options) -> Result<()> {
+        let default = Bootstrap::default();
+        let options = UclOptions {
+            cc: 1.0 - level(o)?,
+            bootstrap: Bootstrap {
+                runs: o.number("--boot", 100.., "a whole number from 100 up")?.unwrap_or(default.runs),
+                seed: o.number("--seed", .., "a whole number")?.unwrap_or(default.seed),
+            },
+        };
+        self.reports(o, "ucl", &ucl::HEADER, |s, source| ucl::report(s, source, options))
+    }
+
+    fn btv(&mut self, o: &Options) -> Result<()> {
+        let default = BtvOptions::default();
+        let above_zero = f64::MIN_POSITIVE;
+        let options = BtvOptions {
+            cc: 1.0 - level(o)?,
+            coverage: o.number("--coverage", above_zero..1.0, "between 0 and 1")?.unwrap_or(default.coverage),
+            future_k: o.number("--k", 1.., "a whole number from 1 up")?.unwrap_or(default.future_k),
+        };
+        self.reports(o, "btv", &btv::HEADER, |s, source| btv::report(s, source, options))
+    }
+
+    fn outliers(&mut self, o: &Options) -> Result<()> {
+        let max = o.number("--max-outliers", 1..=10, "a whole number from 1 to 10")?.unwrap_or(10);
+        self.reports(o, "outlier", &outliers::HEADER, |s, source| outliers::report(s, source, max))
+    }
+
+    fn one_sample(&mut self, o: &Options) -> Result<()> {
+        let cs = o.number("--cs", f64::MIN..=f64::MAX, "a number")?;
+        let cs = cs.ok_or("--cs <value>, the comparison value, is required")?;
+        let options = test_options(o)?;
+        let header = &hypothesis::ONE_SAMPLE_HEADER;
+        self.reports(o, "test1", header, |s, source| hypothesis::one_sample(s, source, cs, options))
+    }
+
+    fn two_sample(&mut self, o: &Options) -> Result<()> {
+        let options = test_options(o)?;
+        let groups = (o.text("--group-a"), o.text("--group-b"));
+        let columns = o.all("--value-col");
+        let mut headers = Vec::new();
+        for file in &o.files {
+            headers.push(("input", source_text(file)?));
+        }
+        let [first, second] = match (o.files.as_slice(), groups) {
+            ([a, b], (None, None)) => {
+                let sample = |file: &Path| pooled(file.display().to_string(), &o.series(file)?);
+                [sample(a)?, sample(b)?]
+            }
+            ([file], (Some(a), Some(b))) => {
+                let series = o.series(file)?;
+                let sample = |group: &str| {
+                    let same = |s: &&Series| s.point.to_lowercase() == group.trim().to_lowercase();
+                    let series: Vec<Series> = series.iter().filter(same).cloned().collect();
+                    if series.is_empty() {
+                        return Err(format!("group '{group}' not found in {}", file.display()).into());
+                    }
+                    pooled(format!("{group} / {}", series[0].parameter), &series)
+                };
+                [sample(&a)?, sample(&b)?]
+            }
+            ([file], (None, None)) if columns.len() == 2 && !o.has("--group-col") => {
+                let mut series = o.series(file)?.into_iter();
+                let mut sample = || {
+                    let s = series.next().ok_or("the file has no rows")?;
+                    Ok::<_, Box<dyn std::error::Error>>(Sample {
+                        name: s.parameter,
+                        observations: s.observations,
+                    })
+                };
+                [sample()?, sample()?]
+            }
+            _ => {
+                return Err("test2 takes two files, or one file with --group-a and --group-b, or one file \
+                            with exactly two --value-col"
+                    .into());
+            }
+        };
+        let report = hypothesis::two_sample(&first, &second, headers, options)?;
+        let item = Item {
+            point: String::new(),
+            parameter: format!("{} vs {}", first.name, second.name),
+            identification: vec![],
+            report: Ok(report),
+        };
+        self.write(o, "test2", &hypothesis::TWO_SAMPLE_HEADER, [item].into_iter())
+    }
+
+    fn anova(&mut self, o: &Options) -> Result<()> {
+        let alpha = level(o)?;
+        let file = o.file()?;
+        let source = Source::new(file)?;
+        let series = o.series(file)?;
+        let mut parameters: Vec<&str> = Vec::new();
+        for s in &series {
+            if !parameters.contains(&s.parameter.as_str()) {
+                parameters.push(&s.parameter);
+            }
+        }
+        let items: Vec<Item> = parameters
+            .into_iter()
+            .map(|parameter| {
+                let groups: Vec<&Series> = series.iter().filter(|s| s.parameter == parameter).collect();
+                Item {
+                    point: "anova".into(),
+                    parameter: parameter.into(),
+                    identification: vec![parameter.into()],
+                    report: hypothesis::anova(&groups, &source, alpha),
+                }
+            })
+            .collect();
+        if items.iter().all(|i| i.report.is_err()) {
+            return Err(
+                "ANOVA requires at least 2 groups with 2 or more observations each (--group-col)".into()
+            );
+        }
+        self.write(o, "anova", &hypothesis::ANOVA_HEADER, items.into_iter())
+    }
+
+    fn trend(&mut self, o: &Options) -> Result<()> {
+        self.reports(o, "trend", &trend::HEADER, trend::report)
+    }
+
+    fn dump(&mut self, o: &Options) -> Result<()> {
+        let table = o.table(o.file()?)?;
+        writeln!(self.out, "columns ({}): {}", table.columns.len(), table.columns.join(" | "))?;
+        writeln!(self.out, "rows: {}", table.rows.len())?;
+        for (i, row) in (1..).zip(&table.rows) {
+            let show = |c: &Cell| match c {
+                Cell::Empty => "''".to_string(),
+                Cell::Number(v) => num(*v),
+                Cell::Text(s) => format!("'{s}'"),
+            };
+            let cells: Vec<String> = row.iter().map(show).collect();
+            writeln!(self.out, "{i:>4}: {}", cells.join(" | "))?;
+        }
+        Ok(())
+    }
+
+    /// One sheet per series.
+    fn reports(
+        &mut self,
+        o: &Options,
+        command: &'static str,
+        header: &[&'static str],
+        report: impl Fn(&Series, &Source) -> std::result::Result<Report, String>,
+    ) -> Result<()> {
+        let file = o.file()?;
+        let source = Source::new(file)?;
+        let series = o.series(file)?;
+        let items = series.iter().map(|s| Item {
+            point: s.point.clone(),
+            parameter: s.parameter.clone(),
+            identification: identification(s),
+            report: report(s, &source),
+        });
+        self.write(o, command, header, items)
+    }
+
+    /// Prints the sheets, or writes them with the summary in the --out folder. A series
+    /// without a report does not stop the others.
+    fn write(
+        &mut self,
+        o: &Options,
+        command: &'static str,
+        header: &[&'static str],
+        items: impl Iterator<Item = Item>,
+    ) -> Result<()> {
+        let mut batch = self.batch(o, command, header)?;
+        let (mut done, mut skipped) = (0, 0);
+        for item in items {
+            let (cells, warnings) = match item.report {
+                Ok(report) => {
+                    match &mut batch {
+                        Some(b) => b.write_sheet(&item.point, &item.parameter, &report.sheet)?,
+                        None => write!(self.out, "{}", report.sheet.render_text())?,
+                    }
+                    done += 1;
+                    (report.cells, report.warnings)
+                }
+                Err(reason) => {
+                    skipped += 1;
+                    (item.identification, vec![format!("skipped: {reason}")])
+                }
+            };
+            warn(&item.point, &item.parameter, &warnings);
+            if let Some(b) = &mut batch {
+                b.row(cells, &warnings);
+            }
+        }
+        let skipped = if skipped > 0 { format!(", {skipped} skipped") } else { String::new() };
+        let files = match batch {
+            Some(b) => {
+                let sheets = b.sheets_dir().display().to_string();
+                let summary = b.finish(&self.arguments, done)?;
+                format!("; sheets: {sheets}; summary: {}", summary.display())
+            }
+            None => String::new(),
+        };
+        writeln!(self.out, "({done} processed{skipped}{files})")?;
+        Ok(())
+    }
+
+    /// One table with a row per series.
+    fn listing(
+        &mut self,
+        o: &Options,
+        command: &'static str,
+        title: &str,
+        header: &[&'static str],
+        notes: &[String],
+        line: impl Fn(&Series) -> Line,
+    ) -> Result<()> {
+        let file = o.file()?;
+        let mut sheet = Sheet::new(title, vec![("input", source_text(file)?)]);
+        let series = o.series(file)?;
+        let mut batch = self.batch(o, command, header)?;
+        let section = sheet.section(format!("{} series", series.len()), header);
+        for s in &series {
+            let (mut cells, warnings) = line(s);
+            warn(&s.point, &s.parameter, &warnings);
+            if let Some(b) = &mut batch {
+                b.row(cells.clone(), &warnings);
+            }
+            cells.resize(header.len(), String::new());
+            let cells = cells.into_iter().map(|c| if c.is_empty() { "-".into() } else { c }).collect();
+            section.rows.push(Row { cells, highlighted: false });
+        }
+        section.notes.extend_from_slice(notes);
+        write!(self.out, "{}", sheet.render_text())?;
+        if let Some(b) = batch {
+            writeln!(self.out, "(summary: {})", b.finish(&self.arguments, series.len())?.display())?;
+        }
+        Ok(())
+    }
+
+    fn batch(&self, o: &Options, command: &'static str, header: &[&'static str]) -> Result<Option<Batch>> {
+        let Some(dir) = o.text("--out") else { return Ok(None) };
+        Ok(Some(Batch::new(Path::new(&dir), command, &o.files[0], o.has("--bundle"), header)?))
+    }
+}
+
+fn warn(point: &str, parameter: &str, warnings: &[String]) {
+    for warning in warnings {
+        eprintln!("warning: {}: {warning}", series_name(point, parameter));
+    }
+}
+
+fn source_text(file: &Path) -> Result<String> {
+    Ok(Source::new(file)?.to_string())
+}
+
+/// --alpha, in the range where every method is defined.
+fn level(o: &Options) -> Result<f64> {
+    Ok(o.number("--alpha", 0.005..=0.495, "between 0.005 and 0.495")?.unwrap_or(0.05))
+}
+
+fn test_options(o: &Options) -> Result<TestOptions> {
+    let alternative = if o.has("--lower") { Alternative::Less } else { Alternative::Greater };
+    Ok(TestOptions { alpha: level(o)?, alternative })
+}
+
+/// The observations of all the series, which must be of one parameter.
+fn pooled(name: String, series: &[Series]) -> Result<Sample> {
+    let Some(first) = series.first() else { return Err(format!("{name}: no data").into()) };
+    if let Some(other) = series.iter().find(|s| s.parameter != first.parameter) {
+        let (a, b) = (&first.parameter, &other.parameter);
+        return Err(format!(
+            "{name}: holds several parameters ({a}, {b}...), which cannot be one sample: select one with \
+             --value-col, or split the file"
+        )
+        .into());
+    }
+    Ok(Sample { name, observations: series.iter().flat_map(|s| s.observations.clone()).collect() })
+}

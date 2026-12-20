@@ -39,9 +39,23 @@ to display precision (4–6 significant digits). Bootstrap methods use reproduci
 ## Development workflow
 
 1. Fork / branch from `main`.
-2. `dotnet build && dotnet test` must pass on all platforms.
-3. Keep `OpenUCL.Core` free of UI and filesystem dependencies: pure computation, deterministic.
-4. Follow the existing code style (`Nullable` enabled, no warnings allowed on `Release`).
+2. These commands must pass; CI repeats them and runs the tests on Windows, macOS and Linux:
+   ```sh
+   cargo fmt --check
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo test --release --workspace
+   ```
+3. Keep `openucl-core` without dependencies and without access to files: pure computation,
+   deterministic.
+4. New dependencies must be pure Rust with a permissive license, so that every release
+   stays a single executable.
+
+Tests marked `ignored` read the example files installed with ProUCL, which are not in this
+repository. To run them too:
+
+```sh
+PROUCL_DATA="C:/Program Files (x86)/ProUCL/Data" cargo test --release --workspace -- --include-ignored
+```
 
 ## Reporting bugs
 

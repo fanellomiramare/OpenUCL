@@ -1,0 +1,75 @@
+//! Readers of the OpenUCL input files: long tables, one observation per row, as ProUCL
+//! uses them ([`Table`]); packed files, one series per row ([`packed`]).
+
+use openucl_core::Observation;
+
+pub mod packed;
+mod table;
+
+pub use table::{Cell, Selection, Table, TableOptions};
+
+/// A file that cannot be read, or a selection that does not fit it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DataError(pub String);
+
+impl std::fmt::Display for DataError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for DataError {}
+
+pub type Result<T> = std::result::Result<T, DataError>;
+
+/// One series: the observations of a parameter at a point (or group).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Series {
+    pub point: String,
+    pub parameter: String,
+    pub observations: Vec<Observation>,
+    /// Cells or tokens skipped because no value is there.
+    pub missing: usize,
+}
+
+impl Series {
+    /// Detected values in file order.
+    pub fn detects(&self) -> Vec<f64> {
+        self.observations.iter().filter(|o| !o.nondetect).map(|o| o.value).collect()
+    }
+}
+
+/// A finite number with '.' or ',' as decimal separator. "NaN", "Infinity" and
+/// overflowing tokens such as "1e999" are not numbers.
+pub(crate) fn parse_number(token: &str) -> Option<f64> {
+    let token = token.trim();
+    token.parse().or_else(|_| token.replace(',', ".").parse()).ok().filter(|v: &f64| v.is_finite())
+}
+
+/// Splits a CSV line; quoted fields may hold the separator, and `""` is a quote.
+pub(crate) fn split_line(line: &str, separator: char) -> Vec<String> {
+    let mut fields = vec![String::new()];
+    let mut quoted = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        let field = fields.last_mut().expect("there is always a current field");
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                field.push('"');
+            }
+            '"' => quoted = !quoted,
+            _ if c == separator && !quoted => fields.push(String::new()),
+            _ => field.push(c),
+        }
+    }
+    fields
+}
+
+/// The separator among ';', ',' and tab that gives the most fields, ';' on ties. '|' is
+/// left out: it is the recommended separator of packed values.
+pub(crate) fn detect_separator(line: &str) -> char {
+    [',', '\t']
+        .into_iter()
+        .fold(';', |best, c| if split_line(line, c).len() > split_line(line, best).len() { c } else { best })
+}
