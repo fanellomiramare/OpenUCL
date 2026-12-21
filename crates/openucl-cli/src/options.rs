@@ -11,7 +11,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const FLAGS: [&str; 6] = ["--no-header", "--long", "--bundle", "--lower", "--lognormal", "--gamma"];
 /// Accepted by every command.
-const INPUT: [&str; 9] = [
+const INPUT: [&str; 10] = [
     "--col-sep",
     "--value-sep",
     "--no-header",
@@ -21,6 +21,7 @@ const INPUT: [&str; 9] = [
     "--nd-flag-col",
     "--nd-flag-value",
     "--dl-col",
+    "--time-col",
 ];
 
 pub struct Options {
@@ -132,12 +133,14 @@ impl Options {
             nd_flag_columns: self.all("--nd-flag-col"),
             nd_flag_value: self.text("--nd-flag-value"),
             detection_limit_column: self.text("--dl-col"),
+            time_column: self.text("--time-col"),
         };
         if selection.value_columns.is_empty() {
             if selection.nd_flag_columns.len() > 1 {
                 return Err("several --nd-flag-col need as many --value-col, in the same order".into());
             }
-            let others = [&selection.group_column, &selection.detection_limit_column].into_iter().flatten();
+            let others = [&selection.group_column, &selection.detection_limit_column, &selection.time_column];
+            let others = others.into_iter().flatten();
             let others: Vec<&str> = others.chain(&selection.nd_flag_columns).map(String::as_str).collect();
             selection.value_columns = table.numeric_columns(&others);
         }

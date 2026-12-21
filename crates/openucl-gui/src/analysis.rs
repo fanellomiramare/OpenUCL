@@ -8,11 +8,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::*;
+use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
 use openucl_data::{Selection, Series, Table};
+use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::ucl::{self, UclOptions};
-use openucl_report::{Focus, Report, Source, btv, gof, outliers, stats};
+use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend};
 
 use crate::document::{Item, Results};
 
@@ -34,6 +36,88 @@ pub enum Analysis {
         max: usize,
         half_dl: bool,
     },
+    /// One-sample test against the action level `cs`, which the user must give.
+    OneSample {
+        test: Pick,
+        alternative: Alternative,
+        alpha: f64,
+        cs: Option<f64>,
+    },
+    TwoSample {
+        test: Pick,
+        alternative: Alternative,
+        alpha: f64,
+    },
+    /// One-way ANOVA across the groups of each variable.
+    Anova {
+        test: Pick,
+    },
+    Trend {
+        test: Pick,
+        alpha: f64,
+    },
+}
+
+/// What one result is computed from.
+pub enum Work {
+    One(Series),
+    /// The groups of one variable, for ANOVA.
+    Groups(Vec<Series>),
+    Pair(Sample, Sample),
+}
+
+/// The two samples of a two-sample test.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Samples {
+    Variables(String, String),
+    Groups { variable: String, column: String, first: String, second: String },
+}
+
+fn test_name(test: Pick) -> &'static str {
+    match test {
+        Pick::T => "t-test",
+        Pick::Sign => "sign test",
+        Pick::SignedRank => "Wilcoxon signed rank",
+        Pick::Wmw => "Wilcoxon-Mann-Whitney",
+        Pick::Gehan => "Gehan",
+        Pick::TaroneWare => "Tarone-Ware",
+        Pick::Anova => "classical",
+        Pick::KruskalWallis => "Kruskal-Wallis",
+        Pick::MannKendall => "Mann-Kendall",
+        Pick::TheilSen => "Theil-Sen",
+        Pick::All => "all tests",
+    }
+}
+
+const FORMS_MEAN: [(&str, &str); 2] =
+    [("greater", "Form 1: mean ≤ action level"), ("less", "Form 2: mean ≥ action level")];
+const FORMS_MEDIAN: [(&str, &str); 2] =
+    [("greater", "Form 1: median ≤ action level"), ("less", "Form 2: median ≥ action level")];
+const FORMS_SAMPLES: [(&str, &str); 2] =
+    [("greater", "Form 1: sample 1 ≤ sample 2"), ("less", "Form 2: sample 1 ≥ sample 2")];
+/// The confidence levels of ProUCL's two-sample dialogs.
+const TWO_SAMPLE_LEVELS: [(&str, &str); 6] = [
+    ("0.9", "90%"),
+    ("0.95", "95%"),
+    ("0.975", "97.5%"),
+    ("0.99", "99%"),
+    ("0.995", "99.5%"),
+    ("0.999", "99.9%"),
+];
+
+fn form_of(alternative: Alternative) -> String {
+    if alternative == Alternative::Greater { "greater" } else { "less" }.into()
+}
+
+/// The choice of `choices` equal to `value`, or the second one (ProUCL's default 95%).
+fn level_of(choices: &[(&str, &str)], value: f64) -> String {
+    let found = choices.iter().find(|(v, _)| v.parse::<f64>().is_ok_and(|v| (v - value).abs() < 1e-9));
+    found.unwrap_or(&choices[1]).0.into()
+}
+
+/// 1 - confidence, rounded so that 0.95 gives 0.05.
+fn alpha_of(confidence: f64) -> f64 {
+    ((1.0 - confidence) * 1000.0).round() / 1000.0
 }
 
 /// An option of step 3; with `choices` (value, label) it is a row of radio buttons.
@@ -73,7 +157,23 @@ impl Analysis {
             Analysis::Gof { .. } => format!("Goodness of fit · {distribution}"),
             Analysis::Outliers { half_dl: false, .. } => "Outlier tests".into(),
             Analysis::Outliers { half_dl: true, .. } => "Outlier tests · NDs at DL/2".into(),
+            Analysis::OneSample { test, .. } => format!("One sample · {}", test_name(test)),
+            Analysis::TwoSample { test, .. } => format!("Two samples · {}", test_name(test)),
+            Analysis::Anova { test } => format!("One-way ANOVA · {}", test_name(test)),
+            Analysis::Trend { test, .. } => format!("Trend · {}", test_name(test)),
         }
+    }
+
+    pub fn is_two_sample(self) -> bool {
+        matches!(self, Analysis::TwoSample { .. })
+    }
+
+    fn is_anova(self) -> bool {
+        matches!(self, Analysis::Anova { .. })
+    }
+
+    fn is_trend(self) -> bool {
+        matches!(self, Analysis::Trend { .. })
     }
 
     fn short(self) -> &'static str {
@@ -85,6 +185,21 @@ impl Analysis {
             Analysis::Gof { .. } => "GOF",
             Analysis::Outliers { half_dl: false, .. } => "Outliers",
             Analysis::Outliers { half_dl: true, .. } => "Outliers · DL/2",
+            Analysis::OneSample { test, .. } => match test {
+                Pick::T => "Test1 · t",
+                Pick::Sign => "Test1 · Sign",
+                _ => "Test1 · WSR",
+            },
+            Analysis::TwoSample { test, .. } => match test {
+                Pick::T => "Test2 · t",
+                Pick::Wmw => "Test2 · WMW",
+                Pick::Gehan => "Test2 · Gehan",
+                _ => "Test2 · T-W",
+            },
+            Analysis::Anova { test: Pick::KruskalWallis } => "ANOVA · K-W",
+            Analysis::Anova { .. } => "ANOVA",
+            Analysis::Trend { test: Pick::TheilSen, .. } => "Trend · T-S",
+            Analysis::Trend { .. } => "Trend · M-K",
         }
     }
 
@@ -116,6 +231,42 @@ impl Analysis {
             Analysis::Outliers { max, .. } => {
                 vec![field_of("Rosner: suspected outliers", max.to_string(), "1 to 10; ProUCL uses 1")]
             }
+            Analysis::OneSample { test, alternative, alpha, cs } => vec![
+                Field {
+                    label: "Null hypothesis (H0)",
+                    value: form_of(alternative),
+                    hint: "ProUCL starts from Form 1",
+                    choices: if test == Pick::T { &FORMS_MEAN } else { &FORMS_MEDIAN },
+                },
+                field_of("Confidence level", (1.0 - alpha).to_string(), "0.505 to 0.995; ProUCL uses 0.95"),
+                field_of(
+                    "Action level",
+                    cs.map(|v| v.to_string()).unwrap_or_default(),
+                    "The value to compare with",
+                ),
+            ],
+            Analysis::TwoSample { alternative, alpha, .. } => vec![
+                Field {
+                    label: "Null hypothesis (H0)",
+                    value: form_of(alternative),
+                    hint: "ProUCL starts from Form 1",
+                    choices: &FORMS_SAMPLES,
+                },
+                Field {
+                    label: "Confidence level",
+                    value: level_of(&TWO_SAMPLE_LEVELS, 1.0 - alpha),
+                    hint: "ProUCL uses 95%",
+                    choices: &TWO_SAMPLE_LEVELS,
+                },
+            ],
+            Analysis::Anova { .. } => vec![],
+            Analysis::Trend { alpha, .. } => {
+                vec![field_of(
+                    "Confidence level",
+                    (1.0 - alpha).to_string(),
+                    "0.505 to 0.995; ProUCL uses 0.95",
+                )]
+            }
         }
     }
 
@@ -131,8 +282,16 @@ impl Analysis {
                 Some("Both tests of each distribution are on the sheet; the Q-Q graph comes with the graphs.")
             }
             Analysis::Outliers { .. } => Some(
-                "Rosner's test from 25 values; below 25, Dixon's test checks the smallest and the largest value.",
+                "Rosner's test from 25 values; below 25, Dixon's test checks the smallest and the largest \
+                 value. Outliers can hide one another: if you fear more than one, ask for more suspects.",
             ),
+            Analysis::OneSample { .. } | Analysis::TwoSample { .. } => {
+                Some("Two-sided forms and the substantial difference S come in a later version.")
+            }
+            Analysis::Anova { .. } => Some(
+                "No options, as ProUCL: the sheet gives the p-values, with the conclusion at alpha 0.05.",
+            ),
+            Analysis::Trend { .. } => None,
         }
     }
 
@@ -183,6 +342,32 @@ impl Analysis {
                     None => Err(vec![Some("Write a whole number from 1 to 10, such as 1.")]),
                 }
             }
+            Analysis::OneSample { test, .. } => {
+                let alternative = alternative(&texts[0]);
+                let confidence = number(&texts[1]).filter(|c| (0.505..=0.995).contains(c));
+                let cs = number(&texts[2]);
+                match (confidence, cs) {
+                    (Some(cc), Some(cs)) => {
+                        Ok(Analysis::OneSample { test, alternative, alpha: alpha_of(cc), cs: Some(cs) })
+                    }
+                    _ => Err(vec![
+                        None,
+                        confidence.is_none().then_some("Write a number from 0.505 to 0.995, such as 0.95."),
+                        cs.is_none().then_some("Write the action level, such as 10."),
+                    ]),
+                }
+            }
+            Analysis::TwoSample { test, .. } => match number(&texts[1]) {
+                Some(cc) => {
+                    Ok(Analysis::TwoSample { test, alternative: alternative(&texts[0]), alpha: alpha_of(cc) })
+                }
+                None => Err(vec![None, Some("Choose a confidence level.")]),
+            },
+            Analysis::Anova { .. } => Ok(self),
+            Analysis::Trend { test, .. } => match number(&texts[0]).filter(|c| (0.505..=0.995).contains(c)) {
+                Some(cc) => Ok(Analysis::Trend { test, alpha: alpha_of(cc) }),
+                None => Err(vec![Some("Write a number from 0.505 to 0.995, such as 0.95.")]),
+            },
         }
     }
 
@@ -208,6 +393,20 @@ impl Analysis {
                 }
                 info
             }
+            Analysis::OneSample { test, alternative, alpha, cs } => {
+                let choices = if test == Pick::T { &FORMS_MEAN } else { &FORMS_MEDIAN };
+                vec![
+                    ("null hypothesis", form_label(choices, alternative)),
+                    ("confidence", percent(1.0 - alpha)),
+                    ("action level", cs.map(|v| v.to_string()).unwrap_or_default()),
+                ]
+            }
+            Analysis::TwoSample { alternative, alpha, .. } => vec![
+                ("null hypothesis", form_label(&FORMS_SAMPLES, alternative)),
+                ("confidence", percent(1.0 - alpha)),
+            ],
+            Analysis::Anova { .. } => vec![],
+            Analysis::Trend { alpha, .. } => vec![("confidence", percent(1.0 - alpha))],
         }
     }
 
@@ -218,16 +417,32 @@ impl Analysis {
             Analysis::Stats { .. } => &stats::HEADER,
             Analysis::Gof { .. } => &gof::HEADER,
             Analysis::Outliers { .. } => &outliers::HEADER,
+            Analysis::OneSample { .. } => &hypothesis::ONE_SAMPLE_HEADER,
+            Analysis::TwoSample { .. } => &hypothesis::TWO_SAMPLE_HEADER,
+            Analysis::Anova { .. } => &hypothesis::ANOVA_HEADER,
+            Analysis::Trend { .. } => &trend::HEADER,
         }
     }
 
-    fn report(self, s: &Series, source: &Source, focus: Focus) -> Result<Report, String> {
-        match self {
-            Analysis::Ucl(o) => ucl::report(s, source, o, focus),
-            Analysis::Btv(o) => btv::report(s, source, o, focus),
-            Analysis::Stats { log } => stats::report(s, source, log),
-            Analysis::Gof { alpha } => gof::report(s, source, alpha, focus),
-            Analysis::Outliers { max, half_dl } => outliers::report(s, source, max, half_dl),
+    fn report(self, work: &Work, source: &Source, focus: Focus) -> Result<Report, String> {
+        match (self, work) {
+            (Analysis::Ucl(o), Work::One(s)) => ucl::report(s, source, o, focus),
+            (Analysis::Btv(o), Work::One(s)) => btv::report(s, source, o, focus),
+            (Analysis::Stats { log }, Work::One(s)) => stats::report(s, source, log),
+            (Analysis::Gof { alpha }, Work::One(s)) => gof::report(s, source, alpha, focus),
+            (Analysis::Outliers { max, half_dl }, Work::One(s)) => outliers::report(s, source, max, half_dl),
+            (Analysis::OneSample { test, alternative, alpha, cs: Some(cs) }, Work::One(s)) => {
+                hypothesis::one_sample(s, source, cs, TestOptions { alpha, alternative }, test)
+            }
+            (Analysis::TwoSample { test, alternative, alpha }, Work::Pair(first, second)) => {
+                let headers = vec![("input", source.to_string())];
+                hypothesis::two_sample(first, second, headers, TestOptions { alpha, alternative }, test)
+            }
+            (Analysis::Anova { test }, Work::Groups(groups)) => {
+                hypothesis::anova(&groups.iter().collect::<Vec<_>>(), source, 0.05, test)
+            }
+            (Analysis::Trend { test, alpha }, Work::One(s)) => trend::report(s, source, alpha, test),
+            _ => Err("internal error: these data do not fit this module, please report it".into()),
         }
     }
 }
@@ -258,6 +473,32 @@ pub fn variables(table: &Table) -> Vec<Variable> {
         .collect()
 }
 
+/// The D_ columns that mark no nondetects, and why, in words: a status column of ProUCL
+/// names another column and holds 0 (nondetect) and 1.
+pub fn unused_flags(table: &Table) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, column) in table.columns.iter().enumerate() {
+        let name = column.trim();
+        let Some(rest) =
+            name.get(2..).filter(|_| name.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("D_")))
+        else {
+            continue;
+        };
+        if table.column_index(rest).is_err() {
+            out.push(format!("{name} is not used: there is no column {rest}."));
+            continue;
+        }
+        let texts = (0..table.rows.len()).map(|row| table.text(row, i));
+        if let Some(other) = texts.into_iter().find(|v| !v.is_empty() && v != "0" && v != "1") {
+            out.push(format!(
+                "{name} is not used: it holds values other than 0 and 1, such as \"{other}\". Every {rest} \
+                 value counts as detected."
+            ));
+        }
+    }
+    out
+}
+
 /// "D_Zn" when "Zn" is a column too.
 fn flag_columns(table: &Table) -> Vec<String> {
     let flagged = |c: &String| {
@@ -272,6 +513,8 @@ fn flag_columns(table: &Table) -> Vec<String> {
 pub struct GroupColumn {
     pub name: String,
     pub groups: usize,
+    /// The groups, in the order of the rows.
+    pub values: Vec<String>,
     pub description: String,
     /// Numbers, such as a variable: listed apart, after the columns of names.
     pub numeric: bool,
@@ -297,7 +540,7 @@ fn group_columns(table: &Table) -> Vec<GroupColumn> {
             let more = if more > 0 { format!(" and {more} more") } else { String::new() };
             let description = format!("{name}: {} groups, {shown}{more}", groups.len());
             let numeric = numeric.contains(&table.columns[column]);
-            GroupColumn { name, groups: groups.len(), description, numeric }
+            GroupColumn { name, groups: groups.len(), values: groups, description, numeric }
         })
         .collect();
     found.sort_by_key(|g| g.numeric);
@@ -311,6 +554,25 @@ pub struct Choices {
     pub use_nondetects: bool,
     pub analysis: Analysis,
     pub focus: Focus,
+    /// Trend: the time column; None for the file order.
+    pub time: Option<String>,
+    /// Two-sample tests: the samples.
+    pub samples: Option<Samples>,
+}
+
+/// Step 1 of the two-sample tests: the way first, then only its lists.
+#[derive(Default)]
+struct TwoSamples {
+    by_group: bool,
+    /// Two variables: indices in `variables`.
+    first: Option<usize>,
+    second: Option<usize>,
+    /// One variable split by a group column (index in `groups`) into two of its groups.
+    variable: Option<usize>,
+    column: Option<usize>,
+    /// Indices in the values of the group column.
+    first_group: Option<usize>,
+    second_group: Option<usize>,
 }
 
 /// The "Select variables" dialog of a module, with its options in the same window.
@@ -329,17 +591,33 @@ pub struct ModuleDialog {
     focus: Focus,
     fields: Vec<String>,
     problems: Problems,
+    two: TwoSamples,
+    /// Trend: index in `variables` of the time column.
+    time: Option<usize>,
+    /// D_ columns not used, and why.
+    unused_flags: Vec<String>,
 }
 
 struct Problems {
     variables: Option<&'static str>,
     /// One per field.
     fields: Vec<Option<&'static str>>,
+    group: Option<&'static str>,
+    samples: Option<&'static str>,
 }
 
 pub enum Answer {
-    Compute(Choices),
+    Compute(Box<Choices>),
     Cancel,
+}
+
+fn alternative(text: &str) -> Alternative {
+    if text == "less" { Alternative::Less } else { Alternative::Greater }
+}
+
+fn form_label(choices: &[(&str, &str)], alternative: Alternative) -> String {
+    let value = form_of(alternative);
+    choices.iter().find(|(v, _)| *v == value).map_or(value.clone(), |(_, label)| label.to_string())
 }
 
 /// Accepts a decimal comma as well as a point.
@@ -376,7 +654,15 @@ impl ModuleDialog {
             analysis,
             focus,
             fields: analysis.fields().into_iter().map(|f| f.value).collect(),
-            problems: Problems { variables: None, fields: vec![None; analysis.fields().len()] },
+            problems: Problems {
+                variables: None,
+                fields: vec![None; analysis.fields().len()],
+                group: None,
+                samples: None,
+            },
+            two: TwoSamples::default(),
+            time: None,
+            unused_flags: unused_flags(table),
         }
     }
 
@@ -394,14 +680,34 @@ impl ModuleDialog {
 
     /// What Compute will produce, in words.
     fn plan(&self) -> String {
+        if self.analysis.is_two_sample() {
+            return match self.samples() {
+                Ok(_) => format!(
+                    "Computes 1 comparison, in one new document: \"{}\". The data stay as they are.",
+                    self.document_name()
+                ),
+                Err(missing) => missing.into(),
+            };
+        }
         let names = self.selected();
         if names.is_empty() {
             return "Tick at least one variable.".into();
         }
         let n = names.len();
-        let results = match self.group.map(|g| self.groups[g].groups) {
-            None => format!("{n} result{}, one per variable", plural(n)),
-            Some(g) => format!("{n} variable{} × {g} groups = {} results", plural(n), n * g),
+        let results = match (self.group.map(|g| &self.groups[g]), self.analysis.is_anova()) {
+            (None, true) => return "Choose the group column: ANOVA compares its groups.".into(),
+            (Some(g), true) => {
+                format!(
+                    "{n} result{}, one per variable across the {} groups of {}",
+                    plural(n),
+                    g.groups,
+                    g.name
+                )
+            }
+            (None, false) => format!("{n} result{}, one per variable", plural(n)),
+            (Some(g), false) => {
+                format!("{n} variable{} × {} groups = {} results", plural(n), g.groups, n * g.groups)
+            }
         };
         format!(
             "Computes {results}, in one new document: \"{}\". The data stay as they are.",
@@ -411,6 +717,16 @@ impl ModuleDialog {
 
     /// "UCL · Zn, Cu by Zone · data.xls", "BTV · Gamma · Zn · data.xls"
     pub fn document_name(&self) -> String {
+        if self.analysis.is_two_sample() {
+            let shown = match self.samples() {
+                Ok(Samples::Variables(a, b)) => format!("{a} vs {b}"),
+                Ok(Samples::Groups { variable, first, second, .. }) => {
+                    format!("{variable}: {first} vs {second}")
+                }
+                Err(_) => "samples to choose".into(),
+            };
+            return format!("{} · {shown} · {}", self.analysis.short(), self.file);
+        }
         let names = self.selected();
         let shown = if names.len() > 3 {
             format!("{} and {} more", names[..3].join(", "), names.len() - 3)
@@ -427,20 +743,117 @@ impl ModuleDialog {
 
     fn check(&mut self) -> Option<Choices> {
         let read = self.analysis.read(&self.fields);
+        let two = self.analysis.is_two_sample();
+        let samples = self.samples();
         self.problems = Problems {
-            variables: self.selected().is_empty().then_some("Tick at least one variable."),
+            variables: (!two && self.selected().is_empty()).then_some("Tick at least one variable."),
             fields: read.clone().err().unwrap_or_else(|| vec![None; self.fields.len()]),
+            group: (self.analysis.is_anova() && self.group.is_none())
+                .then_some("Choose the group column: ANOVA compares its groups."),
+            samples: if two { samples.clone().err() } else { None },
         };
-        if self.problems.variables.is_some() {
+        if self.problems.variables.is_some()
+            || self.problems.group.is_some()
+            || self.problems.samples.is_some()
+        {
             return None;
         }
+        let variables = match &samples {
+            Ok(Samples::Variables(a, b)) if two => vec![a.clone(), b.clone()],
+            Ok(Samples::Groups { variable, .. }) if two => vec![variable.clone()],
+            _ => self.selected().into_iter().map(String::from).collect(),
+        };
         Some(Choices {
-            variables: self.selected().into_iter().map(String::from).collect(),
-            group: self.group.map(|g| self.groups[g].name.clone()),
+            variables,
+            group: self.group.filter(|_| !two).map(|g| self.groups[g].name.clone()),
             use_nondetects: self.use_nondetects && self.any_nondetects(),
             analysis: read.ok()?,
             focus: self.focus,
+            time: self.time.filter(|_| self.analysis.is_trend()).map(|t| self.variables[t].name.clone()),
+            samples: samples.ok().filter(|_| two),
         })
+    }
+
+    /// The two samples, or what is still to choose.
+    fn samples(&self) -> Result<Samples, &'static str> {
+        let two = &self.two;
+        let name = |i: Option<usize>| i.map(|i| self.variables[i].name.clone());
+        if !two.by_group {
+            let first = name(two.first).ok_or("Choose sample 1.")?;
+            let second = name(two.second).ok_or("Choose sample 2.")?;
+            if first == second {
+                return Err("Choose two different variables.");
+            }
+            return Ok(Samples::Variables(first, second));
+        }
+        let variable = name(two.variable).ok_or("Choose the variable.")?;
+        let column = two.column.map(|c| &self.groups[c]).ok_or("Choose the group column.")?;
+        let group = |i: Option<usize>| i.and_then(|i| column.values.get(i).cloned());
+        let first = group(two.first_group).ok_or("Choose the group of sample 1.")?;
+        let second = group(two.second_group).ok_or("Choose the group of sample 2.")?;
+        if first == second {
+            return Err("Choose two different groups.");
+        }
+        Ok(Samples::Groups { variable, column: column.name.clone(), first, second })
+    }
+
+    fn samples_step(&mut self, ui: &mut Ui) {
+        step(ui, "1 · Samples");
+        ui.horizontal(|ui| {
+            for (by_group, text) in [(false, "Two variables"), (true, "One variable, two groups")] {
+                if ui.radio(self.two.by_group == by_group, text).clicked() {
+                    self.two.by_group = by_group;
+                    self.problems.samples = None;
+                }
+            }
+        });
+        let names: Vec<String> = self.variables.iter().map(|v| v.name.clone()).collect();
+        let before = (self.two.variable, self.two.column);
+        Grid::new("samples").num_columns(2).spacing([18.0, 6.0]).show(ui, |ui| {
+            if self.two.by_group {
+                choose(ui, "Variable", &names, &mut self.two.variable);
+                let variable = self.two.variable.map(|v| names[v].clone());
+                let columns: Vec<String> = self.groups.iter().map(|g| g.description.clone()).collect();
+                ui.vertical(|ui| {
+                    ui.weak("Group column");
+                    let text = self.two.column.map_or("Choose…", |c| columns[c].as_str());
+                    ComboBox::from_id_salt("Group column").width(280.0).selected_text(text).show_ui(
+                        ui,
+                        |ui| {
+                            for (i, group) in self.groups.iter().enumerate() {
+                                if Some(&group.name) != variable.as_ref() {
+                                    ui.selectable_value(&mut self.two.column, Some(i), &group.description);
+                                }
+                            }
+                        },
+                    );
+                });
+                ui.end_row();
+                let values = self.two.column.map(|c| self.groups[c].values.clone()).unwrap_or_default();
+                choose(ui, "Sample 1: group", &values, &mut self.two.first_group);
+                choose(ui, "Sample 2: group", &values, &mut self.two.second_group);
+            } else {
+                choose(ui, "Sample 1", &names, &mut self.two.first);
+                choose(ui, "Sample 2", &names, &mut self.two.second);
+            }
+            ui.end_row();
+        });
+        if (self.two.variable, self.two.column) != before {
+            if self.two.column != before.1 {
+                (self.two.first_group, self.two.second_group) = (None, None);
+            }
+            if self
+                .two
+                .column
+                .is_some_and(|c| Some(&self.groups[c].name) == self.two.variable.map(|v| &names[v]))
+            {
+                self.two.column = None;
+            }
+        }
+        if self.samples().is_ok() {
+            self.problems.samples = None;
+        }
+        problem(ui, self.problems.samples);
     }
 
     pub fn show(&mut self, ui: &mut Ui) -> Option<Answer> {
@@ -450,81 +863,87 @@ impl ModuleDialog {
         ui.weak(format!("Data: {} · {} rows", self.file, self.rows));
         ui.separator();
 
-        step(ui, "1 · Variables");
-        ui.horizontal(|ui| {
-            let search =
-                TextEdit::singleline(&mut self.search).hint_text("Search variables").desired_width(540.0);
-            ui.add(search);
-            if !self.search.is_empty() && ui.button("×").on_hover_text("Clear the search").clicked() {
-                self.search.clear();
-            }
-        });
-        let query = self.search.trim().to_lowercase();
-        let shown: Vec<usize> = (0..self.variables.len())
-            .filter(|&i| self.variables[i].name.to_lowercase().contains(&query))
-            .collect();
-        let on = shown.iter().filter(|&&i| self.chosen[i]).count();
-        ScrollArea::vertical().max_height(200.0).auto_shrink([false, true]).show(ui, |ui| {
-            Grid::new("variables").num_columns(3).striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
-                let mut all = !shown.is_empty() && on == shown.len();
-                let label = if query.is_empty() {
-                    "Select all".to_string()
-                } else {
-                    format!("Select all {} shown", shown.len())
-                };
-                let select_all = Checkbox::new(&mut all, RichText::new(label).strong())
-                    .indeterminate(on > 0 && on < shown.len());
-                if ui.add_enabled(!shown.is_empty(), select_all).changed() {
-                    let every = on == shown.len();
-                    for &i in &shown {
-                        self.chosen[i] = !every;
-                    }
-                    self.problems.variables = None;
-                }
-                ui.label(RichText::new("Values").strong());
-                ui.label(RichText::new("Nondetects").strong());
-                ui.end_row();
-                for &i in &shown {
-                    let variable = &self.variables[i];
-                    if ui.checkbox(&mut self.chosen[i], &variable.name).changed() {
-                        self.problems.variables = None;
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(variable.values.to_string())
-                    });
-                    match &variable.nondetects {
-                        Some((column, count)) => ui.label(format!("{count}, from column {column}")),
-                        None => ui.weak("none"),
-                    };
-                    ui.end_row();
-                }
-            });
-        });
-        if shown.is_empty() && !self.variables.is_empty() {
+        if self.analysis.is_two_sample() {
+            self.samples_step(ui);
+        } else {
+            step(ui, "1 · Variables");
             ui.horizontal(|ui| {
-                ui.weak(format!("No variable matches \"{}\".", self.search.trim()));
-                if ui.link("Clear the search").clicked() {
+                let search =
+                    TextEdit::singleline(&mut self.search).hint_text("Search variables").desired_width(540.0);
+                ui.add(search);
+                if !self.search.is_empty() && ui.button("×").on_hover_text("Clear the search").clicked() {
                     self.search.clear();
                 }
             });
+            let query = self.search.trim().to_lowercase();
+            let shown: Vec<usize> = (0..self.variables.len())
+                .filter(|&i| self.variables[i].name.to_lowercase().contains(&query))
+                .collect();
+            let on = shown.iter().filter(|&&i| self.chosen[i]).count();
+            ScrollArea::vertical().max_height(200.0).auto_shrink([false, true]).show(ui, |ui| {
+                Grid::new("variables").num_columns(3).striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
+                    let mut all = !shown.is_empty() && on == shown.len();
+                    let label = if query.is_empty() {
+                        "Select all".to_string()
+                    } else {
+                        format!("Select all {} shown", shown.len())
+                    };
+                    let select_all = Checkbox::new(&mut all, RichText::new(label).strong())
+                        .indeterminate(on > 0 && on < shown.len());
+                    if ui.add_enabled(!shown.is_empty(), select_all).changed() {
+                        let every = on == shown.len();
+                        for &i in &shown {
+                            self.chosen[i] = !every;
+                        }
+                        self.problems.variables = None;
+                    }
+                    ui.label(RichText::new("Values").strong());
+                    ui.label(RichText::new("Nondetects").strong());
+                    ui.end_row();
+                    for &i in &shown {
+                        let variable = &self.variables[i];
+                        if ui.checkbox(&mut self.chosen[i], &variable.name).changed() {
+                            self.problems.variables = None;
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(variable.values.to_string())
+                        });
+                        match &variable.nondetects {
+                            Some((column, count)) => ui.label(format!("{count}, from column {column}")),
+                            None => ui.weak("none"),
+                        };
+                        ui.end_row();
+                    }
+                });
+            });
+            if shown.is_empty() && !self.variables.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.weak(format!("No variable matches \"{}\".", self.search.trim()));
+                    if ui.link("Clear the search").clicked() {
+                        self.search.clear();
+                    }
+                });
+            }
+            let selected = self.chosen.iter().filter(|c| **c).count();
+            let hidden = selected - on;
+            let mut count = if query.is_empty() {
+                format!("{} variables · {selected} selected", self.variables.len())
+            } else {
+                format!("{} of {} shown · {selected} selected", shown.len(), self.variables.len())
+            };
+            if hidden > 0 {
+                count += &format!(" ({hidden} not shown by the search, still selected)");
+            }
+            ui.weak(count);
+            if self.any_nondetects() {
+                ui.weak(
+                    "The D_ columns in use mark nondetects (0 = nondetect) and are not listed as variables.",
+                );
+            } else if self.unused_flags.is_empty() {
+                ui.weak(format!("{} has no D_ columns: every value counts as detected.", self.file));
+            }
+            problem(ui, self.problems.variables);
         }
-        let selected = self.chosen.iter().filter(|c| **c).count();
-        let hidden = selected - on;
-        let mut count = if query.is_empty() {
-            format!("{} variables · {selected} selected", self.variables.len())
-        } else {
-            format!("{} of {} shown · {selected} selected", shown.len(), self.variables.len())
-        };
-        if hidden > 0 {
-            count += &format!(" ({hidden} not shown by the search, still selected)");
-        }
-        ui.weak(count);
-        if self.any_nondetects() {
-            ui.weak("D_ columns mark nondetects (0 = nondetect), so they are not listed as variables.");
-        } else {
-            ui.weak(format!("{} has no D_ columns: every value counts as detected.", self.file));
-        }
-        problem(ui, self.problems.variables);
 
         let chosen: Vec<String> = self.selected().into_iter().map(String::from).collect();
         let chosen: Vec<&str> = chosen.iter().map(String::as_str).collect();
@@ -532,29 +951,42 @@ impl ModuleDialog {
             self.group = None;
         }
         ui.add_space(6.0);
-        step(ui, "2 · Groups and nondetects");
+        let (two, anova) = (self.analysis.is_two_sample(), self.analysis.is_anova());
+        step(ui, if two { "2 · Nondetects" } else { "2 · Groups and nondetects" });
+        if two && !self.any_nondetects() && self.unused_flags.is_empty() {
+            ui.weak(format!("{} has no D_ columns: every value counts as detected.", self.file));
+        }
+        for note in &self.unused_flags {
+            ui.add(Label::new(RichText::new(note).color(crate::red(ui))).wrap());
+        }
         ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.weak("Split by group");
-                let text =
-                    self.group.map_or("No groups: one result per variable", |g| &self.groups[g].description);
-                ComboBox::from_id_salt("group").width(280.0).selected_text(text).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.group, None, "No groups: one result per variable");
-                    let mut numbers_shown = false;
-                    for (i, group) in self.groups.iter().enumerate() {
-                        // A variable being computed cannot split itself.
-                        if chosen.contains(&group.name.as_str()) {
-                            continue;
+            if !two {
+                ui.vertical(|ui| {
+                    ui.weak(if anova { "Group column (required)" } else { "Split by group" });
+                    let text = self
+                        .group
+                        .map_or("No groups: one result per variable", |g| &self.groups[g].description);
+                    ComboBox::from_id_salt("group").width(280.0).selected_text(text).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.group, None, "No groups: one result per variable");
+                        let mut numbers_shown = false;
+                        for (i, group) in self.groups.iter().enumerate() {
+                            // A variable being computed cannot split itself.
+                            if chosen.contains(&group.name.as_str()) {
+                                continue;
+                            }
+                            if group.numeric && !numbers_shown {
+                                numbers_shown = true;
+                                ui.separator();
+                                ui.weak("Columns of numbers");
+                            }
+                            if ui.selectable_value(&mut self.group, Some(i), &group.description).clicked() {
+                                self.problems.group = None;
+                            }
                         }
-                        if group.numeric && !numbers_shown {
-                            numbers_shown = true;
-                            ui.separator();
-                            ui.weak("Columns of numbers");
-                        }
-                        ui.selectable_value(&mut self.group, Some(i), &group.description);
-                    }
+                    });
+                    problem(ui, self.problems.group);
                 });
-            });
+            }
             if self.any_nondetects() {
                 ui.vertical(|ui| {
                     ui.weak("Nondetects");
@@ -571,6 +1003,25 @@ impl ModuleDialog {
                 });
             }
         });
+
+        if self.analysis.is_trend() {
+            if self.time.is_some_and(|t| self.chosen[t]) {
+                self.time = None;
+            }
+            ui.vertical(|ui| {
+                ui.weak("Time column");
+                let none = "None: the rows in file order, as ProUCL's index";
+                let text = self.time.map_or(none, |t| self.variables[t].name.as_str());
+                ComboBox::from_id_salt("time").width(280.0).selected_text(text).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.time, None, none);
+                    for (i, variable) in self.variables.iter().enumerate() {
+                        if !self.chosen[i] {
+                            ui.selectable_value(&mut self.time, Some(i), &variable.name);
+                        }
+                    }
+                });
+            });
+        }
 
         ui.add_space(6.0);
         step(ui, "3 · Options");
@@ -599,7 +1050,7 @@ impl ModuleDialog {
             if ui.add(compute).clicked()
                 && let Some(choices) = self.check()
             {
-                answer = Some(Answer::Compute(choices));
+                answer = Some(Answer::Compute(Box::new(choices)));
             }
             if ui.button("Cancel").clicked() {
                 answer = Some(Answer::Cancel);
@@ -607,6 +1058,19 @@ impl ModuleDialog {
         });
         answer
     }
+}
+
+/// A list to choose one of `options` from, under its label.
+fn choose(ui: &mut Ui, label: &str, options: &[String], value: &mut Option<usize>) {
+    ui.vertical(|ui| {
+        ui.weak(label);
+        let text = value.and_then(|v| options.get(v)).map_or("Choose…", String::as_str);
+        ComboBox::from_id_salt(label).width(280.0).selected_text(text).show_ui(ui, |ui| {
+            for (i, option) in options.iter().enumerate() {
+                ui.selectable_value(value, Some(i), option);
+            }
+        });
+    });
 }
 
 fn plural(n: usize) -> &'static str {
@@ -630,7 +1094,8 @@ fn field(ui: &mut Ui, spec: &Field, text: &mut String, problem_text: &mut Option
             *problem_text = None;
         }
     } else {
-        ui.horizontal(|ui| {
+        // Wrapped, so that long forms and six levels stay inside their column.
+        ui.horizontal_wrapped(|ui| {
             for (value, label) in spec.choices {
                 if ui.radio(text == value, *label).clicked() {
                     *text = value.to_string();
@@ -643,24 +1108,58 @@ fn field(ui: &mut Ui, spec: &Field, text: &mut String, problem_text: &mut Option
     problem(ui, *problem_text);
 }
 
-/// The series to compute, in the order of the index: variable by variable, then group.
-pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Series)>, String> {
-    let mut out = Vec::new();
-    for variable in &choices.variables {
+/// What to compute, one item per result in the order of the index (variable by variable, then
+/// group): a series, the groups of a variable (ANOVA) or a pair of samples (two-sample tests).
+pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, String> {
+    let read = |variable: &str, group: Option<String>| {
         let status = choices.use_nondetects.then(|| table.status_column(variable)).flatten();
         let selection = Selection {
-            value_columns: vec![variable.clone()],
-            group_column: choices.group.clone(),
+            value_columns: vec![variable.to_string()],
+            group_column: group,
             nd_flag_columns: status.into_iter().map(String::from).collect(),
+            time_column: choices.time.clone(),
             ..Selection::default()
         };
-        for s in table.series(&selection).map_err(|e| e.0)? {
+        table.series(&selection).map_err(|e| e.0)
+    };
+    let sample = |s: Series, name: String| Sample { name, observations: s.observations };
+    match &choices.samples {
+        Some(Samples::Variables(a, b)) => {
+            let mut first = read(a, None)?;
+            let mut second = read(b, None)?;
+            let (Some(x), Some(y)) = (first.pop(), second.pop()) else {
+                return Err("a sample has no values".into());
+            };
+            let work = Work::Pair(sample(x, a.clone()), sample(y, b.clone()));
+            return Ok(vec![(format!("{a} vs {b}"), work)]);
+        }
+        Some(Samples::Groups { variable, column, first, second }) => {
+            let groups = read(variable, Some(column.clone()))?;
+            let pick = |g: &str| {
+                let found = groups.iter().find(|s| s.point == g).cloned();
+                found
+                    .map(|s| sample(s, format!("{variable} · {g}")))
+                    .ok_or(format!("group {g} has no values"))
+            };
+            let work = Work::Pair(pick(first)?, pick(second)?);
+            return Ok(vec![(format!("{variable}: {first} vs {second}"), work)]);
+        }
+        None => {}
+    }
+    let mut out = Vec::new();
+    for variable in &choices.variables {
+        let all = read(variable, choices.group.clone())?;
+        if matches!(choices.analysis, Analysis::Anova { .. }) {
+            out.push((variable.clone(), Work::Groups(all)));
+            continue;
+        }
+        for s in all {
             let name = if s.point.is_empty() {
                 s.parameter.clone()
             } else {
                 format!("{} · {}", s.parameter, s.point)
             };
-            out.push((name, s));
+            out.push((name, Work::One(s)));
         }
     }
     Ok(out)
@@ -678,9 +1177,10 @@ pub struct Job {
 /// Starts computing; the window gets the results, or None when cancelled.
 pub fn start(
     name: String,
-    series: Vec<(String, Series)>,
+    series: Vec<(String, Work)>,
     source: Source,
     choices: &Choices,
+    digits: usize,
     ctx: Context,
 ) -> Job {
     let (sender, finished) = channel();
@@ -695,10 +1195,14 @@ pub fn start(
     let mut info = vec![("input", source.to_string())];
     info.extend(analysis.info());
     info.push(("nondetects", nondetects.to_string()));
+    if digits != 6 {
+        info.push(("numbers", format!("full precision, {digits} significant digits")));
+    }
     info.push(("generated", openucl_report::utc_now()));
     let total = series.len();
     let (progress, stop) = (done.clone(), cancel.clone());
     std::thread::spawn(move || {
+        openucl_report::set_digits(digits);
         let mut items = Vec::new();
         for (name, s) in series {
             if stop.load(Ordering::Relaxed) {
@@ -757,12 +1261,124 @@ mod tests {
             use_nondetects: true,
             analysis: Analysis::Ucl(UclOptions::default()),
             focus: Focus::All,
+            time: None,
+            samples: None,
         };
         let series = series(&table(), &choices).unwrap();
         let names: Vec<&str> = series.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Zn · A", "Zn · B", "Cu · A", "Cu · B"]);
-        assert_eq!(series[0].1.observations.iter().filter(|o| o.nondetect).count(), 2);
-        assert_eq!(series[2].1.observations.iter().filter(|o| o.nondetect).count(), 0);
+        let nondetects = |w: &Work| match w {
+            Work::One(s) => s.observations.iter().filter(|o| o.nondetect).count(),
+            _ => panic!("one series per result"),
+        };
+        assert_eq!(nondetects(&series[0].1), 2);
+        assert_eq!(nondetects(&series[2].1), 0);
+    }
+
+    #[test]
+    fn d_columns_that_mark_nothing_are_named_with_the_reason() {
+        let mut table = table();
+        table.columns.extend(["D_Cu".into(), "D_Zinc".into()]);
+        for (i, row) in table.rows.iter_mut().enumerate() {
+            row.push(Cell::Number(if i == 3 { 2.0 } else { 1.0 }));
+            row.push(Cell::Number(0.0));
+        }
+        let notes = unused_flags(&table);
+        assert_eq!(notes.len(), 2, "D_Zn is used: {notes:?}");
+        assert!(notes[0].starts_with("D_Cu is not used: it holds values other than 0 and 1, such as \"2\""));
+        assert_eq!(notes[1], "D_Zinc is not used: there is no column Zinc.");
+    }
+
+    #[test]
+    fn full_precision_gives_ten_digits_and_says_so() {
+        let choices = Choices {
+            variables: vec!["Cu".into()],
+            group: None,
+            use_nondetects: false,
+            analysis: Analysis::Stats { log: false },
+            focus: Focus::All,
+            time: None,
+            samples: None,
+        };
+        let series = series(&table(), &choices).unwrap();
+        let source = Source::of_bytes("test".into(), b"test");
+        let job = start("Stats".into(), series, source, &choices, 10, Context::default());
+        let results = job.finished.recv().unwrap().expect("not cancelled");
+        assert!(results.info.contains(&("numbers", "full precision, 10 significant digits".to_string())));
+        let Ok(report) = &results.items[0].outcome else { panic!("a result") };
+        let mean = report.sheet.key.iter().find(|f| f.label == "Mean").expect("the mean").value.clone();
+        // Cu = 2, 4 ... 24: mean 13, sd 2 x sqrt(13) = 7.211102551 to 10 digits.
+        assert_eq!(mean, "13");
+        assert!(
+            report
+                .sheet
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .flat_map(|r| &r.cells)
+                .any(|c| c == "7.211102551")
+        );
+        assert_eq!(openucl_report::num(2f64.sqrt()), "1.41421", "this thread keeps 6 digits");
+    }
+
+    #[test]
+    fn anova_takes_all_the_groups_of_a_variable_and_requires_the_group_column() {
+        let anova = Analysis::Anova { test: Pick::KruskalWallis };
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, anova, Focus::All);
+        dialog.chosen[0] = true;
+        assert!(dialog.check().is_none());
+        assert!(dialog.problems.group.is_some(), "the group column is required");
+        dialog.group = Some(0);
+        let choices = dialog.check().expect("complete");
+        let series = series(&table(), &choices).unwrap();
+        assert_eq!(series.len(), 1);
+        let Work::Groups(groups) = &series[0].1 else { panic!("the groups of Zn") };
+        assert_eq!(groups.len(), 2);
+        let source = Source::of_bytes("test".into(), b"test");
+        let report = anova.report(&series[0].1, &source, Focus::All).unwrap();
+        assert!(report.sheet.key.iter().any(|f| f.label == "Kruskal-Wallis"));
+    }
+
+    #[test]
+    fn two_samples_say_what_is_missing_and_compare_two_groups() {
+        let test = Analysis::TwoSample { test: Pick::Wmw, alternative: Alternative::Greater, alpha: 0.05 };
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, test, Focus::All);
+        assert!(dialog.check().is_none());
+        assert_eq!(dialog.problems.samples, Some("Choose sample 1."));
+        dialog.two.first = Some(0);
+        dialog.two.second = Some(0);
+        assert!(dialog.check().is_none());
+        assert_eq!(dialog.problems.samples, Some("Choose two different variables."));
+        dialog.two = TwoSamples {
+            by_group: true,
+            variable: Some(0),
+            column: Some(0),
+            first_group: Some(1),
+            second_group: Some(0),
+            ..TwoSamples::default()
+        };
+        let choices = dialog.check().expect("complete");
+        assert_eq!(dialog.document_name(), "Test2 · WMW · Zn: B vs A · t.xls");
+        let series = series(&table(), &choices).unwrap();
+        let Work::Pair(first, second) = &series[0].1 else { panic!("a pair") };
+        assert_eq!((first.name.as_str(), first.observations.len()), ("Zn · B", 5));
+        assert_eq!((second.name.as_str(), second.observations.len()), ("Zn · A", 6));
+        let source = Source::of_bytes("test".into(), b"test");
+        let report = test.report(&series[0].1, &source, Focus::All).unwrap();
+        assert!(report.sheet.key.iter().any(|f| f.label == "Wilcoxon-Mann-Whitney, Form 1"));
+    }
+
+    #[test]
+    fn the_trend_reads_the_time_column() {
+        let trend = Analysis::Trend { test: Pick::TheilSen, alpha: 0.05 };
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, trend, Focus::All);
+        dialog.chosen[0] = true;
+        dialog.time = Some(1);
+        let choices = dialog.check().expect("complete");
+        assert_eq!(choices.time.as_deref(), Some("Cu"));
+        let series = series(&table(), &choices).unwrap();
+        let Work::One(s) = &series[0].1 else { panic!("one series") };
+        assert_eq!(s.times.len(), 11);
     }
 
     #[test]
@@ -773,14 +1389,16 @@ mod tests {
             use_nondetects: true,
             analysis: Analysis::Btv(BtvOptions::default()),
             focus: Focus::Gamma,
+            time: None,
+            samples: None,
         };
         let series = series(&table(), &choices).unwrap();
         let source = Source::of_bytes("test".into(), b"test");
-        let job = start("BTV · test".into(), series, source, &choices, Context::default());
+        let job = start("BTV · test".into(), series, source, &choices, 6, Context::default());
         let results = job.finished.recv().unwrap().expect("not cancelled");
         assert_eq!(results.items.len(), 4);
         assert_eq!(results.module, "Background values (BTVs) · gamma");
-        assert!(results.info.contains(&("future observations", "5".to_string())));
+        assert!(results.info.contains(&("future observations", "1".to_string())));
         assert_eq!(job.done.load(Ordering::Relaxed), job.total);
         assert_eq!(results.info[0], ("input", "test (sha256 9f86d081...)".to_string()));
     }
@@ -806,7 +1424,7 @@ mod tests {
 
     #[test]
     fn the_btv_options_are_coverage_and_future_observations() {
-        let btv = Analysis::Btv(BtvOptions { future_k: 1, ..BtvOptions::default() });
+        let btv = Analysis::Btv(BtvOptions::default());
         let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, btv, Focus::Gamma);
         dialog.chosen[0] = true;
         assert_eq!(dialog.fields, ["0.95", "0.95", "1"]);

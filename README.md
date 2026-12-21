@@ -24,7 +24,7 @@ referenced only to document methodological interoperability.*
 
 Each release has two executables per system, built and tested by CI: the command line
 and the window, a preview that computes UCLs/EPCs, background values, general statistics,
-goodness of fit and outlier tests. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
+goodness of fit, outlier tests, hypothesis tests, ANOVA and trend. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
 
 | System | Command line | Window (preview) | Notes |
 |---|---|---|---|
@@ -35,10 +35,10 @@ goodness of fit and outlier tests. 👉 [Latest release](https://github.com/fane
 > [!IMPORTANT]
 > **The window is a preview.** Modeled on the ProUCL workflow, it opens data files as a
 > grid and computes, for several variables and groups at once, UCLs/EPCs and background
-> values (all methods, or one distribution at a time), general statistics, goodness of fit
-> and outlier tests, each in a new document that saves as .xlsx or text. Hypothesis tests,
-> ANOVA and trend are in the command line only for now; they come to the window in the
-> next releases (see the [roadmap](#roadmap-to-10-beta)). The earlier .NET
+> values (all methods, or one distribution at a time), general statistics, goodness of fit,
+> outlier tests, hypothesis tests, ANOVA and trend, each in a new document that saves as
+> .xlsx or text. Graphs and editing the data in the grid come in the next releases (see
+> the [roadmap](#roadmap-to-10-beta)). The earlier .NET
 > window, which only computed outlier sheets, remains in
 > [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
 
@@ -110,7 +110,7 @@ uses the correct method and says so:
 | Method | ProUCL 5.2 | OpenUCL | Effect |
 |---|---|---|---|
 | Land's H-UCL | H interpolated from the 1975 tables, 90% and 95% only | exact H, any n and confidence level | ProUCL's UCL from +0.2% to +19% higher in the cases checked; most with very skewed data |
-| Shapiro-Wilk W | 1965 weights up to n = 50, 1982 approximation above | 1995 algorithm, as in R and scipy | W 0.2058 instead of the exact 0.1836 at n = 56; conclusions can differ near the cut-off |
+| Shapiro-Wilk W | 1965 weights up to n = 50, 1982 approximation above | 1995 algorithm, as in R and scipy | W 0.2058 instead of the exact 0.1836 at n = 56; conclusions can differ near the cut-off. OpenUCL shows ProUCL's W beside its own and, when the suggested UCL would change, what ProUCL would suggest |
 | BCA bootstrap of the Kaplan-Meier mean | lower than R's `boot` package | Technical Guide formulas, agrees with R | ProUCL 5% to 9% below R on 3 data sets |
 | Tolerance factor K (UTL) | table up to n = 30, approximation above | exact for any n, confidence and coverage | −0.28% at n = 56 |
 | Gehan test with tied values | z depends on which sample is listed first | tied ranks averaged: same z either way | z −1.372 against −0.708 for copper in the Technical Guide's Table 6-8; same conclusion |
@@ -156,7 +156,7 @@ The tests run in CI on all three systems.
   (t, Satterthwaite, F, Wilcoxon-Mann-Whitney, and with nondetects Tarone-Ware and Gehan);
   several groups (one-way ANOVA, Kruskal-Wallis). The rank and sign tests account for the
   nondetects as the Technical Guide asks; t, F and ANOVA use the detected values only
-- **Trend** — Mann-Kendall, Theil-Sen, OLS
+- **Trend** — Mann-Kendall, Theil-Sen, OLS, on a time column or in file order
 - **Workbooks** — results saved as .xlsx from the window hold a Summary sheet with one row and a link
   per result, then one sheet per result, laid out as on screen, with sections that fold
   with Excel's +/− and numbers stored as numbers. ProUCL stacks every result in one sheet
@@ -169,8 +169,8 @@ The tests run in CI on all three systems.
 - In ProUCL but not yet here: graphs, goodness of fit with nondetects other than leaving
   them out, imputed nondetects as new columns, the proportion test, two-sided tests, tests
   with a substantial difference, sample size calculations.
-- In the command line but not yet in the window: hypothesis tests, ANOVA and trend.
-- `trend` uses the row order: it does not read a time column yet.
+- In the window but not in the command line: full precision (10 significant digits);
+  the command line prints 6.
 
 ## Roadmap to 1.0-beta
 
@@ -186,7 +186,7 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.19: window, data grid, light and dark theme, .xlsx results; UCLs and BTVs (all methods or one distribution), general statistics, goodness of fit, outlier tests; hypothesis tests, ANOVA and trend next |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.20: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid and batch next |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 

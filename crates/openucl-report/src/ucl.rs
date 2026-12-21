@@ -1,10 +1,10 @@
 //! UCL sheet: every UCL of a series and the one suggested by the ProUCL 5.2 flowcharts.
 
-use openucl_core::decision::{Candidates, Distribution, Method, recommend};
+use openucl_core::decision::{Candidates, Distribution, LOGNORMAL_ALPHA, Method, NORMAL_ALPHA, recommend};
 use openucl_core::format::significant;
 use openucl_core::gamma::GammaGof;
 use openucl_core::gof::{
-    Conclusion, Lilliefors, SHAPIRO_WILK_MAX_N, ShapiroWilk, normality, tabulated_alpha,
+    Conclusion, Lilliefors, ProUclShapiroWilk, SHAPIRO_WILK_MAX_N, ShapiroWilk, normality, tabulated_alpha,
 };
 use openucl_core::land;
 use openucl_core::lognormal::{Mvue, hall_bootstrap};
@@ -89,6 +89,11 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
     let distribution = Distribution::evaluate(&detects);
     let candidates = Candidates { full: full.as_ref(), h_ucl: land.map(|l| l.1), nd: nd.as_ref() };
     let choice = recommend(cc, n, has_nd, &distribution, &candidates);
+    // Plan 1.2: what ProUCL 5.2 would suggest, when its Shapiro-Wilk changes the choice.
+    let proucl = Distribution::evaluate_as_proucl(&detects);
+    let other = (proucl.normal != distribution.normal || proucl.lognormal != distribution.lognormal)
+        .then(|| recommend(cc, n, has_nd, &proucl, &candidates))
+        .filter(|other| other.suggestions != choice.suggestions);
     let add =
         |section: &mut Section, family, method: Option<Method>, name: &str, value: f64, reference: &str| {
             if focus.shows(family) {
@@ -246,6 +251,18 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
     } else {
         key.push(suggested("Suggested by All..."));
     }
+    if let Some(other) = &other {
+        let (value, detail) = match other.suggestions.first() {
+            Some((method, value)) => {
+                let label = method.label();
+                let ucl = if label.contains("UCL") { label.to_string() } else { format!("{label} UCL") };
+                (num(*value), ucl)
+            }
+            None => ("No UCL".to_string(), "the flowcharts give none".to_string()),
+        };
+        key.push(Fact::new("ProUCL 5.2 suggests", value, detail, Tone::Notice));
+        sheet.notice = Some(proucl_notice(&distribution, &proucl));
+    }
     sheet.key = key;
 
     if focus == Focus::All {
@@ -365,6 +382,12 @@ pub(crate) fn goodness_of_fit(section: &mut Section, detects: &[f64], alpha: f64
             if focus.shows(GAMMA) { " (one passing test of two = approximate, ProUCL 5.2)" } else { "" };
         section.note(format!("at alpha {}: {}{approximate}.", significant(alpha, 2), parts.join("; ")));
     }
+    if focus.shows(NORMAL) || focus.shows(LOGNORMAL) {
+        section.note(
+            "rows \"as ProUCL 5.2\" repeat ProUCL's own Shapiro-Wilk (1965 table up to n = 50, AS 181 above), \
+             for comparison only: OpenUCL concludes with AS R94.",
+        );
+    }
     let tabulated = tabulated_alpha(alpha);
     if (focus.shows(NORMAL) || focus.shows(LOGNORMAL)) && (tabulated - alpha).abs() > 1e-9 {
         section.note(format!(
@@ -439,6 +462,30 @@ fn focus_ucl(
     }
 }
 
+/// Why ProUCL 5.2 would suggest another UCL: the fits its Shapiro-Wilk changes.
+fn proucl_notice(ours: &Distribution, proucl: &Distribution) -> String {
+    let mut parts = Vec::new();
+    for (name, level, a, b) in [
+        ("normal", NORMAL_ALPHA, ours.normal, proucl.normal),
+        ("lognormal", LOGNORMAL_ALPHA, ours.lognormal, proucl.lognormal),
+    ] {
+        if a != b {
+            let (yes, no) = if b { ("ProUCL", "OpenUCL") } else { ("OpenUCL", "ProUCL") };
+            parts.push(format!("{yes} finds the detects {name} at {}, {no} does not", significant(level, 2)));
+        }
+    }
+    format!(
+        "{}. ProUCL 5.2 uses the Shapiro-Wilk weights and critical values of 1965 (AS 181 above n = 50); \
+         OpenUCL uses Royston's 1995 algorithm (AS R94), as R does. See docs/differences-from-proucl.md.",
+        capitalized(&parts.join("; "))
+    )
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
 fn normal_rows(section: &mut Section, x: &[f64], alpha: f64, prefix: &str) -> Option<Conclusion> {
     let name = format!("{prefix}Shapiro-Wilk (AS R94)");
     if x.len() > SHAPIRO_WILK_MAX_N {
@@ -451,6 +498,21 @@ fn normal_rows(section: &mut Section, x: &[f64], alpha: f64, prefix: &str) -> Op
         let critical = lf.critical_value(alpha);
         let name = format!("{prefix}Lilliefors K-S");
         section.row([&name, &format!("D = {}", num(lf.d)), &num(critical), pass(lf.d <= critical)]);
+    }
+    if let Ok(sw) = ProUclShapiroWilk::compute(x) {
+        let table = if sw.n <= 50 { "1965 table" } else { "AS 181" };
+        let name = format!("{prefix}Shapiro-Wilk as ProUCL 5.2 ({table})");
+        let critical = match (sw.p_value, sw.critical_value(alpha)) {
+            (Some(p), _) => format!("p = {}", p_value(p)),
+            (None, Some(c)) => num(c),
+            (None, None) => "-".into(),
+        };
+        let outcome = match sw.passes(alpha) {
+            Some(true) => "pass (ProUCL)",
+            Some(false) => "fail (ProUCL)",
+            None => "no table column at this alpha",
+        };
+        section.row([&name, &format!("W = {}", num(sw.w)), &critical, outcome]);
     }
     normality(x, alpha).ok()
 }

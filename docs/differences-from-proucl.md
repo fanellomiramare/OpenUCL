@@ -35,6 +35,15 @@ OpenUCL uses Royston's 1995 algorithm (AS R94), as R and scipy do. It stayed wit
 0.0002 of the exact W on every data set checked. Conclusions can differ from
 ProUCL's near the cut-off, and so can the recommended UCL.
 
+To make such cases visible, every goodness-of-fit table also shows ProUCL's own
+Shapiro-Wilk ("Shapiro-Wilk as ProUCL 5.2", 1965 table or AS 181), for comparison
+only. When it would change the recommended UCL, the UCL sheet adds an amber card,
+"ProUCL 5.2 suggests", with ProUCL's choice and the reason. Among about 200 reference
+data sets this happens twice: random-136 (n = 60, normal for OpenUCL at 0.01, not for
+ProUCL: Student's t 1.2108 against approximate gamma 1.2215) and the Nitrate trend
+data (n = 202, lognormal for ProUCL at 0.10: H-UCL 14.4878 against Student's t
+14.4883).
+
 ### Upper tolerance limits: factor K
 
 ProUCL uses a table up to n = 30 and Natrella's approximation above. OpenUCL computes
@@ -195,12 +204,12 @@ not have them.
 - **Mann-Kendall with repeated times**. Two measurements at the same time should count 0
   in S. ProUCL sorts by time and then by increasing value, so each such pair counts +1,
   pushing S towards an upward trend. MW-28 against Time (days)-6, three repeated times:
-  S = −133 and z = −5.000 instead of −136 and −5.114. OpenUCL does not read a time column
-  yet (it uses the row order); when it does, such pairs will count 0.
+  S = −133 and z = −5.000 instead of −136 and −5.114. OpenUCL counts such pairs 0 when
+  a time column is given (`--time-col`, or the time column in the window).
 - **Theil-Sen confidence interval of the slope**. The upper limit is the M2-th ordered
   slope; Gilbert (1987), the source of the method, takes the (M2 + 1)-th, so the interval
   is one rank too narrow (42.16 instead of 42.92 on Val-A-miss). The Technical Guide also
-  writes M2. OpenUCL does not compute this interval yet; it will follow Gilbert.
+  writes M2. OpenUCL follows Gilbert.
 - **Wilcoxon-Mann-Whitney with nondetects, printed SD(U)**. "SD(U) - Adj ties" corrects
   for the ties among the detected values only, while z is computed with the standard
   deviation corrected for every tie, including the block of values below the largest

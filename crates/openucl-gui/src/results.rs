@@ -5,7 +5,7 @@ use eframe::egui::*;
 use openucl_report::sheet::{Section, Sheet, Tone};
 
 use crate::document::Results;
-use crate::{blue, green, pale_blue, pale_red, red, title};
+use crate::{amber, blue, green, pale_amber, pale_blue, pale_green, pale_red, red, title};
 
 /// Width of a key result card.
 const CARD: f32 = 180.0;
@@ -71,6 +71,8 @@ fn sheet(ui: &mut Ui, sheet: &Sheet, item: (&str, usize)) {
                 let (fill, color) = match fact.tone {
                     Tone::Suggested => (pale_blue(ui), Some(blue(ui))),
                     Tone::Failed => (pale_red(ui), Some(red(ui))),
+                    Tone::Passed => (pale_green(ui), Some(green(ui))),
+                    Tone::Notice => (pale_amber(ui), Some(amber(ui))),
                     Tone::Plain => (ui.visuals().faint_bg_color, None),
                 };
                 Frame::new().fill(fill).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
@@ -91,6 +93,10 @@ fn sheet(ui: &mut Ui, sheet: &Sheet, item: (&str, usize)) {
     if let Some(warning) = &sheet.warning {
         ui.add_space(4.0);
         ui.add(Label::new(RichText::new(warning).color(red(ui))).wrap());
+    }
+    if let Some(notice) = &sheet.notice {
+        ui.add_space(4.0);
+        ui.add(Label::new(RichText::new(notice).color(amber(ui))).wrap());
     }
     if let Some(why) = &sheet.why {
         ui.add_space(4.0);

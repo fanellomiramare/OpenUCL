@@ -1,10 +1,11 @@
 //! The Excel workbook shows what the window shows: same words, same numbers, same order.
 
-use openucl_core::Observation;
 use openucl_core::btv::BtvOptions;
+use openucl_core::{Alternative, Observation};
 use openucl_data::{Cell, Series, Table};
+use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::workbook::{Entry, write};
-use openucl_report::{Focus, Report, Source, btv, gof, outliers, stats, ucl};
+use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend, ucl};
 
 fn series(nondetects: bool) -> Series {
     let values = [3.1, 4.7, 2.2, 8.9, 5.5, 3.3, 12.4, 6.1, 4.4, 7.2, 2.9, 9.8, 5.1, 3.8, 6.6];
@@ -17,7 +18,29 @@ fn series(nondetects: bool) -> Series {
             },
         )
         .collect();
-    Series { point: "Alluvial Fan".into(), parameter: "Zn".into(), observations, missing: 0 }
+    Series { point: "Alluvial Fan".into(), parameter: "Zn".into(), observations, missing: 0, times: vec![] }
+}
+
+/// random-136 of the reference data (n = 60): normal for OpenUCL at 0.01, not for ProUCL 5.2.
+#[rustfmt::skip]
+const RANDOM_136: [f64; 60] = [
+    0.8333865288146491, 1.0782392701215349, 0.3214252799118958, 0.7264771178034205, 2.5932877277478776,
+    1.6212924227139105, 2.236156453488088, 0.6091731055381705, 1.6786671889030174, 1.2297772856338636,
+    1.489559803677169, 1.534948710328161, 0.9098568322858414, 2.241043987391833, 0.2314537295931051,
+    0.8752960395538204, 0.5944544795676798, 0.8606012168030689, 0.7422446063845624, 1.1314978430568237,
+    0.9246550280621981, 1.782346170621945, 0.8115939848430792, 0.7216432159906415, 0.9709786877927936,
+    0.5077951951579226, 1.4822553732737982, 1.7069362320917745, 0.6608050935759621, 1.2177610967143584,
+    0.8719019421146225, 0.5362805204061989, 1.7044551351596788, 0.8758486363784415, 2.0770210395664916,
+    1.7517057907267124, 1.4516222921168984, 0.6910948903255475, 1.122914542014183, 0.9039370296144292,
+    0.9520838028038291, 1.0163652403220005, 0.8968577979513339, 0.34398634068040146, 1.1888344954042447,
+    0.7530777008894219, 1.5575462168700587, 0.800419630046311, 0.8063763982476402, 0.8544560212886275,
+    1.3365521044315267, 1.306961551583245, 0.9562377190833546, 1.1303648245375906, 0.4471626338402758,
+    1.2997313758103064, 0.8961926761321989, 0.47045345036956193, 0.40006898923714723, 2.1336438603483536,
+];
+
+fn random_136() -> Series {
+    let observations = RANDOM_136.iter().map(|v| Observation::detect(*v)).collect();
+    Series { point: String::new(), parameter: "random-136".into(), observations, missing: 0, times: vec![] }
 }
 
 /// Every filled cell of a worksheet, row by row, as the text it shows.
@@ -49,7 +72,10 @@ fn same(shown: &str, written: &str) -> bool {
 /// without nondetects.
 fn reports() -> Vec<(String, Report)> {
     let source = Source::of_bytes("zn.xls".into(), b"data");
-    let mut out = Vec::new();
+    let mut out = vec![(
+        "UCL random-136, ProUCL suggests otherwise".to_string(),
+        ucl::report(&random_136(), &source, ucl::UclOptions::default(), Focus::All).unwrap(),
+    )];
     for nondetects in [false, true] {
         for focus in Focus::MENU {
             let s = series(nondetects);
@@ -72,6 +98,39 @@ fn reports() -> Vec<(String, Report)> {
         for half_dl in [false, true] {
             let report = outliers::report(&s, &source, 1, half_dl).unwrap();
             out.push((format!("Outliers DL/2 {half_dl} nondetects {nondetects}"), report));
+        }
+        for alternative in [Alternative::Greater, Alternative::Less] {
+            let options = TestOptions { alpha: 0.05, alternative };
+            for test in [Pick::T, Pick::Sign, Pick::SignedRank] {
+                let report = hypothesis::one_sample(&s, &source, 5.0, options, test).unwrap();
+                out.push((format!("Test1 {test:?} {alternative:?} nondetects {nondetects}"), report));
+            }
+            let mut other = series(nondetects);
+            other.observations.iter_mut().for_each(|o| o.value *= 0.6);
+            let sample =
+                |s: &Series| Sample { name: s.parameter.clone(), observations: s.observations.clone() };
+            for test in [Pick::T, Pick::Wmw, Pick::Gehan, Pick::TaroneWare] {
+                let headers = vec![("input", source.to_string())];
+                let report =
+                    hypothesis::two_sample(&sample(&s), &sample(&other), headers, options, test).unwrap();
+                out.push((format!("Test2 {test:?} {alternative:?} nondetects {nondetects}"), report));
+            }
+        }
+        let mut other = series(nondetects);
+        other.point = "Basin Trough".into();
+        for test in [Pick::Anova, Pick::KruskalWallis] {
+            let report = hypothesis::anova(&[&s, &other], &source, 0.05, test).unwrap();
+            out.push((format!("ANOVA {test:?} nondetects {nondetects}"), report));
+        }
+        let mut timed = series(nondetects);
+        timed.times = (0..15).map(|i| f64::from(i / 2)).collect();
+        for test in [Pick::MannKendall, Pick::TheilSen] {
+            out.push((
+                format!("Trend {test:?} nondetects {nondetects}"),
+                trend::report(&s, &source, 0.05, test).unwrap(),
+            ));
+            let report = trend::report(&timed, &source, 0.05, test).unwrap();
+            out.push((format!("Trend {test:?} with times, nondetects {nondetects}"), report));
         }
     }
     out
@@ -142,6 +201,9 @@ fn the_workbook_holds_every_word_and_number_of_the_sheet_in_order() {
         shown.extend(sheet.key.iter().map(|f| f.detail.clone()).filter(|d| !d.is_empty()));
         if let Some(warning) = &sheet.warning {
             shown.extend(["Warning".to_string(), warning.clone()]);
+        }
+        if let Some(notice) = &sheet.notice {
+            shown.extend(["Parity".to_string(), notice.clone()]);
         }
         if let Some(why) = &sheet.why {
             shown.extend(["Why".to_string(), why.clone()]);
@@ -216,4 +278,28 @@ fn a_sheet_of_one_distribution_keeps_its_methods_and_the_suggestion_of_all() {
 fn gamma_adjusted(report: &Report) -> f64 {
     let row = report.sheet.sections.iter().flat_map(|s| &s.rows).find(|r| r.cells[0] == "gamma adjusted");
     row.unwrap().cells[1].parse().unwrap()
+}
+
+#[test]
+fn ucl_says_what_proucl_would_suggest_when_its_shapiro_wilk_differs() {
+    let source = Source::of_bytes("random.xls".into(), b"data");
+    let report = ucl::report(&random_136(), &source, ucl::UclOptions::default(), Focus::All).unwrap();
+    let card = report.sheet.key.iter().find(|f| f.label == "ProUCL 5.2 suggests").expect("the ProUCL card");
+    assert_eq!(card.tone, openucl_report::sheet::Tone::Notice);
+    assert_eq!(card.detail, "approximate gamma UCL");
+    let notice = report.sheet.notice.as_deref().unwrap();
+    assert!(notice.starts_with("OpenUCL finds the detects normal at 0.01, ProUCL does not."), "{notice}");
+    let gof = report.sheet.sections.iter().find(|s| s.name.starts_with("goodness of fit")).unwrap();
+    let row = gof
+        .rows
+        .iter()
+        .find(|r| r.cells[0] == "Shapiro-Wilk as ProUCL 5.2 (AS 181)")
+        .expect("the ProUCL row");
+    assert!(row.cells[2].starts_with("p = "));
+    // Series where both agree have no card.
+    let agree = ucl::report(&series(false), &source, ucl::UclOptions::default(), Focus::All).unwrap();
+    assert!(
+        agree.sheet.notice.is_none()
+            && agree.sheet.key.iter().all(|f| f.tone != openucl_report::sheet::Tone::Notice)
+    );
 }

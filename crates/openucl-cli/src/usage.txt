@@ -36,6 +36,7 @@ input options:
   --nd-flag-value <s>   long: flag value of the nondetects (default ND; 0 for a ProUCL
                         D_ column holding 0/1)
   --dl-col <name>       long: detection limits (default: the value column holds them)
+  --time-col <name>     long: times of the observations, for trend (default: file order)
 
 options:
   --alpha <x>           significance level, 1 - confidence (default 0.05)
@@ -43,8 +44,8 @@ options:
   --boot <n>            ucl: bootstrap runs (default 2000)
   --seed <n>            ucl: bootstrap seed (default 381)
   --coverage <x>        btv: coverage of percentiles and tolerance limits (default 0.95)
-  --k <n>               btv: future comparisons of the simultaneous UPL (default 5)
-  --max-outliers <n>    outlier: suspected outliers of Rosner's test, 1 to 10 (default 10)
+  --k <n>               btv: future comparisons of the simultaneous UPL (default 1, as ProUCL)
+  --max-outliers <n>    outlier: suspected outliers of Rosner's test, 1 to 10 (default 1, as ProUCL)
   --cs <x>              test1: comparison value
   --lower               test1, test2: the alternative is "less than" (TG Form 2)
   --group-a, --group-b  test2: the two groups to compare

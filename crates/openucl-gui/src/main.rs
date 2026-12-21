@@ -15,9 +15,10 @@ use openucl_data::{Cell, Table, TableOptions};
 
 use analysis::{Analysis, Answer, Job, ModuleDialog};
 use document::{Content, Document, base_name, display, unique_name};
+use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_report::ucl::UclOptions;
-use openucl_report::{Focus, Source};
+use openucl_report::{Focus, Pick, Source};
 
 /// The light shade or the dark one, after the theme in use.
 fn shade(ui: &Ui, light: [u8; 3], dark: [u8; 3]) -> Color32 {
@@ -40,6 +41,21 @@ fn pale_blue(ui: &Ui) -> Color32 {
 fn pale_red(ui: &Ui) -> Color32 {
     shade(ui, [0xfc, 0xe8, 0xe6], [0x44, 0x1f, 0x1f])
 }
+/// What ProUCL 5.2 would give instead (plan 1.2).
+fn amber(ui: &Ui) -> Color32 {
+    shade(ui, [0x8a, 0x5a, 0x00], [0xf2, 0xc0, 0x5c])
+}
+fn pale_amber(ui: &Ui) -> Color32 {
+    shade(ui, [0xfe, 0xf3, 0xd9], [0x3d, 0x2f, 0x12])
+}
+fn pale_green(ui: &Ui) -> Color32 {
+    shade(ui, [0xe6, 0xf4, 0xea], [0x1b, 0x36, 0x2a])
+}
+/// "1 result", "4 results".
+fn count(n: usize) -> String {
+    format!("{n} result{}", if n == 1 { "" } else { "s" })
+}
+
 /// A command of a later version: shown, but not active.
 fn later(ui: &mut Ui, name: &str) {
     ui.add_enabled(false, Button::new(name)).on_disabled_hover_text("Coming in a later version");
@@ -89,11 +105,17 @@ struct App {
     job: Option<Job>,
     /// The options of the last UCL computation, offered again.
     ucl_options: UclOptions,
-    /// The same for the BTVs; None until the first one.
-    btv_options: Option<BtvOptions>,
+    /// The same for the BTVs.
+    btv_options: BtvOptions,
     /// The same for the goodness of fit (alpha) and the outlier tests (Rosner's suspects).
     gof_alpha: Option<f64>,
     outlier_max: Option<usize>,
+    /// The last test of each kind, whose form, confidence and action level are offered again.
+    one_sample: Option<Analysis>,
+    two_sample: Option<Analysis>,
+    trend: Option<Analysis>,
+    /// Edit → Configure Display: 10 significant digits instead of 6 in new results.
+    full_precision: bool,
 }
 
 impl App {
@@ -164,6 +186,9 @@ impl App {
             self.fail("No data", format!("{name} has no rows of data under the header."));
         }
         self.log(false, format!("{name} opened: {}, from {}", size(&table), path.display()));
+        for note in analysis::unused_flags(&table) {
+            self.log(true, format!("{name}: {note}"));
+        }
         let content = Content::Data(table);
         self.documents.push(Document {
             name,
@@ -272,8 +297,7 @@ impl App {
     }
 
     fn btv(&self) -> Analysis {
-        // K = 1 as in ProUCL (decision #109); the command line keeps its own default.
-        Analysis::Btv(self.btv_options.unwrap_or(BtvOptions { future_k: 1, ..BtvOptions::default() }))
+        Analysis::Btv(self.btv_options)
     }
 
     fn gof(&self) -> Analysis {
@@ -283,6 +307,32 @@ impl App {
     /// One suspected outlier, as ProUCL (decision #110).
     fn outliers(&self, half_dl: bool) -> Analysis {
         Analysis::Outliers { max: self.outlier_max.unwrap_or(1), half_dl }
+    }
+
+    /// Form 1 and 95%, as ProUCL; the action level has no default.
+    fn test1(&self, test: Pick) -> Analysis {
+        match self.one_sample {
+            Some(Analysis::OneSample { alternative, alpha, cs, .. }) => {
+                Analysis::OneSample { test, alternative, alpha, cs }
+            }
+            _ => Analysis::OneSample { test, alternative: Alternative::Greater, alpha: 0.05, cs: None },
+        }
+    }
+
+    fn test2(&self, test: Pick) -> Analysis {
+        match self.two_sample {
+            Some(Analysis::TwoSample { alternative, alpha, .. }) => {
+                Analysis::TwoSample { test, alternative, alpha }
+            }
+            _ => Analysis::TwoSample { test, alternative: Alternative::Greater, alpha: 0.05 },
+        }
+    }
+
+    fn trend(&self, test: Pick) -> Analysis {
+        match self.trend {
+            Some(Analysis::Trend { alpha, .. }) => Analysis::Trend { test, alpha },
+            _ => Analysis::Trend { test, alpha: 0.05 },
+        }
     }
 
     /// The dialog of a module on the selected data document.
@@ -336,14 +386,18 @@ impl App {
             .unwrap_or_else(|| Source::of_bytes(label, document::csv(table).as_bytes()));
         match choices.analysis {
             Analysis::Ucl(o) => self.ucl_options = o,
-            Analysis::Btv(o) => self.btv_options = Some(o),
+            Analysis::Btv(o) => self.btv_options = o,
             Analysis::Gof { alpha } => self.gof_alpha = Some(alpha),
             Analysis::Outliers { max, .. } => self.outlier_max = Some(max),
-            Analysis::Stats { .. } => {}
+            Analysis::OneSample { .. } => self.one_sample = Some(choices.analysis),
+            Analysis::TwoSample { .. } => self.two_sample = Some(choices.analysis),
+            Analysis::Trend { .. } => self.trend = Some(choices.analysis),
+            Analysis::Stats { .. } | Analysis::Anova { .. } => {}
         }
         let name = dialog.document_name();
-        self.log(false, format!("Computing {name}: {} results", series.len()));
-        self.job = Some(analysis::start(name, series, source, &choices, ctx.clone()));
+        self.log(false, format!("Computing {name}: {}", count(series.len())));
+        let digits = if self.full_precision { openucl_report::FULL_PRECISION } else { 6 };
+        self.job = Some(analysis::start(name, series, source, &choices, digits, ctx.clone()));
     }
 
     /// Takes the results of a finished computation.
@@ -356,7 +410,7 @@ impl App {
         };
         let failed = results.items.iter().filter(|i| i.outcome.is_err()).count();
         let name = unique_name(&job.name, self.documents.iter().map(|d| d.name.as_str()));
-        let mut text = format!("{name} computed: {} results", results.items.len());
+        let mut text = format!("{name} computed: {}", count(results.items.len()));
         if failed > 0 {
             text += &format!(", {failed} without result (see the index)");
         }
@@ -476,6 +530,13 @@ impl App {
                     if theme != before {
                         ui.ctx().set_theme(theme);
                     }
+                    ui.separator();
+                    ui.weak("Numbers in new results");
+                    ui.radio_value(&mut self.full_precision, false, "6 significant digits");
+                    let full =
+                        format!("Full precision: {} significant digits", openucl_report::FULL_PRECISION);
+                    ui.radio_value(&mut self.full_precision, true, full);
+                    ui.small("Results already open keep theirs. Remembered at the next start.");
                 });
             });
             let both = [("Full (w/o NDs)", false), ("With NDs", true)];
@@ -544,11 +605,72 @@ impl App {
                         later(ui, "GOF Statistics");
                     });
                 });
-                for name in
-                    ["Single Sample Hypothesis", "Two Sample Hypothesis", "Oneway ANOVA", "Trend Analysis"]
-                {
-                    later(ui, name);
-                }
+                ui.menu_button("Single Sample Hypothesis", |ui| {
+                    ui.menu_button("Full (w/o NDs)", |ui| {
+                        for (name, test) in [
+                            ("t-Test…", Pick::T),
+                            ("Sign Test…", Pick::Sign),
+                            ("Wilcoxon Signed Rank…", Pick::SignedRank),
+                        ] {
+                            if ui.button(name).clicked() {
+                                self.ask(self.test1(test), Focus::All, false);
+                            }
+                        }
+                        later(ui, "Proportion");
+                    });
+                    ui.menu_button("With NDs", |ui| {
+                        for (name, test) in
+                            [("Sign Test…", Pick::Sign), ("Wilcoxon Signed Rank…", Pick::SignedRank)]
+                        {
+                            if ui.button(name).clicked() {
+                                self.ask(self.test1(test), Focus::All, true);
+                            }
+                        }
+                        later(ui, "Proportion");
+                    });
+                });
+                ui.menu_button("Two Sample Hypothesis", |ui| {
+                    ui.menu_button("Full (w/o NDs)", |ui| {
+                        for (name, test) in [("t Test…", Pick::T), ("Wilcoxon-Mann-Whitney…", Pick::Wmw)]
+                        {
+                            if ui.button(name).clicked() {
+                                self.ask(self.test2(test), Focus::All, false);
+                            }
+                        }
+                    });
+                    ui.menu_button("With NDs", |ui| {
+                        for (name, test) in [
+                            ("Wilcoxon-Mann-Whitney…", Pick::Wmw),
+                            ("Gehan…", Pick::Gehan),
+                            ("Tarone-Ware…", Pick::TaroneWare),
+                        ] {
+                            if ui.button(name).clicked() {
+                                self.ask(self.test2(test), Focus::All, true);
+                            }
+                        }
+                    });
+                });
+                ui.menu_button("Oneway ANOVA", |ui| {
+                    for (name, test) in [
+                        ("Classical…", Pick::Anova),
+                        ("Nonparametric (Kruskal-Wallis)…", Pick::KruskalWallis),
+                    ] {
+                        if ui.button(name).clicked() {
+                            // ProUCL's ANOVA ignores the D_ columns (run Q9).
+                            self.ask(Analysis::Anova { test }, Focus::All, false);
+                        }
+                    }
+                });
+                ui.menu_button("Trend Analysis", |ui| {
+                    for (name, test) in [("Mann-Kendall…", Pick::MannKendall), ("Theil-Sen…", Pick::TheilSen)]
+                    {
+                        if ui.button(name).clicked() {
+                            self.ask(self.trend(test), Focus::All, false);
+                        }
+                    }
+                    later(ui, "Time Series Plot");
+                    later(ui, "OLS Regression");
+                });
             });
             for (menu, btv) in [("Upper Limits/BTVs", true), ("UCLs/EPCs", false)] {
                 ui.menu_button(menu, |ui| {
@@ -683,7 +805,7 @@ impl App {
                 Dialog::Module(module) => match module.show(ui) {
                     Some(Answer::Compute(choices)) => {
                         keep = false;
-                        self.compute(module, choices, ctx);
+                        self.compute(module, *choices, ctx);
                     }
                     Some(Answer::Cancel) => keep = false,
                     None => {}
@@ -903,6 +1025,10 @@ fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table) {
 }
 
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string(FULL_PRECISION_KEY, self.full_precision.to_string());
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.viewport().close_requested()) && !self.exiting {
@@ -954,6 +1080,9 @@ fn fonts(ctx: &Context) {
     ctx.set_fonts(fonts);
 }
 
+/// Where the Full Precision choice is kept between sessions.
+const FULL_PRECISION_KEY: &str = "full_precision";
+
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         // The same settings folder (theme, window size) for every version.
@@ -987,7 +1116,9 @@ fn main() -> eframe::Result {
                 style.visuals.selection.bg_fill = Color32::from_rgb(0x1f, 0x4a, 0x3b);
                 style.visuals.selection.stroke.color = Color32::from_rgb(0x5c, 0xcf, 0x9f);
             });
-            let mut app = App::default();
+            let full_precision =
+                cc.storage.and_then(|s| s.get_string(FULL_PRECISION_KEY)).is_some_and(|v| v == "true");
+            let mut app = App { full_precision, ..App::default() };
             app.log(false, format!("OpenUCL {} started", env!("CARGO_PKG_VERSION")));
             // Files given on the command line or dropped on the program's icon.
             app.queue.extend(std::env::args_os().skip(1).map(PathBuf::from));

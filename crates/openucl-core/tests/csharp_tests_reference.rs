@@ -107,9 +107,11 @@ fn compute(kind: &str, parameters: &str, samples: &[Vec<Observation>]) -> Result
             ("w", &|a| one_sample::signed_rank_test(&detected(x), p[0], a)),
         ])?,
         "trend" => {
-            let t = Trend::compute(x)?;
-            let r = t.regression;
-            let mut v = list(&[("s", t.s), ("z", t.z), ("p", t.p_value), ("sen", t.theil_sen.unwrap())]);
+            let t = Trend::compute(&[], x, 0.05)?;
+            let (r, mk) = (t.regression, t.mann_kendall);
+            // The reference p is two-sided; the engine gives ProUCL's one-sided p.
+            let sen = t.theil_sen.map(|ts| ts.slope).unwrap();
+            let mut v = list(&[("s", mk.s), ("z", mk.z), ("p", 2.0 * mk.p_value), ("sen", sen)]);
             v.extend(list(&[("slope", r.slope), ("int", r.intercept), ("r2", r.r2), ("ols_p", r.p_value)]));
             v
         }
