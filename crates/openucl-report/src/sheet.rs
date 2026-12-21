@@ -4,7 +4,20 @@
 pub struct Sheet {
     pub title: String,
     pub header: Vec<(&'static str, String)>,
+    /// The few results read first: shown above the sections in every output.
+    pub key: Vec<Fact>,
+    /// Why the suggested result is the one suggested.
+    pub why: Option<String>,
     pub sections: Vec<Section>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Fact {
+    pub label: String,
+    pub value: String,
+    pub detail: String,
+    /// The recommended result.
+    pub suggested: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -28,7 +41,8 @@ impl Sheet {
     /// `title` follows the name and version of the program; the time closes the header.
     pub fn new(title: &str, mut header: Vec<(&'static str, String)>) -> Self {
         header.push(("generated", crate::utc_now()));
-        Self { title: format!("OpenUCL {} - {title}", crate::VERSION), header, sections: Vec::new() }
+        let title = format!("OpenUCL {} - {title}", crate::VERSION);
+        Self { title, header, key: Vec::new(), why: None, sections: Vec::new() }
     }
 
     pub fn section(&mut self, name: impl Into<String>, columns: &[&'static str]) -> &mut Section {
@@ -42,6 +56,15 @@ impl Sheet {
         let mut out = vec![line("="), format!(" {}", self.title), line("-")];
         out.extend(self.header.iter().map(|(key, value)| format!(" {key:<12}: {value}")));
         out.push(line("-"));
+        if !self.key.is_empty() {
+            out.push(" KEY RESULTS".into());
+            for fact in &self.key {
+                let marker = if fact.suggested { " > " } else { "   " };
+                out.push(format!("{marker}{}: {} ({})", fact.label, fact.value, fact.detail));
+            }
+            out.extend(self.why.iter().map(|why| format!("   why: {why}")));
+            out.push(line("-"));
+        }
         for section in &self.sections {
             out.push(format!(" {}", section.name.to_uppercase()));
             section.render_table(&mut out);

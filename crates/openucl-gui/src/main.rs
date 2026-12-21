@@ -1,8 +1,11 @@
-//! OpenUCL window: the open documents on the left, the selected one as a grid, the event
-//! log at the bottom. Statistics come in later stages, from openucl-core and openucl-report.
+//! OpenUCL window: the open documents on the left, the selected one as a grid or as
+//! results, the event log at the bottom. The statistics come from openucl-core and
+//! openucl-report.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod analysis;
 mod document;
+mod results;
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +13,10 @@ use eframe::egui::*;
 use egui_extras::{Column, TableBuilder};
 use openucl_data::{Cell, Table, TableOptions};
 
-use document::{Document, base_name, display, unique_name};
+use analysis::{Answer, Job, UclDialog};
+use document::{Content, Document, base_name, display, unique_name};
+use openucl_report::Source;
+use openucl_report::ucl::UclOptions;
 
 /// The light shade or the dark one, after the theme in use.
 fn shade(ui: &Ui, light: [u8; 3], dark: [u8; 3]) -> Color32 {
@@ -23,9 +29,15 @@ fn green(ui: &Ui) -> Color32 {
 fn red(ui: &Ui) -> Color32 {
     shade(ui, [0xb0, 0x20, 0x20], [0xff, 0x70, 0x70])
 }
+/// The suggested result, everywhere: window and workbook.
+fn blue(ui: &Ui) -> Color32 {
+    shade(ui, [0x0b, 0x57, 0xd0], [0x8a, 0xb4, 0xf8])
+}
+fn pale_blue(ui: &Ui) -> Color32 {
+    shade(ui, [0xe8, 0xf0, 0xfe], [0x1f, 0x2a, 0x44])
+}
 /// Menus that are always there; their commands arrive in the next stages.
-const LATER_MENUS: [&str; 5] =
-    ["Stats/Sample Sizes", "Graphs", "Statistical Tests", "Upper Limits/BTVs", "UCLs/EPCs"];
+const LATER_MENUS: [&str; 4] = ["Stats/Sample Sizes", "Graphs", "Statistical Tests", "Upper Limits/BTVs"];
 
 struct Entry {
     time: String,
@@ -54,6 +66,7 @@ enum Dialog {
         text: String,
     },
     About,
+    Ucl(Box<UclDialog>),
 }
 
 #[derive(Default)]
@@ -66,6 +79,10 @@ struct App {
     queue: std::collections::VecDeque<PathBuf>,
     /// Set once the user agreed to exit with unsaved documents.
     exiting: bool,
+    /// The computation in progress.
+    job: Option<Job>,
+    /// The options of the last UCL computation, offered again.
+    ucl_options: UclOptions,
 }
 
 impl App {
@@ -136,7 +153,14 @@ impl App {
             self.fail("No data", format!("{name} has no rows of data under the header."));
         }
         self.log(false, format!("{name} opened: {}, from {}", size(&table), path.display()));
-        self.documents.push(Document { name, path: Some(path.to_path_buf()), sheet, table, modified: false });
+        let content = Content::Data(table);
+        self.documents.push(Document {
+            name,
+            path: Some(path.to_path_buf()),
+            sheet,
+            content,
+            modified: false,
+        });
         self.selected = Some(self.documents.len() - 1);
     }
 
@@ -153,12 +177,26 @@ impl App {
 
     fn save_as(&mut self, index: usize) {
         let document = &self.documents[index];
-        let stem = document.name.split(" [").next().unwrap_or(&document.name);
-        let stem =
-            Path::new(stem).file_stem().map_or_else(|| stem.to_string(), |s| s.to_string_lossy().into());
+        let stem = match &document.content {
+            Content::Data(_) => {
+                let stem = document.name.split(" [").next().unwrap_or(&document.name);
+                Path::new(stem).file_stem().map_or_else(|| stem.to_string(), |s| s.to_string_lossy().into())
+            }
+            // "UCL · Zn · data.xls" → "UCL - Zn - data"
+            Content::Results(_) => {
+                let name = document.name.replace(" · ", " - ");
+                let name =
+                    name.strip_suffix(".xls").or(name.strip_suffix(".xlsx")).unwrap_or(&name).to_string();
+                name.chars().map(|c| if "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect()
+            }
+        };
+        let other = match &document.content {
+            Content::Data(_) => ("CSV, comma-separated (.csv)", "csv"),
+            Content::Results(_) => ("Text, as the command line writes it (.txt)", "txt"),
+        };
         let mut dialog = rfd::FileDialog::new()
             .add_filter("Excel workbook (.xlsx)", &["xlsx"])
-            .add_filter("CSV, comma-separated (.csv)", &["csv"])
+            .add_filter(other.0, &[other.1])
             .set_file_name(format!("{stem}.xlsx"));
         if let Some(folder) = document.path.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(folder);
@@ -170,7 +208,7 @@ impl App {
 
     fn write(&mut self, index: usize, path: PathBuf) {
         let document = &self.documents[index];
-        if let Err(e) = document::save(&document.table, document.sheet.as_deref(), &path) {
+        if let Err(e) = document::save(&document.content, document.sheet.as_deref(), &path) {
             return self.fail("Not saved", e);
         }
         let others = self.documents.iter().enumerate().filter(|(i, _)| *i != index);
@@ -187,10 +225,10 @@ impl App {
         let source = &self.documents[index];
         let wanted = format!("{} copy", source.name);
         let name = unique_name(&wanted, self.documents.iter().map(|d| d.name.as_str()));
-        let table = source.table.clone();
+        let content = source.content.clone();
         let sheet = source.sheet.clone();
         self.log(false, format!("{name} created (not saved yet)"));
-        self.documents.push(Document { name, path: None, sheet, table, modified: true });
+        self.documents.push(Document { name, path: None, sheet, content, modified: true });
         self.selected = Some(self.documents.len() - 1);
     }
 
@@ -215,6 +253,105 @@ impl App {
         } else {
             Some(self.selected.unwrap_or(0).min(self.documents.len() - 1))
         };
+    }
+
+    /// The UCL dialog on the selected data document.
+    fn ask_ucl(&mut self, nondetects: bool) {
+        let data = self.selected.and_then(|i| self.documents[i].table().map(|t| (i, t)));
+        let Some((index, table)) = data else {
+            let text = match self.selected {
+                Some(i) => format!(
+                    "{} holds results, not data. Select a data document in the panel on the left.",
+                    self.documents[i].name
+                ),
+                None => "Open a data file first (File → Open).".to_string(),
+            };
+            return self.fail("No data selected", text);
+        };
+        let dialog = UclDialog::new(index, &self.documents[index].name, table, nondetects, self.ucl_options);
+        if !dialog.has_variables() {
+            let text = format!("{} has no column of numbers to compute.", self.documents[index].name);
+            return self.fail("No variables", text);
+        }
+        self.dialog = Some(Dialog::Ucl(Box::new(dialog)));
+    }
+
+    fn compute(&mut self, dialog: &UclDialog, choices: analysis::Choices, ctx: &Context) {
+        if self.job.is_some() {
+            let text = "Another computation is running: wait for it, or cancel it, then compute again.";
+            return self.fail("Busy", text.into());
+        }
+        let document = &self.documents[dialog.document];
+        let Some(table) = document.table() else { return };
+        let series = match analysis::series(table, &choices) {
+            Ok(series) => series,
+            Err(e) => return self.fail("Cannot compute", e),
+        };
+        // The file's own hash when the data are the file; otherwise the hash of the table.
+        let file = document.path.as_ref().filter(|_| !document.modified);
+        let label = match &document.sheet {
+            Some(sheet) => format!(
+                "{} [{sheet}]",
+                document.path.as_ref().map_or(document.name.clone(), |p| p.display().to_string())
+            ),
+            None => document
+                .path
+                .as_ref()
+                .map_or_else(|| format!("{} (not saved)", document.name), |p| p.display().to_string()),
+        };
+        let source = file
+            .and_then(|path| Source::new(path).ok())
+            .filter(|_| document.sheet.is_none())
+            .unwrap_or_else(|| Source::of_bytes(label, document::csv(table).as_bytes()));
+        self.ucl_options = choices.options;
+        let name = dialog.document_name();
+        self.log(false, format!("Computing {name}: {} results", series.len()));
+        self.job = Some(analysis::start(name, series, source, &choices, ctx.clone()));
+    }
+
+    /// Takes the results of a finished computation.
+    fn collect(&mut self) {
+        let Some(job) = &self.job else { return };
+        let Ok(finished) = job.finished.try_recv() else { return };
+        let job = self.job.take().expect("checked above");
+        let Some(results) = finished else {
+            return self.log(false, format!("{} cancelled", job.name));
+        };
+        let failed = results.items.iter().filter(|i| i.outcome.is_err()).count();
+        let name = unique_name(&job.name, self.documents.iter().map(|d| d.name.as_str()));
+        let mut text = format!("{name} computed: {} results", results.items.len());
+        if failed > 0 {
+            text += &format!(", {failed} without result (see the index)");
+        }
+        self.log(failed > 0, text);
+        let content = Content::Results(results);
+        self.documents.push(Document { name, path: None, sheet: None, content, modified: true });
+        self.selected = Some(self.documents.len() - 1);
+    }
+
+    fn progress(&mut self, ui: &mut Ui) {
+        let Some(job) = &self.job else { return };
+        let done = job.done.load(std::sync::atomic::Ordering::Relaxed);
+        let mut cancel = false;
+        Frame::new().fill(pale_blue(ui)).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "Computing {}: {} of {}",
+                        job.name,
+                        (done + 1).min(job.total),
+                        job.total
+                    ))
+                    .color(blue(ui)),
+                );
+                ui.add(ProgressBar::new(done as f32 / job.total.max(1) as f32).desired_width(160.0));
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+        if cancel {
+            job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        ui.add_space(4.0);
     }
 
     fn show_in_folder(&mut self, path: &Path) {
@@ -306,9 +443,23 @@ impl App {
             });
             for title in LATER_MENUS {
                 ui.menu_button(title, |ui| {
-                    ui.add_enabled(false, Button::new("Coming in the next stages (G2, G3)"));
+                    ui.add_enabled(false, Button::new("Coming in the next stage (G3)"));
                 });
             }
+            ui.menu_button("UCLs/EPCs", |ui| {
+                for (title, nondetects) in [("Full (w/o NDs)", false), ("With NDs", true)] {
+                    ui.menu_button(title, |ui| {
+                        for name in ["Normal", "Gamma", "Lognormal", "Non-Parametric"] {
+                            ui.add_enabled(false, Button::new(name)).on_disabled_hover_text(
+                                "One distribution at a time comes in stage G3; All shows every method",
+                            );
+                        }
+                        if ui.button("All…").clicked() {
+                            self.ask_ucl(nondetects);
+                        }
+                    });
+                }
+            });
             ui.menu_button("Windows", |ui| {
                 if self.documents.is_empty() {
                     ui.add_enabled(false, Button::new("No open documents"));
@@ -346,7 +497,9 @@ impl App {
                     if document.modified {
                         ui.label(RichText::new("●").color(green(ui))).on_hover_text("Changes not saved");
                     }
-                    let label = ui.selectable_label(self.selected == Some(i), &document.name);
+                    // Long names are cut; the whole name shows on hover and in the title.
+                    let label =
+                        ui.add(Button::selectable(self.selected == Some(i), &document.name).truncate());
                     let label = match &document.path {
                         Some(path) => label.on_hover_text(path.display().to_string()),
                         None => label.on_hover_text("Not saved yet"),
@@ -412,8 +565,18 @@ impl App {
         let Some(mut dialog) = self.dialog.take() else { return };
         let mut keep = true;
         let modal = Modal::new(Id::unique("dialog")).show(ctx, |ui| {
-            ui.set_max_width(460.0);
+            if !matches!(dialog, Dialog::Ucl(_)) {
+                ui.set_max_width(460.0);
+            }
             match &mut dialog {
+                Dialog::Ucl(ucl) => match ucl.show(ui) {
+                    Some(Answer::Compute(choices)) => {
+                        keep = false;
+                        self.compute(ucl, choices, ctx);
+                    }
+                    Some(Answer::Cancel) => keep = false,
+                    None => {}
+                },
                 Dialog::Sheets { path, sheets, chosen } => {
                     ui.heading("Open worksheets");
                     let file = base_name(path, None);
@@ -569,14 +732,11 @@ fn cell_frame(ui: &mut Ui, head: bool) {
     ui.painter().rect(rect, 0.0, fill, Stroke::new(1.0, line), StrokeKind::Middle);
 }
 
-fn grid(ui: &mut Ui, document: &Document) {
-    let table = &document.table;
-    let source =
-        document.path.as_ref().map_or_else(|| "not saved yet".to_string(), |p| p.display().to_string());
-    title(ui, &document.name);
+fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table) {
+    let source = path.map_or_else(|| "not saved yet".to_string(), |p| p.display().to_string());
+    title(ui, name);
     ui.weak(format!("{}   ·   {source}", size(table)));
     ui.add_space(4.0);
-    // Wide enough for the whole header; a narrower column shows it on hover.
     // Wide enough for the header and the first rows; truncated text shows whole on hover.
     let width = |column: usize| {
         let cells =
@@ -642,6 +802,7 @@ impl eframe::App for App {
                 self.dialog = Some(Dialog::Unsaved { indices: unsaved, exit: true });
             }
         }
+        self.collect();
         if self.dialog.is_none() {
             self.shortcuts(&ctx);
             if let Some(path) = self.queue.pop_front() {
@@ -652,10 +813,19 @@ impl eframe::App for App {
         Panel::top("menu").show(ui, |ui| self.menus(ui));
         Panel::bottom("log").resizable(true).default_size(110.0).show(ui, |ui| self.log_panel(ui));
         Panel::left("documents").resizable(true).default_size(220.0).show(ui, |ui| self.documents_panel(ui));
-        CentralPanel::default().show(ui, |ui| match self.selected.and_then(|i| self.documents.get(i)) {
-            Some(document) => grid(ui, document),
-            None => {
-                ui.centered_and_justified(|ui| ui.weak("No document open."));
+        CentralPanel::default().show(ui, |ui| {
+            self.progress(ui);
+            match self.selected.and_then(|i| self.documents.get_mut(i)) {
+                Some(document) => match &mut document.content {
+                    Content::Data(table) => grid(ui, &document.name, document.path.as_deref(), table),
+                    Content::Results(results) => {
+                        let saved = document.path.as_ref().map(|p| format!("Saved as {}", p.display()));
+                        results::show(ui, &document.name, saved.as_deref(), results);
+                    }
+                },
+                None => {
+                    ui.centered_and_justified(|ui| ui.weak("No document open."));
+                }
             }
         });
         self.dialogs(&ctx);
@@ -689,8 +859,12 @@ fn main() -> eframe::Result {
             // The theme is the system's, or the one chosen in Edit → Configure Display last time.
             fonts(&cc.egui_ctx);
             cc.egui_ctx.all_styles_mut(|style| {
-                for text in style.text_styles.values_mut() {
-                    text.size = 13.5;
+                for (kind, text) in &mut style.text_styles {
+                    text.size = match kind {
+                        TextStyle::Heading => 18.0,
+                        TextStyle::Small => 11.5,
+                        _ => 13.5,
+                    };
                 }
             });
             cc.egui_ctx.style_mut_of(Theme::Light, |style| {

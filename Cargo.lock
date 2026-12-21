@@ -2257,7 +2257,9 @@ dependencies = [
  "chrono",
  "eframe",
  "egui_extras",
+ "openucl-core",
  "openucl-data",
+ "openucl-report",
  "rfd",
  "rust_xlsxwriter",
 ]
