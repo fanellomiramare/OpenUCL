@@ -91,3 +91,18 @@ fn packed_rows_keep_nondetects_missing_values_and_decimal_commas() {
     assert!(s[2].as_ref().unwrap_err().0.contains("line 4: empty parameter"));
     assert_eq!(s[3].as_ref().unwrap().detects(), [7.0]);
 }
+
+/// Written by openpyxl, which marks every number with t="n": ProUCL 5.2 reads these as 0.
+#[test]
+fn excel_sheets_by_index_and_explicitly_typed_numbers() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/two-sheets-typed-numbers.xlsx");
+    assert_eq!(Table::sheet_names(&path).unwrap(), ["Alluminio", "Trend"]);
+    let first = Table::read(&path, &TableOptions::default()).unwrap();
+    assert_eq!((first.columns.as_slice(), first.rows.len()), (["Aluminum".to_string()].as_slice(), 24));
+    assert_eq!(first.rows[0][0], Cell::Number(6280.0));
+    let second = Table::read_sheet(&path, 1).unwrap();
+    assert_eq!(second.columns, ["Time", "Value"]);
+    assert_eq!(second.rows[7], [Cell::Number(8.0), Cell::Number(20.0)]);
+    assert!(Table::read_sheet(&path, 2).is_err());
+    assert!(Table::sheet_names(Path::new("x.csv")).unwrap().is_empty());
+}

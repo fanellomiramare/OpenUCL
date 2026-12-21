@@ -55,12 +55,23 @@ pub struct Selection {
 impl Table {
     /// Reads .xls, .xlsx, .xlsm (first worksheet), or CSV for any other extension.
     pub fn read(path: &Path, options: &TableOptions) -> Result<Self> {
-        let extension = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-        let table = match extension.as_str() {
-            "xls" | "xlsx" | "xlsm" => read_excel(path),
-            _ => read_csv(path, options),
-        };
+        let table = if is_excel(path) { read_excel(path, 0) } else { read_csv(path, options) };
         table.map_err(|e| DataError(format!("{}: {e}", path.display())))
+    }
+
+    /// Reads one worksheet, counted from 0, of an Excel file.
+    pub fn read_sheet(path: &Path, sheet: usize) -> Result<Self> {
+        read_excel(path, sheet).map_err(|e| DataError(format!("{}: {e}", path.display())))
+    }
+
+    /// Names of the worksheets of an Excel file, in order; empty for any other file.
+    pub fn sheet_names(path: &Path) -> Result<Vec<String>> {
+        if !is_excel(path) {
+            return Ok(Vec::new());
+        }
+        let workbook =
+            calamine::open_workbook_auto(path).map_err(|e| DataError(format!("{}: {e}", path.display())))?;
+        Ok(workbook.sheet_names())
     }
 
     pub fn column_index(&self, name: &str) -> Result<usize> {
@@ -200,10 +211,16 @@ fn column_name(text: &str, index: usize) -> String {
     if text.is_empty() { format!("V{}", index + 1) } else { text.to_string() }
 }
 
-fn read_excel(path: &Path) -> Result<Table> {
+fn is_excel(path: &Path) -> bool {
+    let extension = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    matches!(extension.as_str(), "xls" | "xlsx" | "xlsm")
+}
+
+fn read_excel(path: &Path, index: usize) -> Result<Table> {
     let fail = |e: calamine::Error| DataError(e.to_string());
     let mut workbook = calamine::open_workbook_auto(path).map_err(fail)?;
-    let sheet = workbook.worksheet_range_at(0).ok_or_else(|| DataError("no worksheet".into()))?;
+    let sheet =
+        workbook.worksheet_range_at(index).ok_or_else(|| DataError(format!("no worksheet {}", index + 1)))?;
     let sheet = sheet.map_err(fail)?;
     // The used range may start after column A.
     let offset = sheet.start().map_or(0, |(_, column)| column as usize);

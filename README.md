@@ -33,7 +33,9 @@ three systems. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/
 
 > [!IMPORTANT]
 > **There is no graphical interface in this version.** A new one, modeled on the ProUCL
-> workflow, is the next step of the [roadmap](#roadmap-to-10-beta). The earlier .NET
+> workflow, is being built (see the [roadmap](#roadmap-to-10-beta)): its first window opens
+> data files and shows them as a grid, and can be [built from source](#building-from-source)
+> already; it computes nothing yet. The earlier .NET
 > window, which only computed outlier sheets, remains in
 > [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
 
@@ -171,7 +173,7 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | ⬜ next |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 in progress: window, open documents, data grid, light and dark theme |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 
@@ -200,6 +202,7 @@ git clone https://github.com/fanellomiramare/OpenUCL.git
 cd OpenUCL
 cargo build --release     # the program is target/release/openucl
 cargo test --release
+cargo run --release -p openucl-gui   # the window, in progress
 ```
 
 | Crate | Content |
@@ -208,6 +211,7 @@ cargo test --release
 | [`openucl-data`](crates/openucl-data) | CSV, XLS and XLSX readers |
 | [`openucl-report`](crates/openucl-report) | result sheets and CSV/XLSX summaries |
 | [`openucl-cli`](crates/openucl-cli) | the `openucl` command |
+| [`openucl-gui`](crates/openucl-gui) | the window (in progress) |
 
 ## Contributing
 
