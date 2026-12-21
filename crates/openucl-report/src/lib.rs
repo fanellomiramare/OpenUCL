@@ -16,6 +16,7 @@ pub mod outliers;
 pub mod sheet;
 pub mod trend;
 pub mod ucl;
+pub mod workbook;
 
 use sheet::Sheet;
 
@@ -40,11 +41,16 @@ pub struct Source {
 
 impl Source {
     pub fn new(path: &Path) -> Result<Self, String> {
-        use sha2::{Digest, Sha256};
         let name = path.display().to_string();
         let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+        Ok(Self::of_bytes(name, &bytes))
+    }
+
+    /// Data that are not a file on disk, such as a table changed in the window.
+    pub fn of_bytes(name: String, bytes: &[u8]) -> Self {
+        use sha2::{Digest, Sha256};
         let hash = Sha256::digest(bytes).iter().take(4).map(|b| format!("{b:02x}")).collect();
-        Ok(Self { name, hash })
+        Self { name, hash }
     }
 }
 

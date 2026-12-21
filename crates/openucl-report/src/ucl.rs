@@ -13,10 +13,10 @@ use openucl_core::ucl::{Bootstrap, Ucls};
 use openucl_core::ucl_nd::NdUcls;
 use openucl_data::Series;
 
-use crate::sheet::{Section, Sheet};
+use crate::sheet::{Fact, Section, Sheet};
 use crate::{
-    Report, Source, cell, detect_cells, identification, nondetects, num, p_value, percent, series_header,
-    yes_no,
+    Report, Source, cell, detect_cells, identification, nondetect_percent, nondetects, num, p_value, percent,
+    series_header, yes_no,
 };
 
 #[rustfmt::skip]
@@ -186,6 +186,37 @@ pub fn report(s: &Series, source: &Source, options: UclOptions) -> Result<Report
             }
         }
     }
+
+    let (nd_count, detected) = (n - detects.len(), detects.len());
+    let values = if nd_count == 0 {
+        "all detected".to_string()
+    } else {
+        format!("{detected} detected, {nd_count} ND ({}%)", nondetect_percent(s))
+    };
+    let holds = |b: bool| if b { "fits" } else { "no" };
+    let fits = format!(
+        "normal {}, gamma {}, lognormal {}",
+        holds(distribution.normal),
+        holds(distribution.gamma),
+        holds(distribution.lognormal)
+    );
+    let fact = |label: &str, value: String, detail: String, suggested| Fact {
+        label: label.into(),
+        value,
+        detail,
+        suggested,
+    };
+    sheet.key = vec![
+        fact("Values", n.to_string(), values, false),
+        fact("Distribution of the detects", choice.branch.label().to_string(), fits, false),
+        match choice.suggestions.first() {
+            Some((method, value)) => {
+                fact(&format!("Suggested {}% UCL", percent(cc)), num(*value), method.label().into(), true)
+            }
+            None => fact(&format!("Suggested {}% UCL", percent(cc)), "none".into(), String::new(), true),
+        },
+    ];
+    sheet.why = Some(choice.rationale.clone());
 
     let section = sheet.section("recommendation", &["recommended UCL", "rationale"]);
     if choice.suggestions.is_empty() {

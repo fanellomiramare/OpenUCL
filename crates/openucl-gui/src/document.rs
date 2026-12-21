@@ -1,9 +1,39 @@
-//! Open documents: a data table with the name shown in the documents panel, and how it is
-//! saved. Kept apart from the window so that it can be tested.
+//! Open documents: a data table or the results of a module, with the name shown in the
+//! documents panel, and how they are saved. Kept apart from the window so that it can be tested.
 
 use std::path::{Path, PathBuf};
 
 use openucl_data::{Cell, Table};
+use openucl_report::Report;
+use openucl_report::workbook::{self, Entry};
+
+#[derive(Clone)]
+pub enum Content {
+    Data(Table),
+    Results(Results),
+}
+
+/// What a module computed: one item per variable and group, in the order of the index.
+#[derive(Clone)]
+pub struct Results {
+    /// Such as "UCLs and EPCs · all methods".
+    pub module: String,
+    /// Input and options, for the summary sheet.
+    pub info: Vec<(&'static str, String)>,
+    /// Names of the summary cells of each report.
+    pub header: &'static [&'static str],
+    pub items: Vec<Item>,
+    /// The item shown in the window.
+    pub shown: usize,
+}
+
+#[derive(Clone)]
+pub struct Item {
+    /// Such as "Zn · Alluvial Fan".
+    pub name: String,
+    /// The report, or why there is none.
+    pub outcome: Result<Report, String>,
+}
 
 pub struct Document {
     /// Unique among the open documents.
@@ -12,7 +42,7 @@ pub struct Document {
     pub path: Option<PathBuf>,
     /// Worksheet it was read from, when the workbook has several.
     pub sheet: Option<String>,
-    pub table: Table,
+    pub content: Content,
     /// Changes not saved yet.
     pub modified: bool,
 }
@@ -25,7 +55,14 @@ impl Document {
 
     /// Save writes back only to the formats OpenUCL writes; a .xls file needs Save As.
     pub fn can_save_in_place(&self) -> bool {
-        self.path.as_deref().and_then(Format::of).is_some()
+        self.path.as_deref().and_then(Format::of).is_some_and(|f| f.fits(&self.content))
+    }
+
+    pub fn table(&self) -> Option<&Table> {
+        match &self.content {
+            Content::Data(table) => Some(table),
+            Content::Results(_) => None,
+        }
     }
 }
 
@@ -52,6 +89,7 @@ pub fn unique_name<'a>(wanted: &str, taken: impl Iterator<Item = &'a str> + Clon
 pub enum Format {
     Xlsx,
     Csv,
+    Text,
 }
 
 impl Format {
@@ -60,19 +98,48 @@ impl Format {
         match path.extension()?.to_string_lossy().to_lowercase().as_str() {
             "xlsx" => Some(Self::Xlsx),
             "csv" => Some(Self::Csv),
+            "txt" => Some(Self::Text),
             _ => None,
         }
     }
+
+    /// Data are saved as a workbook or CSV, results as a workbook or text.
+    fn fits(self, content: &Content) -> bool {
+        matches!(
+            (self, content),
+            (Self::Xlsx, _) | (Self::Csv, Content::Data(_)) | (Self::Text, Content::Results(_))
+        )
+    }
 }
 
-/// Writes the table as the extension says. The file is written beside the target and then
+/// Writes the content as the extension says. The file is written beside the target and then
 /// renamed over it, so a failure never leaves half a file.
-pub fn save(table: &Table, sheet: Option<&str>, path: &Path) -> Result<(), String> {
-    let format = Format::of(path).ok_or("OpenUCL saves .xlsx or .csv files: choose one of the two.")?;
+pub fn save(content: &Content, sheet: Option<&str>, path: &Path) -> Result<(), String> {
+    let allowed = match content {
+        Content::Data(_) => "OpenUCL saves data as .xlsx or .csv files: choose one of the two.",
+        Content::Results(_) => "OpenUCL saves results as .xlsx or .txt files: choose one of the two.",
+    };
+    let format = Format::of(path).filter(|f| f.fits(content)).ok_or(allowed)?;
     let partial = path.with_extension("openucl-partial");
-    let written = match format {
-        Format::Xlsx => write_xlsx(table, sheet, &partial),
-        Format::Csv => std::fs::write(&partial, csv(table)).map_err(|e| e.to_string()),
+    let written = match (format, content) {
+        (Format::Xlsx, Content::Data(table)) => write_xlsx(table, sheet, &partial),
+        (Format::Csv, Content::Data(table)) => {
+            std::fs::write(&partial, csv(table)).map_err(|e| e.to_string())
+        }
+        (Format::Xlsx, Content::Results(results)) => {
+            let entries: Vec<Entry> = results
+                .items
+                .iter()
+                .map(|item| Entry {
+                    name: &item.name,
+                    outcome: item.outcome.as_ref().map_err(String::as_str),
+                })
+                .collect();
+            workbook::write(&partial, &results.module, &results.info, results.header, &entries)
+                .map_err(|e| e.to_string())
+        }
+        (_, Content::Results(results)) => std::fs::write(&partial, text(results)).map_err(|e| e.to_string()),
+        (Format::Text, Content::Data(_)) => unreachable!("refused above"),
     };
     let result = written.and_then(|()| std::fs::rename(&partial, path).map_err(|e| e.to_string()));
     if result.is_err() {
@@ -108,8 +175,17 @@ fn write_xlsx(table: &Table, sheet: Option<&str>, path: &Path) -> Result<(), Str
     workbook.save(path).map_err(fail)
 }
 
+/// The sheets one after the other, as the command line writes them.
+pub fn text(results: &Results) -> String {
+    let parts = results.items.iter().map(|item| match &item.outcome {
+        Ok(report) => report.sheet.render_text(),
+        Err(problem) => format!("{}: no result: {problem}\n", item.name),
+    });
+    parts.collect::<Vec<_>>().join("\n")
+}
+
 /// Comma-separated, decimal point, quotes where needed: what `Table::read` reads back.
-fn csv(table: &Table) -> String {
+pub fn csv(table: &Table) -> String {
     let field = |text: &str| {
         if text.contains([',', '"', '\n', '\r']) {
             format!("\"{}\"", text.replace('"', "\"\""))
@@ -164,13 +240,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["t.xlsx", "t.csv"] {
             let path = dir.join(name);
-            save(&table(), Some("Zn"), &path).unwrap();
+            save(&Content::Data(table()), Some("Zn"), &path).unwrap();
             let back = Table::read(&path, &TableOptions::default()).unwrap();
             assert_eq!(back, table(), "{name}");
             assert!(!path.with_extension("openucl-partial").exists());
         }
-        assert!(save(&table(), None, &dir.join("t.xls")).is_err());
-        assert!(!dir.join("t.xls").exists());
+        for refused in ["t.xls", "t.txt"] {
+            assert!(save(&Content::Data(table()), None, &dir.join(refused)).is_err());
+            assert!(!dir.join(refused).exists());
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
