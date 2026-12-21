@@ -24,9 +24,11 @@ while read -r name version license; do
   if [ -z "$texts" ]; then
     # Some crates (egui, accesskit, objc2...) ship no license file: the standard text of the
     # license they declare, with the authors from their manifest.
-    standard=$(for id in MIT Apache-2.0 BSL-1.0; do
-      case " $license " in *[\ \(]$id[\ \)]*) echo "$id"; break ;; esac
-    done)
+    # A plain loop: macOS's bash 3.2 cannot parse a case inside $( ).
+    standard=
+    for id in MIT Apache-2.0 BSL-1.0; do
+      case " $license " in *[\ \(]$id[\ \)]*) standard=$id; break ;; esac
+    done
     if [ -z "$standard" ]; then
       echo "no license text for $name $version ($license)" >&2
       exit 1
