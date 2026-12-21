@@ -473,6 +473,32 @@ pub fn variables(table: &Table) -> Vec<Variable> {
         .collect()
 }
 
+/// The D_ columns that mark no nondetects, and why, in words: a status column of ProUCL
+/// names another column and holds 0 (nondetect) and 1.
+pub fn unused_flags(table: &Table) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, column) in table.columns.iter().enumerate() {
+        let name = column.trim();
+        let Some(rest) =
+            name.get(2..).filter(|_| name.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("D_")))
+        else {
+            continue;
+        };
+        if table.column_index(rest).is_err() {
+            out.push(format!("{name} is not used: there is no column {rest}."));
+            continue;
+        }
+        let texts = (0..table.rows.len()).map(|row| table.text(row, i));
+        if let Some(other) = texts.into_iter().find(|v| !v.is_empty() && v != "0" && v != "1") {
+            out.push(format!(
+                "{name} is not used: it holds values other than 0 and 1, such as \"{other}\". Every {rest} \
+                 value counts as detected."
+            ));
+        }
+    }
+    out
+}
+
 /// "D_Zn" when "Zn" is a column too.
 fn flag_columns(table: &Table) -> Vec<String> {
     let flagged = |c: &String| {
@@ -568,6 +594,8 @@ pub struct ModuleDialog {
     two: TwoSamples,
     /// Trend: index in `variables` of the time column.
     time: Option<usize>,
+    /// D_ columns not used, and why.
+    unused_flags: Vec<String>,
 }
 
 struct Problems {
@@ -634,6 +662,7 @@ impl ModuleDialog {
             },
             two: TwoSamples::default(),
             time: None,
+            unused_flags: unused_flags(table),
         }
     }
 
@@ -907,8 +936,10 @@ impl ModuleDialog {
             }
             ui.weak(count);
             if self.any_nondetects() {
-                ui.weak("D_ columns mark nondetects (0 = nondetect), so they are not listed as variables.");
-            } else {
+                ui.weak(
+                    "The D_ columns in use mark nondetects (0 = nondetect) and are not listed as variables.",
+                );
+            } else if self.unused_flags.is_empty() {
                 ui.weak(format!("{} has no D_ columns: every value counts as detected.", self.file));
             }
             problem(ui, self.problems.variables);
@@ -922,8 +953,11 @@ impl ModuleDialog {
         ui.add_space(6.0);
         let (two, anova) = (self.analysis.is_two_sample(), self.analysis.is_anova());
         step(ui, if two { "2 · Nondetects" } else { "2 · Groups and nondetects" });
-        if two && !self.any_nondetects() {
+        if two && !self.any_nondetects() && self.unused_flags.is_empty() {
             ui.weak(format!("{} has no D_ columns: every value counts as detected.", self.file));
+        }
+        for note in &self.unused_flags {
+            ui.add(Label::new(RichText::new(note).color(crate::red(ui))).wrap());
         }
         ui.horizontal(|ui| {
             if !two {
@@ -1146,6 +1180,7 @@ pub fn start(
     series: Vec<(String, Work)>,
     source: Source,
     choices: &Choices,
+    digits: usize,
     ctx: Context,
 ) -> Job {
     let (sender, finished) = channel();
@@ -1160,10 +1195,14 @@ pub fn start(
     let mut info = vec![("input", source.to_string())];
     info.extend(analysis.info());
     info.push(("nondetects", nondetects.to_string()));
+    if digits != 6 {
+        info.push(("numbers", format!("full precision, {digits} significant digits")));
+    }
     info.push(("generated", openucl_report::utc_now()));
     let total = series.len();
     let (progress, stop) = (done.clone(), cancel.clone());
     std::thread::spawn(move || {
+        openucl_report::set_digits(digits);
         let mut items = Vec::new();
         for (name, s) in series {
             if stop.load(Ordering::Relaxed) {
@@ -1234,6 +1273,52 @@ mod tests {
         };
         assert_eq!(nondetects(&series[0].1), 2);
         assert_eq!(nondetects(&series[2].1), 0);
+    }
+
+    #[test]
+    fn d_columns_that_mark_nothing_are_named_with_the_reason() {
+        let mut table = table();
+        table.columns.extend(["D_Cu".into(), "D_Zinc".into()]);
+        for (i, row) in table.rows.iter_mut().enumerate() {
+            row.push(Cell::Number(if i == 3 { 2.0 } else { 1.0 }));
+            row.push(Cell::Number(0.0));
+        }
+        let notes = unused_flags(&table);
+        assert_eq!(notes.len(), 2, "D_Zn is used: {notes:?}");
+        assert!(notes[0].starts_with("D_Cu is not used: it holds values other than 0 and 1, such as \"2\""));
+        assert_eq!(notes[1], "D_Zinc is not used: there is no column Zinc.");
+    }
+
+    #[test]
+    fn full_precision_gives_ten_digits_and_says_so() {
+        let choices = Choices {
+            variables: vec!["Cu".into()],
+            group: None,
+            use_nondetects: false,
+            analysis: Analysis::Stats { log: false },
+            focus: Focus::All,
+            time: None,
+            samples: None,
+        };
+        let series = series(&table(), &choices).unwrap();
+        let source = Source::of_bytes("test".into(), b"test");
+        let job = start("Stats".into(), series, source, &choices, 10, Context::default());
+        let results = job.finished.recv().unwrap().expect("not cancelled");
+        assert!(results.info.contains(&("numbers", "full precision, 10 significant digits".to_string())));
+        let Ok(report) = &results.items[0].outcome else { panic!("a result") };
+        let mean = report.sheet.key.iter().find(|f| f.label == "Mean").expect("the mean").value.clone();
+        // Cu = 2, 4 ... 24: mean 13, sd 2 x sqrt(13) = 7.211102551 to 10 digits.
+        assert_eq!(mean, "13");
+        assert!(
+            report
+                .sheet
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .flat_map(|r| &r.cells)
+                .any(|c| c == "7.211102551")
+        );
+        assert_eq!(openucl_report::num(2f64.sqrt()), "1.41421", "this thread keeps 6 digits");
     }
 
     #[test]
@@ -1309,7 +1394,7 @@ mod tests {
         };
         let series = series(&table(), &choices).unwrap();
         let source = Source::of_bytes("test".into(), b"test");
-        let job = start("BTV · test".into(), series, source, &choices, Context::default());
+        let job = start("BTV · test".into(), series, source, &choices, 6, Context::default());
         let results = job.finished.recv().unwrap().expect("not cancelled");
         assert_eq!(results.items.len(), 4);
         assert_eq!(results.module, "Background values (BTVs) · gamma");

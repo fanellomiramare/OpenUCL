@@ -107,6 +107,8 @@ struct App {
     one_sample: Option<Analysis>,
     two_sample: Option<Analysis>,
     trend: Option<Analysis>,
+    /// Edit → Configure Display: 10 significant digits instead of 6 in new results.
+    full_precision: bool,
 }
 
 impl App {
@@ -177,6 +179,9 @@ impl App {
             self.fail("No data", format!("{name} has no rows of data under the header."));
         }
         self.log(false, format!("{name} opened: {}, from {}", size(&table), path.display()));
+        for note in analysis::unused_flags(&table) {
+            self.log(true, format!("{name}: {note}"));
+        }
         let content = Content::Data(table);
         self.documents.push(Document {
             name,
@@ -384,7 +389,8 @@ impl App {
         }
         let name = dialog.document_name();
         self.log(false, format!("Computing {name}: {}", count(series.len())));
-        self.job = Some(analysis::start(name, series, source, &choices, ctx.clone()));
+        let digits = if self.full_precision { openucl_report::FULL_PRECISION } else { 6 };
+        self.job = Some(analysis::start(name, series, source, &choices, digits, ctx.clone()));
     }
 
     /// Takes the results of a finished computation.
@@ -517,6 +523,13 @@ impl App {
                     if theme != before {
                         ui.ctx().set_theme(theme);
                     }
+                    ui.separator();
+                    ui.weak("Numbers in new results");
+                    ui.radio_value(&mut self.full_precision, false, "6 significant digits");
+                    let full =
+                        format!("Full precision: {} significant digits", openucl_report::FULL_PRECISION);
+                    ui.radio_value(&mut self.full_precision, true, full);
+                    ui.small("Results already open keep theirs. Remembered at the next start.");
                 });
             });
             let both = [("Full (w/o NDs)", false), ("With NDs", true)];
@@ -1005,6 +1018,10 @@ fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table) {
 }
 
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string(FULL_PRECISION_KEY, self.full_precision.to_string());
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.viewport().close_requested()) && !self.exiting {
@@ -1056,6 +1073,9 @@ fn fonts(ctx: &Context) {
     ctx.set_fonts(fonts);
 }
 
+/// Where the Full Precision choice is kept between sessions.
+const FULL_PRECISION_KEY: &str = "full_precision";
+
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         // The same settings folder (theme, window size) for every version.
@@ -1089,7 +1109,9 @@ fn main() -> eframe::Result {
                 style.visuals.selection.bg_fill = Color32::from_rgb(0x1f, 0x4a, 0x3b);
                 style.visuals.selection.stroke.color = Color32::from_rgb(0x5c, 0xcf, 0x9f);
             });
-            let mut app = App::default();
+            let full_precision =
+                cc.storage.and_then(|s| s.get_string(FULL_PRECISION_KEY)).is_some_and(|v| v == "true");
+            let mut app = App { full_precision, ..App::default() };
             app.log(false, format!("OpenUCL {} started", env!("CARGO_PKG_VERSION")));
             // Files given on the command line or dropped on the program's icon.
             app.queue.extend(std::env::args_os().skip(1).map(PathBuf::from));

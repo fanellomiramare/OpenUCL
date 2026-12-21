@@ -119,17 +119,30 @@ impl std::fmt::Display for Source {
     }
 }
 
-/// Six significant digits for the sheets, "-" for a missing value.
+thread_local! {
+    static DIGITS: std::cell::Cell<usize> = const { std::cell::Cell::new(6) };
+}
+
+/// The significant digits of [`num`] and [`cell`] in the sheets made on this thread: 6, or
+/// [`FULL_PRECISION`] when the window asks for it (decision #113).
+pub fn set_digits(digits: usize) {
+    DIGITS.set(digits);
+}
+
+/// The window's Full Precision; ProUCL's shows 7 decimals.
+pub const FULL_PRECISION: usize = 10;
+
+/// Six significant digits for the sheets (see [`set_digits`]), "-" for a missing value.
 pub fn num(v: impl Into<Option<f64>>) -> String {
     match v.into().filter(|v| !v.is_nan()) {
-        Some(v) => significant(v, 6),
+        Some(v) => significant(v, DIGITS.get()),
         None => "-".into(),
     }
 }
 
 /// As [`num`] for the summaries, where a missing value is an empty cell.
 pub fn cell(v: impl Into<Option<f64>>) -> String {
-    v.into().filter(|v| !v.is_nan()).map_or_else(String::new, |v| significant(v, 6))
+    v.into().filter(|v| !v.is_nan()).map_or_else(String::new, |v| significant(v, DIGITS.get()))
 }
 
 /// 0.95 as "95".
