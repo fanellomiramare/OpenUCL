@@ -164,7 +164,7 @@ impl Job<'_> {
 
     fn outliers(&mut self, o: &Options) -> Result<()> {
         let max = o.number("--max-outliers", 1..=10, "a whole number from 1 to 10")?.unwrap_or(10);
-        self.reports(o, "outlier", &outliers::HEADER, |s, source| outliers::report(s, source, max))
+        self.reports(o, "outlier", &outliers::HEADER, |s, source| outliers::report(s, source, max, false))
     }
 
     fn one_sample(&mut self, o: &Options) -> Result<()> {

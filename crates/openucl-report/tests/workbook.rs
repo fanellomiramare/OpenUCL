@@ -4,7 +4,7 @@ use openucl_core::Observation;
 use openucl_core::btv::BtvOptions;
 use openucl_data::{Cell, Series, Table};
 use openucl_report::workbook::{Entry, write};
-use openucl_report::{Focus, Report, Source, btv, ucl};
+use openucl_report::{Focus, Report, Source, btv, gof, outliers, stats, ucl};
 
 fn series(nondetects: bool) -> Series {
     let values = [3.1, 4.7, 2.2, 8.9, 5.5, 3.3, 12.4, 6.1, 4.4, 7.2, 2.9, 9.8, 5.1, 3.8, 6.6];
@@ -58,9 +58,62 @@ fn reports() -> Vec<(String, Report)> {
             out.push((format!("UCL {name}"), ucl));
             let btv = btv::report(&s, &source, BtvOptions::default(), focus).unwrap();
             out.push((format!("BTV {name}"), btv));
+            if focus != Focus::Nonparametric {
+                out.push((format!("GOF {name}"), gof::report(&s, &source, 0.05, focus).unwrap()));
+            }
+        }
+        let s = series(nondetects);
+        for log in [false, true] {
+            out.push((
+                format!("Stats log {log} nondetects {nondetects}"),
+                stats::report(&s, &source, log).unwrap(),
+            ));
+        }
+        for half_dl in [false, true] {
+            let report = outliers::report(&s, &source, 1, half_dl).unwrap();
+            out.push((format!("Outliers DL/2 {half_dl} nondetects {nondetects}"), report));
         }
     }
     out
+}
+
+fn value(report: &Report, section: &str, label: &str) -> String {
+    let section = report.sheet.sections.iter().find(|s| s.name.starts_with(section)).expect(section);
+    section.rows.iter().find(|r| r.cells[0] == label).expect(label).cells[1].clone()
+}
+
+#[test]
+fn general_statistics_have_kaplan_meier_only_with_nondetects_and_percentiles_of_all_values() {
+    let source = Source::of_bytes("zn.xls".into(), b"data");
+    let full = stats::report(&series(false), &source, false).unwrap();
+    let censored = stats::report(&series(true), &source, false).unwrap();
+    assert!(full.sheet.sections.iter().all(|s| !s.name.starts_with("Kaplan-Meier")));
+    assert_eq!(value(&censored, "Kaplan-Meier", "nondetects"), "3");
+    assert_eq!(value(&full, "values", "number"), "15");
+    assert_eq!(value(&censored, "detected values", "number"), "12");
+    // Nondetects stay at their detection limit in the percentiles: the same as without them.
+    assert_eq!(value(&full, "percentiles", "50% (median)"), value(&censored, "percentiles", "50% (median)"));
+    assert_eq!(value(&full, "percentiles", "50% (median)"), "5.1");
+    let log = stats::report(&series(false), &source, true).unwrap();
+    assert_eq!(value(&log, "values (logarithms)", "maximum"), openucl_report::num(12.4_f64.ln()));
+    let mut zero = series(false);
+    zero.observations[0] = Observation::detect(0.0);
+    assert!(stats::report(&zero, &source, true).unwrap_err().contains("zero or negative"));
+}
+
+#[test]
+fn outlier_tests_leave_nondetects_out_or_take_them_at_half_their_limit() {
+    let source = Source::of_bytes("zn.xls".into(), b"data");
+    let s = series(true);
+    let detects = outliers::report(&s, &source, 1, false).unwrap();
+    let half = outliers::report(&s, &source, 1, true).unwrap();
+    assert_eq!(detects.sheet.key[0].value, "12");
+    assert_eq!(half.sheet.key[0].value, "15");
+    assert_eq!(half.sheet.key[0].detail, "3 NDs at DL/2");
+    // Dixon below 25 values: the smallest nondetect halved, 2.9 / 2, is the low suspect.
+    let dixon = half.sheet.sections.iter().find(|s| s.name.starts_with("dixon")).unwrap();
+    assert_eq!(dixon.rows[0].cells[1], "1.45");
+    assert_eq!(half.sheet.key[1].label, "Outliers at 5%");
 }
 
 #[test]
@@ -71,7 +124,7 @@ fn the_workbook_holds_every_word_and_number_of_the_sheet_in_order() {
 
         let dir = std::env::temp_dir().join(format!("openucl-workbook-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{}.xlsx", case.replace(' ', "-")));
+        let path = dir.join(format!("{}.xlsx", case.replace([' ', '/'], "-")));
         let entries = [
             Entry { name: "Zn · Alluvial Fan", outcome: Ok(&report) },
             Entry { name: "Cu · Alluvial Fan", outcome: Err("fewer than 3 detects") },

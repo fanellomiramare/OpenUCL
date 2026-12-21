@@ -10,10 +10,12 @@ use openucl_data::Series;
 
 pub mod batch;
 pub mod btv;
+pub mod gof;
 pub mod hypothesis;
 pub mod listing;
 pub mod outliers;
 pub mod sheet;
+pub mod stats;
 pub mod trend;
 pub mod ucl;
 pub mod workbook;

@@ -317,7 +317,7 @@ pub(crate) struct Fits {
 }
 
 impl Fits {
-    fn of(&self, focus: Focus) -> Option<Conclusion> {
+    pub(crate) fn of(&self, focus: Focus) -> Option<Conclusion> {
         match focus {
             Focus::Normal => self.normal,
             Focus::Gamma => self.gamma,

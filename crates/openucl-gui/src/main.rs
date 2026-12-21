@@ -40,8 +40,10 @@ fn pale_blue(ui: &Ui) -> Color32 {
 fn pale_red(ui: &Ui) -> Color32 {
     shade(ui, [0xfc, 0xe8, 0xe6], [0x44, 0x1f, 0x1f])
 }
-/// Menus that are always there; their commands arrive in the next stages.
-const LATER_MENUS: [&str; 3] = ["Stats/Sample Sizes", "Graphs", "Statistical Tests"];
+/// A command of a later version: shown, but not active.
+fn later(ui: &mut Ui, name: &str) {
+    ui.add_enabled(false, Button::new(name)).on_disabled_hover_text("Coming in a later version");
+}
 
 struct Entry {
     time: String,
@@ -89,6 +91,9 @@ struct App {
     ucl_options: UclOptions,
     /// The same for the BTVs; None until the first one.
     btv_options: Option<BtvOptions>,
+    /// The same for the goodness of fit (alpha) and the outlier tests (Rosner's suspects).
+    gof_alpha: Option<f64>,
+    outlier_max: Option<usize>,
 }
 
 impl App {
@@ -261,8 +266,27 @@ impl App {
         };
     }
 
-    /// The dialog of a module on the selected data document; `btv` for Upper Limits/BTVs.
-    fn ask(&mut self, btv: bool, focus: Focus, nondetects: bool) {
+    /// The options offered by each module: the last ones used, or ProUCL's defaults.
+    fn ucl(&self) -> Analysis {
+        Analysis::Ucl(self.ucl_options)
+    }
+
+    fn btv(&self) -> Analysis {
+        // K = 1 as in ProUCL (decision #109); the command line keeps its own default.
+        Analysis::Btv(self.btv_options.unwrap_or(BtvOptions { future_k: 1, ..BtvOptions::default() }))
+    }
+
+    fn gof(&self) -> Analysis {
+        Analysis::Gof { alpha: self.gof_alpha.unwrap_or(0.05) }
+    }
+
+    /// One suspected outlier, as ProUCL (decision #110).
+    fn outliers(&self, half_dl: bool) -> Analysis {
+        Analysis::Outliers { max: self.outlier_max.unwrap_or(1), half_dl }
+    }
+
+    /// The dialog of a module on the selected data document.
+    fn ask(&mut self, analysis: Analysis, focus: Focus, nondetects: bool) {
         let data = self.selected.and_then(|i| self.documents[i].table().map(|t| (i, t)));
         let Some((index, table)) = data else {
             let text = match self.selected {
@@ -273,12 +297,6 @@ impl App {
                 None => "Open a data file first (File → Open).".to_string(),
             };
             return self.fail("No data selected", text);
-        };
-        let analysis = if btv {
-            // K = 1 as in ProUCL (decision #109); the command line keeps its own default.
-            Analysis::Btv(self.btv_options.unwrap_or(BtvOptions { future_k: 1, ..BtvOptions::default() }))
-        } else {
-            Analysis::Ucl(self.ucl_options)
         };
         let name = &self.documents[index].name;
         let dialog = ModuleDialog::new(index, name, table, nondetects, analysis, focus);
@@ -319,6 +337,9 @@ impl App {
         match choices.analysis {
             Analysis::Ucl(o) => self.ucl_options = o,
             Analysis::Btv(o) => self.btv_options = Some(o),
+            Analysis::Gof { alpha } => self.gof_alpha = Some(alpha),
+            Analysis::Outliers { max, .. } => self.outlier_max = Some(max),
+            Analysis::Stats { .. } => {}
         }
         let name = dialog.document_name();
         self.log(false, format!("Computing {name}: {} results", series.len()));
@@ -457,14 +478,81 @@ impl App {
                     }
                 });
             });
-            for title in LATER_MENUS {
-                ui.menu_button(title, |ui| {
-                    ui.add_enabled(false, Button::new("Coming in the next stage (G3)"));
+            let both = [("Full (w/o NDs)", false), ("With NDs", true)];
+            ui.menu_button("Stats/Sample Sizes", |ui| {
+                ui.menu_button("General Statistics", |ui| {
+                    for (title, nondetects) in both {
+                        ui.menu_button(title, |ui| {
+                            for (name, log) in [("Raw Statistics…", false), ("Log-Transformed…", true)] {
+                                if ui.button(name).clicked() {
+                                    self.ask(Analysis::Stats { log }, Focus::All, nondetects);
+                                }
+                            }
+                        });
+                    }
                 });
-            }
+                later(ui, "Imputed NDs using ROS Methods");
+                later(ui, "DQOs");
+            });
+            ui.menu_button("Graphs", |ui| {
+                for name in ["Box Plot", "Histogram", "Q-Q Plots"] {
+                    later(ui, name);
+                }
+            });
+            ui.menu_button("Statistical Tests", |ui| {
+                ui.menu_button("Outlier Tests", |ui| {
+                    ui.menu_button("Full (w/o NDs)", |ui| {
+                        if ui.button("Compute…").clicked() {
+                            self.ask(self.outliers(false), Focus::All, false);
+                        }
+                    });
+                    ui.menu_button("With NDs", |ui| {
+                        for (name, half_dl) in [("Exclude NDs…", false), ("DL/2 Estimates…", true)] {
+                            if ui.button(name).clicked() {
+                                self.ask(self.outliers(half_dl), Focus::All, true);
+                            }
+                        }
+                    });
+                });
+                ui.menu_button("Goodness-of-Fit Tests", |ui| {
+                    let distributions = [Focus::Normal, Focus::Gamma, Focus::Lognormal];
+                    ui.menu_button("Full (w/o NDs)", |ui| {
+                        for focus in distributions {
+                            if ui.button(format!("{}…", focus.label())).clicked() {
+                                self.ask(self.gof(), focus, false);
+                            }
+                        }
+                        ui.separator();
+                        if ui.button("GOF Statistics…").clicked() {
+                            self.ask(self.gof(), Focus::All, false);
+                        }
+                    });
+                    ui.menu_button("With NDs", |ui| {
+                        ui.menu_button("Exclude NDs", |ui| {
+                            for focus in distributions {
+                                if ui.button(format!("{}…", focus.label())).clicked() {
+                                    self.ask(self.gof(), focus, true);
+                                }
+                            }
+                        });
+                        for name in
+                            ["Normal-ROS", "Gamma-ROS", "Log-ROS", "DL/2 Estimates", "Using Censored Plot"]
+                        {
+                            later(ui, name);
+                        }
+                        ui.separator();
+                        later(ui, "GOF Statistics");
+                    });
+                });
+                for name in
+                    ["Single Sample Hypothesis", "Two Sample Hypothesis", "Oneway ANOVA", "Trend Analysis"]
+                {
+                    later(ui, name);
+                }
+            });
             for (menu, btv) in [("Upper Limits/BTVs", true), ("UCLs/EPCs", false)] {
                 ui.menu_button(menu, |ui| {
-                    for (title, nondetects) in [("Full (w/o NDs)", false), ("With NDs", true)] {
+                    for (title, nondetects) in both {
                         ui.menu_button(title, |ui| {
                             for focus in Focus::MENU {
                                 let name = match focus {
@@ -475,7 +563,8 @@ impl App {
                                     ui.separator();
                                 }
                                 if ui.button(name).clicked() {
-                                    self.ask(btv, focus, nondetects);
+                                    let analysis = if btv { self.btv() } else { self.ucl() };
+                                    self.ask(analysis, focus, nondetects);
                                 }
                             }
                         });

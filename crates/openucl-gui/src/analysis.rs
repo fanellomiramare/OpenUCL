@@ -12,7 +12,7 @@ use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
 use openucl_data::{Selection, Series, Table};
 use openucl_report::ucl::{self, UclOptions};
-use openucl_report::{Focus, Report, Source, btv};
+use openucl_report::{Focus, Report, Source, btv, gof, outliers, stats};
 
 use crate::document::{Item, Results};
 
@@ -21,18 +21,58 @@ use crate::document::{Item, Results};
 pub enum Analysis {
     Ucl(UclOptions),
     Btv(BtvOptions),
+    /// General statistics; `log` for ProUCL's Log-Transformed.
+    Stats {
+        log: bool,
+    },
+    /// Goodness of fit at the significance level `alpha`.
+    Gof {
+        alpha: f64,
+    },
+    /// Outlier tests; `half_dl` for ProUCL's DL/2 Estimates.
+    Outliers {
+        max: usize,
+        half_dl: bool,
+    },
 }
+
+/// An option of step 3; with `choices` (value, label) it is a row of radio buttons.
+pub struct Field {
+    label: &'static str,
+    value: String,
+    hint: &'static str,
+    choices: &'static [(&'static str, &'static str)],
+}
+
+fn field_of(label: &'static str, value: String, hint: &'static str) -> Field {
+    Field { label, value, hint, choices: &[] }
+}
+
+/// The confidence levels of ProUCL's GOF dialogs, for which the gamma tables exist.
+const GOF_LEVELS: [(&str, &str); 3] = [("0.90", "90%"), ("0.95", "95%"), ("0.99", "99%")];
 
 impl Analysis {
     /// "UCLs and EPCs · gamma"
     pub fn title(self, focus: Focus) -> String {
-        let module = match self {
-            Analysis::Ucl(_) => "UCLs and EPCs",
-            Analysis::Btv(_) => "Background values (BTVs)",
-        };
-        match focus {
-            Focus::All => format!("{module} · all methods"),
-            _ => format!("{module} · {}", focus.label().to_lowercase()),
+        let distribution = focus.label().to_lowercase();
+        match self {
+            Analysis::Ucl(_) | Analysis::Btv(_) => {
+                let module = if matches!(self, Analysis::Ucl(_)) {
+                    "UCLs and EPCs"
+                } else {
+                    "Background values (BTVs)"
+                };
+                match focus {
+                    Focus::All => format!("{module} · all methods"),
+                    _ => format!("{module} · {distribution}"),
+                }
+            }
+            Analysis::Stats { log: false } => "General statistics · raw values".into(),
+            Analysis::Stats { log: true } => "General statistics · log-transformed".into(),
+            Analysis::Gof { .. } if focus == Focus::All => "Goodness of fit · GOF statistics".into(),
+            Analysis::Gof { .. } => format!("Goodness of fit · {distribution}"),
+            Analysis::Outliers { half_dl: false, .. } => "Outlier tests".into(),
+            Analysis::Outliers { half_dl: true, .. } => "Outlier tests · NDs at DL/2".into(),
         }
     }
 
@@ -40,29 +80,66 @@ impl Analysis {
         match self {
             Analysis::Ucl(_) => "UCL",
             Analysis::Btv(_) => "BTV",
+            Analysis::Stats { log: false } => "Stats",
+            Analysis::Stats { log: true } => "Stats · Log",
+            Analysis::Gof { .. } => "GOF",
+            Analysis::Outliers { half_dl: false, .. } => "Outliers",
+            Analysis::Outliers { half_dl: true, .. } => "Outliers · DL/2",
         }
     }
 
-    /// The three option fields of step 3: label, current value, hint.
-    fn fields(self) -> [(&'static str, String, &'static str); 3] {
+    /// The option fields of step 3.
+    fn fields(self) -> Vec<Field> {
         let confidence = "0.5 to 0.999; ProUCL uses 0.95";
         match self {
-            Analysis::Ucl(o) => [
-                ("Confidence level", o.cc.to_string(), confidence),
-                ("Bootstrap runs", o.bootstrap.runs.to_string(), "100 or more; ProUCL uses 2000"),
-                ("Random seed", o.bootstrap.seed.to_string(), "Same seed, same results"),
+            Analysis::Ucl(o) => vec![
+                field_of("Confidence level", o.cc.to_string(), confidence),
+                field_of("Bootstrap runs", o.bootstrap.runs.to_string(), "100 or more; ProUCL uses 2000"),
+                field_of("Random seed", o.bootstrap.seed.to_string(), "Same seed, same results"),
             ],
-            Analysis::Btv(o) => [
-                ("Confidence level", o.cc.to_string(), confidence),
-                ("Coverage", o.coverage.to_string(), "Below the UTL; ProUCL uses 0.95"),
-                ("Future observations (K)", o.future_k.to_string(), "New values per UPL; ProUCL uses 1"),
+            Analysis::Btv(o) => vec![
+                field_of("Confidence level", o.cc.to_string(), confidence),
+                field_of("Coverage", o.coverage.to_string(), "Below the UTL; ProUCL uses 0.95"),
+                field_of(
+                    "Future observations (K)",
+                    o.future_k.to_string(),
+                    "New values per UPL; ProUCL uses 1",
+                ),
             ],
+            Analysis::Stats { .. } => vec![],
+            Analysis::Gof { alpha } => vec![Field {
+                label: "Confidence level",
+                value: format!("{:.2}", 1.0 - alpha),
+                hint: "ProUCL uses 95%",
+                choices: &GOF_LEVELS,
+            }],
+            Analysis::Outliers { max, .. } => {
+                vec![field_of("Rosner: suspected outliers", max.to_string(), "1 to 10; ProUCL uses 1")]
+            }
+        }
+    }
+
+    /// What step 3 says besides its fields.
+    fn note(self) -> Option<&'static str> {
+        match self {
+            Analysis::Ucl(_) | Analysis::Btv(_) => None,
+            Analysis::Stats { log: false } => Some("No options."),
+            Analysis::Stats { log: true } => Some(
+                "No options. Logarithms need positive values: a variable with zeros or negatives gets the reason instead.",
+            ),
+            Analysis::Gof { .. } => {
+                Some("Both tests of each distribution are on the sheet; the Q-Q graph comes with the graphs.")
+            }
+            Analysis::Outliers { .. } => Some(
+                "Rosner's test from 25 values; below 25, Dixon's test checks the smallest and the largest value.",
+            ),
         }
     }
 
     /// The options read from the fields, or what is wrong with each field.
-    fn read(self, texts: &[String; 3]) -> Result<Analysis, [Option<&'static str>; 3]> {
-        let confidence = number(&texts[0]).filter(|c| (0.5..1.0).contains(c));
+    fn read(self, texts: &[String]) -> Result<Analysis, Vec<Option<&'static str>>> {
+        let confidence =
+            number(&texts.first().cloned().unwrap_or_default()).filter(|c| (0.5..1.0).contains(c));
         let wrong_confidence = "Write a number from 0.5 to 0.999, such as 0.95.";
         match self {
             Analysis::Ucl(_) => {
@@ -72,7 +149,7 @@ impl Analysis {
                     (Some(cc), Some(runs), Some(seed)) => {
                         Ok(Analysis::Ucl(UclOptions { cc, bootstrap: Bootstrap { runs, seed } }))
                     }
-                    _ => Err([
+                    _ => Err(vec![
                         confidence.is_none().then_some(wrong_confidence),
                         runs.is_none().then_some("Write a whole number from 100 up, such as 2000."),
                         seed.is_none().then_some("Write a whole number, such as 381."),
@@ -86,11 +163,24 @@ impl Analysis {
                     (Some(cc), Some(coverage), Some(future_k)) => {
                         Ok(Analysis::Btv(BtvOptions { cc, coverage, future_k }))
                     }
-                    _ => Err([
+                    _ => Err(vec![
                         confidence.is_none().then_some(wrong_confidence),
                         coverage.is_none().then_some("Write a number between 0 and 1, such as 0.95."),
                         k.is_none().then_some("Write a whole number from 1 up, such as 1."),
                     ]),
+                }
+            }
+            Analysis::Stats { .. } => Ok(self),
+            Analysis::Gof { .. } => match confidence {
+                // Rounded, so that 0.95 gives alpha 0.05 and not 0.050000000000000044.
+                Some(cc) => Ok(Analysis::Gof { alpha: ((1.0 - cc) * 100.0).round() / 100.0 }),
+                None => Err(vec![Some("Choose 90%, 95% or 99%.")]),
+            },
+            Analysis::Outliers { half_dl, .. } => {
+                match whole(&texts[0]).filter(|m| (1..=10).contains(m)).and_then(|m| usize::try_from(m).ok())
+                {
+                    Some(max) => Ok(Analysis::Outliers { max, half_dl }),
+                    None => Err(vec![Some("Write a whole number from 1 to 10, such as 1.")]),
                 }
             }
         }
@@ -109,6 +199,15 @@ impl Analysis {
                 ("coverage", percent(o.coverage)),
                 ("future observations", o.future_k.to_string()),
             ],
+            Analysis::Stats { log } => vec![("values", if log { "logarithms" } else { "raw" }.to_string())],
+            Analysis::Gof { alpha } => vec![("confidence", percent(1.0 - alpha))],
+            Analysis::Outliers { max, half_dl } => {
+                let mut info = vec![("Rosner", format!("up to {max} suspected outliers"))];
+                if half_dl {
+                    info.push(("nondetects in the tests", "at DL/2".to_string()));
+                }
+                info
+            }
         }
     }
 
@@ -116,6 +215,9 @@ impl Analysis {
         match self {
             Analysis::Ucl(_) => &ucl::HEADER,
             Analysis::Btv(_) => &btv::HEADER,
+            Analysis::Stats { .. } => &stats::HEADER,
+            Analysis::Gof { .. } => &gof::HEADER,
+            Analysis::Outliers { .. } => &outliers::HEADER,
         }
     }
 
@@ -123,6 +225,9 @@ impl Analysis {
         match self {
             Analysis::Ucl(o) => ucl::report(s, source, o, focus),
             Analysis::Btv(o) => btv::report(s, source, o, focus),
+            Analysis::Stats { log } => stats::report(s, source, log),
+            Analysis::Gof { alpha } => gof::report(s, source, alpha, focus),
+            Analysis::Outliers { max, half_dl } => outliers::report(s, source, max, half_dl),
         }
     }
 }
@@ -222,14 +327,14 @@ pub struct ModuleDialog {
     use_nondetects: bool,
     analysis: Analysis,
     focus: Focus,
-    fields: [String; 3],
+    fields: Vec<String>,
     problems: Problems,
 }
 
-#[derive(Default)]
 struct Problems {
     variables: Option<&'static str>,
-    fields: [Option<&'static str>; 3],
+    /// One per field.
+    fields: Vec<Option<&'static str>>,
 }
 
 pub enum Answer {
@@ -270,8 +375,8 @@ impl ModuleDialog {
             use_nondetects,
             analysis,
             focus,
-            fields: analysis.fields().map(|(_, value, _)| value),
-            problems: Problems::default(),
+            fields: analysis.fields().into_iter().map(|f| f.value).collect(),
+            problems: Problems { variables: None, fields: vec![None; analysis.fields().len()] },
         }
     }
 
@@ -324,7 +429,7 @@ impl ModuleDialog {
         let read = self.analysis.read(&self.fields);
         self.problems = Problems {
             variables: self.selected().is_empty().then_some("Tick at least one variable."),
-            fields: read.err().unwrap_or_default(),
+            fields: read.clone().err().unwrap_or_else(|| vec![None; self.fields.len()]),
         };
         if self.problems.variables.is_some() {
             return None;
@@ -470,12 +575,17 @@ impl ModuleDialog {
         ui.add_space(6.0);
         step(ui, "3 · Options");
         let specs = self.analysis.fields();
-        ui.columns(3, |columns| {
-            let fields = self.fields.iter_mut().zip(self.problems.fields.iter_mut());
-            for ((column, (label, _, hint)), (text, problem)) in columns.iter_mut().zip(specs).zip(fields) {
-                field(column, label, text, hint, problem);
-            }
-        });
+        if !specs.is_empty() {
+            ui.columns(3, |columns| {
+                let fields = self.fields.iter_mut().zip(self.problems.fields.iter_mut());
+                for ((column, spec), (text, problem)) in columns.iter_mut().zip(&specs).zip(fields) {
+                    field(column, spec, text, problem);
+                }
+            });
+        }
+        if let Some(note) = self.analysis.note() {
+            ui.weak(note);
+        }
 
         ui.add_space(8.0);
         Frame::new().fill(crate::pale_blue(ui)).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
@@ -513,12 +623,23 @@ fn problem(ui: &mut Ui, text: Option<&str>) {
     }
 }
 
-fn field(ui: &mut Ui, label: &str, text: &mut String, hint: &str, problem_text: &mut Option<&'static str>) {
-    ui.weak(label);
-    if ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY)).changed() {
-        *problem_text = None;
+fn field(ui: &mut Ui, spec: &Field, text: &mut String, problem_text: &mut Option<&'static str>) {
+    ui.weak(spec.label);
+    if spec.choices.is_empty() {
+        if ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY)).changed() {
+            *problem_text = None;
+        }
+    } else {
+        ui.horizontal(|ui| {
+            for (value, label) in spec.choices {
+                if ui.radio(text == value, *label).clicked() {
+                    *text = value.to_string();
+                    *problem_text = None;
+                }
+            }
+        });
     }
-    ui.small(hint);
+    ui.small(spec.hint);
     problem(ui, *problem_text);
 }
 
@@ -697,5 +818,35 @@ mod tests {
             dialog.fields[2] = wrong.into();
             assert!(dialog.check().is_none(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn statistics_goodness_of_fit_and_outliers_offer_their_own_options() {
+        let stats = Analysis::Stats { log: true };
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, stats, Focus::All);
+        dialog.chosen[0] = true;
+        assert!(dialog.fields.is_empty());
+        assert_eq!(dialog.document_name(), "Stats · Log · Zn · t.xls");
+        assert!(matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Stats { log: true })));
+
+        let gof = Analysis::Gof { alpha: 0.05 };
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, gof, Focus::Gamma);
+        dialog.chosen[0] = true;
+        assert_eq!(dialog.fields, ["0.95"]);
+        dialog.fields[0] = "0.90".into();
+        assert!(matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Gof { alpha }) if alpha == 0.1));
+
+        let outliers = Analysis::Outliers { max: 1, half_dl: true };
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, outliers, Focus::All);
+        dialog.chosen[0] = true;
+        assert_eq!(dialog.document_name(), "Outliers · DL/2 · Zn · t.xls");
+        for wrong in ["0", "11", "two"] {
+            dialog.fields[0] = wrong.into();
+            assert!(dialog.check().is_none(), "{wrong}");
+            assert!(dialog.problems.fields[0].is_some());
+        }
+        dialog.fields[0] = "4".into();
+        let read = dialog.check().map(|c| c.analysis);
+        assert!(matches!(read, Some(Analysis::Outliers { max: 4, half_dl: true })));
     }
 }
