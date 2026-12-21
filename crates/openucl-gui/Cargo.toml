@@ -1,0 +1,18 @@
+[package]
+name = "openucl-gui"
+description = "OpenUCL window: documents, data grid and event log"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit", "clipboard", "x11", "wayland"] }
+egui_extras = "0.38"
+openucl-data = { path = "../openucl-data" }
+rfd = "0.17"
+rust_xlsxwriter = "0.106"
+
+[lints]
+workspace = true

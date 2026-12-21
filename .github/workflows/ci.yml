@@ -45,13 +45,13 @@ jobs:
           rustup target add ${{ matrix.target }} ${{ matrix.second }}
 
       - name: Test
-        run: cargo test --release --locked --workspace --target ${{ matrix.target }}
+        run: cargo test --release --locked --workspace --exclude openucl-gui --target ${{ matrix.target }}
 
       - name: Package
         run: |
           mkdir -p out
           for target in ${{ matrix.target }} ${{ matrix.second }}; do
-            cargo build --release --locked --target "$target"
+            cargo build --release --locked -p openucl-cli --target "$target"
           done
           if [ -n "${{ matrix.second }}" ]; then
             lipo -create -output out/openucl target/{${{ matrix.target }},${{ matrix.second }}}/release/openucl
@@ -75,9 +75,60 @@ jobs:
           name: cli-${{ matrix.package }}
           path: out/*.zip
 
+  # The window links the system's graphics libraries, so on Linux it uses glibc, not musl.
+  gui:
+    name: gui (${{ matrix.package }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: win-x64, os: windows-latest, target: x86_64-pc-windows-msvc, rustflags: '-C target-feature=+crt-static' }
+          - { package: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { package: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { package: osx-universal, os: macos-latest, target: aarch64-apple-darwin, second: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add ${{ matrix.target }} ${{ matrix.second }}
+
+      - name: Test
+        run: cargo test --release --locked -p openucl-gui --target ${{ matrix.target }}
+
+      - name: Package
+        run: |
+          mkdir -p out
+          for target in ${{ matrix.target }} ${{ matrix.second }}; do
+            cargo build --release --locked -p openucl-gui --target "$target"
+          done
+          if [ -n "${{ matrix.second }}" ]; then
+            lipo -create -output out/openucl-gui target/{${{ matrix.target }},${{ matrix.second }}}/release/openucl-gui
+          else
+            cp target/${{ matrix.target }}/release/openucl-gui* out/ && rm -f out/*.d out/*.pdb
+          fi
+          cp LICENSE out/
+          PACKAGE=openucl-gui bash .github/third-party-licenses.sh ${{ matrix.target }} ${{ matrix.second }} > out/THIRD-PARTY-LICENSES.txt
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" out/RUST-LIBRARY-LICENSES.html
+          cd out
+          if [ "$RUNNER_OS" = Windows ]; then 7z a gui-${{ matrix.package }}.zip openucl-gui.exe LICENSE *-LICENSES.*
+          else zip gui-${{ matrix.package }}.zip openucl-gui LICENSE *-LICENSES.*; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-${{ matrix.package }}
+          path: out/*.zip
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [lint, build]
+    needs: [lint, build, gui]
     runs-on: ubuntu-latest
     permissions:
       contents: write
