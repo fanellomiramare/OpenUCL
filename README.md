@@ -106,11 +106,15 @@ uses the correct method and says so:
 | Gehan test with tied values | z depends on which sample is listed first | tied ranks averaged: same z either way | z −1.372 against −0.708 for copper in the Technical Guide's Table 6-8; same conclusion |
 | Rosner outlier test | the first stage divides by n instead of n − 1 | sample standard deviation at every stage | ProUCL's first statistic is 2% too high at n = 25, 0.9% at n = 56 |
 | Wilcoxon-Mann-Whitney, Form 2 | continuity correction of Form 1, in the wrong direction | correction in the direction of the test, as in R | ProUCL's p slightly too low: 2.13E-5 instead of 2.32E-5 in the Technical Guide's Table 6-7 |
-| Dixon, Wilcoxon signed-rank | tables of critical values; normal approximation for the signed-rank test above n = 20 | exact distributions (Dixon n ≤ 25, signed-rank n ≤ 1000) | small differences in p; Dixon not compared with ProUCL output |
+| Dixon, Wilcoxon signed-rank | tables of critical values; normal approximation for the signed-rank test above n = 20 | exact distributions (Dixon n ≤ 25, signed-rank n ≤ 1000) | same statistics on live output; the critical values and so p can differ slightly |
 | Bootstrap UCLs | its own random generator | xoshiro256**, seed printed on every sheet | small random differences: usually under 1%, up to 5% for bootstrap-t |
 
 Figures, checks and smaller differences:
-[Where OpenUCL differs from ProUCL](docs/differences-from-proucl.md).
+[Where OpenUCL differs from ProUCL](docs/differences-from-proucl.md). The same page lists
+the [errors of the ProUCL program](docs/differences-from-proucl.md#errors-in-the-proucl-program)
+found by running every menu on live ProUCL 5.2: results (for example the nonparametric UTL
+with nondetects, Mann-Kendall with repeated times), files read or saved wrongly, and
+interface faults.
 
 ## What OpenUCL computes today
 
@@ -131,6 +135,8 @@ The tests run in CI on all three systems.
   printed on the sheet. With nondetects, three branches are confirmed on live
   ProUCL output (normal and the two KM-gamma ones)
 - **Background values** — percentiles, UPLs, UTLs and USLs, with and without nondetects
+  (with nondetects: Kaplan-Meier limits, and nonparametric limits from all the values,
+  each nondetect at its detection limit, as ProUCL)
 - **Nondetect estimates** — Kaplan-Meier, LROS, GROS, DL/2
 - **Outlier tests** — Dixon (n ≤ 25) and Rosner (n ≥ 25)
 - **Hypothesis tests** — one sample (t, sign, Wilcoxon signed-rank); two samples
@@ -147,8 +153,7 @@ The tests run in CI on all three systems.
 - In ProUCL but not yet here: the graphical interface, graphs, goodness of fit with
   nondetects, the proportion test, two-sided tests, tests with a substantial difference,
   sample size calculations.
-- Not yet compared with live ProUCL output: the sign, Wilcoxon-Mann-Whitney and
-  Kruskal-Wallis tests with nondetects, and the Dixon test.
+- `trend` uses the row order: it does not read a time column yet.
 
 ## Roadmap to 1.0-beta
 

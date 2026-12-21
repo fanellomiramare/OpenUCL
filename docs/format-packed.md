@@ -146,15 +146,17 @@ The summary CSV carries the run-info header, the column header and one row per s
 # generated: 2026-12-20 09:47 UTC
 # series: 6
 point,parameter,n,nd,nd_pct,min,max,median,mean,sd,km_mean,km_sd,upl1_normal,utl_normal,usl_normal,utl_nonparam_cc,warnings
-MW-01,TCE,8,1,12.5,0.5,3.3,1.9,1.74286,0.97785,1.5875,0.941326,3.77419,5.06703,3.63806,0.301663,
-MW-02,TCE,7,1,14.29,0.7,2.2,1.25,1.35,0.568331,1.22857,0.564963,2.58697,3.45719,2.38557,0.264908,
+MW-01,TCE,8,1,12.5,0.5,3.3,1.9,1.74286,0.97785,1.5875,0.941326,3.4791,4.58778,3.49995,0.33658,
+MW-02,TCE,7,1,14.29,0.7,2.2,1.25,1.35,0.568331,1.22857,0.564963,2.4022,3.14915,2.32355,0.301663,
 MW-03,TCE,8,0,0,1.7,6.2,3.45,3.7625,1.50422,,,6.78524,8.55689,6.81855,0.33658,
 ...
 ```
 
 `km_mean` and `km_sd` (Kaplan-Meier) are filled only for series with nondetects: MW-03 has
-none. `utl_nonparam_cc` is the confidence actually reached by the nonparametric tolerance
-limit: with 6 to 8 detected values it is only 26% to 34%.
+none. For those series the normal limits come from the Kaplan-Meier mean and sd, and the
+nonparametric limits from all the values, each nondetect at its detection limit; `min` to
+`sd` describe the detected values. `utl_nonparam_cc` is the confidence actually reached by
+the nonparametric tolerance limit: with 6 to 8 values it is only 26% to 34%.
 
 With `--bundle` one file takes the place of the six, here with `ucl`:
 

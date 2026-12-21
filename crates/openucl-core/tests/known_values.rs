@@ -2,7 +2,7 @@
 //! engine departs from OpenUCL 0.16.2 (C#) or from ProUCL.
 
 use openucl_core::anova::{Anova, KruskalWallis};
-use openucl_core::btv::{Btv, BtvOptions};
+use openucl_core::btv::{Btv, BtvOptions, NdBtv};
 use openucl_core::lognormal::hall_bootstrap;
 use openucl_core::noncentral_t::tolerance_factor;
 use openucl_core::outliers::{Dixon, Rosner};
@@ -52,6 +52,18 @@ fn nonparametric_utl_of_large_samples() {
         assert_eq!((np.utl_order, np.utl), (order, order as f64));
         close(np.utl_achieved_cc, cc);
     }
+}
+
+/// With nondetects the order statistics come from all values, nondetects at their DL, as
+/// ProUCL does (on Zn-Cu-two-zones-NDs.xls both give UPL 51 and r = 115 of 117).
+#[test]
+fn nonparametric_btvs_with_nondetects_use_every_value() {
+    let mut data: Vec<Observation> = (1..=17).map(|v| Observation::detect(v as f64)).collect();
+    data.extend([30.0; 3].map(Observation::nondetect));
+    let b = NdBtv::compute(&data, BtvOptions::default()).unwrap();
+    let all: Vec<f64> = data.iter().map(|o| o.value).collect();
+    assert_eq!(b.nonparametric, Btv::compute(&all, BtvOptions::default()).unwrap().nonparametric);
+    assert_eq!((b.nonparametric.upl, b.max_dl), (30.0, 30.0));
 }
 
 /// ProUCL 5.2 on Al-with-Outlier.xls (TG Table 7-5): mean, sd, outlier and test value of
@@ -146,7 +158,7 @@ fn wmw_ties_everything_below_the_largest_detection_limit() {
     let background = sample(&[1.0, 4.0, 5.0, 7.0, 12.0, 15.0, 18.0, 21.0, 25.0, 27.0, 9.0], &[1, 3, 10]);
     close(p(&site, &background, Alternative::Greater), 0.116919593388);
     close(p(&site, &background, Alternative::Less), 0.895904894198);
-    // A detect equal to the largest DL stays above it.
+    // A detect equal to the largest DL stays above it; ProUCL ties it (docs/differences-from-proucl.md).
     let (x, y) = (sample(&[5.0, 5.0, 8.0, 9.0], &[0]), sample(&[5.0, 1.0, 6.0, 2.0], &[0, 3]));
     close(p(&x, &y, Alternative::Greater), 0.109301868604);
     let only_nondetects = sample(&[1.0, 2.0], &[0, 1]);

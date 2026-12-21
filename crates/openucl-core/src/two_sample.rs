@@ -65,7 +65,8 @@ pub fn largest_detection_limit(observations: &[Observation]) -> Option<f64> {
 }
 
 /// Ranks of pooled samples with everything below the largest detection limit tied at the
-/// lowest rank (TG §6.9.1.2), and the sum of t³ - t over the ties.
+/// lowest rank (TG §6.9.1.2), and the sum of t³ - t over the ties. A detect equal to the
+/// limit is not tied: ProUCL ties it (docs/differences-from-proucl.md).
 pub(crate) fn censored_ranks(pooled: &[Observation]) -> (Vec<f64>, f64) {
     let limit = largest_detection_limit(pooled).unwrap_or(f64::NEG_INFINITY);
     let value = |o: &Observation| if o.nondetect || o.value < limit { f64::MIN } else { o.value };

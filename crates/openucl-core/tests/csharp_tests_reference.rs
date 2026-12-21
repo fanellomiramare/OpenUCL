@@ -73,7 +73,7 @@ fn compute(kind: &str, parameters: &str, samples: &[Vec<Observation>]) -> Result
         "ndbtv" => {
             let b = NdBtv::compute(&samples[0], options())?;
             let mut v = parametric(&b.factors, &b.parametric);
-            v.extend(list(&[("np_usl", b.usl_nonparametric)]));
+            v.extend(list(&[("np_usl", b.nonparametric.usl)]));
             v
         }
         "dixon" => {

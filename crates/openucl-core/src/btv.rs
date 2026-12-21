@@ -94,8 +94,10 @@ pub struct NdBtv {
     pub factors: Factors,
     /// From the KM mean and sd of each scale, nondetects at their transformed DL.
     pub parametric: Parametric,
-    /// The largest value, detection limits included.
-    pub usl_nonparametric: f64,
+    /// Order statistics of all n values, nondetects at their DL (TG §5.3.5).
+    pub nonparametric: Nonparametric,
+    /// The largest detection limit: a nonparametric limit at or below it may be a nondetect.
+    pub max_dl: f64,
 }
 
 impl Factors {
@@ -180,18 +182,25 @@ impl Btv {
             let y: Vec<f64> = data.iter().map(|v| to(*v)).collect();
             Ok((mean(&y), standard_deviation(&y)))
         })?;
+        Ok(Self { n, factors, parametric, nonparametric: Nonparametric::compute(&x, options) })
+    }
+}
+
+impl Nonparametric {
+    /// `x` sorted, at least one value.
+    fn compute(x: &[f64], options: BtvOptions) -> Self {
+        let n = x.len();
         // TG §3.4.4.1: the order statistic whose confidence is closest to the target.
         let distance = |r: usize| (achieved_confidence(n, r, options.coverage) - options.cc).abs();
         let order = (1..=n).min_by(|a, b| distance(*a).total_cmp(&distance(*b))).unwrap_or(n);
-        let nonparametric = Nonparametric {
-            percentile: interpolated(&x, 1.0 + options.coverage * (n as f64 - 1.0)),
-            upl: interpolated(&x, (n as f64 + 1.0) * options.cc),
+        Self {
+            percentile: interpolated(x, 1.0 + options.coverage * (n as f64 - 1.0)),
+            upl: interpolated(x, (n as f64 + 1.0) * options.cc),
             utl: x[order - 1],
             utl_order: order,
             utl_achieved_cc: achieved_confidence(n, order, options.coverage),
             usl: x[n - 1],
-        };
-        Ok(Self { n, factors, parametric, nonparametric })
+        }
     }
 }
 
@@ -207,8 +216,11 @@ impl NdBtv {
                 observations.iter().map(|o| Observation { value: to(o.value), ..*o }).collect();
             KaplanMeier::compute(&y).map(|k| (k.mean, k.sd))
         })?;
-        let usl_nonparametric = observations.iter().map(|o| o.value).fold(f64::NEG_INFINITY, f64::max);
-        Ok(Self { n, factors, parametric, usl_nonparametric })
+        let values: Vec<f64> = observations.iter().map(|o| o.value).collect();
+        let nonparametric = Nonparametric::compute(&sorted(&values), options);
+        let dls = observations.iter().filter(|o| o.nondetect).map(|o| o.value);
+        let max_dl = dls.fold(f64::NEG_INFINITY, f64::max);
+        Ok(Self { n, factors, parametric, nonparametric, max_dl })
     }
 }
 
