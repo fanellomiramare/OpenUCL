@@ -7,7 +7,7 @@ use std::path::Path;
 use rust_xlsxwriter::{Color, Format, FormatBorder, Url, Workbook, Worksheet, XlsxError};
 
 use crate::Report;
-use crate::sheet::Sheet;
+use crate::sheet::{Sheet, Tone};
 
 /// One result: a series, or the reason why it has none.
 pub struct Entry<'a> {
@@ -20,6 +20,7 @@ pub struct Entry<'a> {
 pub const BLUE: u32 = 0x0B57D0;
 pub const PALE_BLUE: u32 = 0xE8F0FE;
 pub const RED: u32 = 0xB3261E;
+pub const PALE_RED: u32 = 0xFCE8E6;
 pub const GREEN: u32 = 0x1E7B34;
 const GRAY: u32 = 0x5F6368;
 
@@ -32,6 +33,8 @@ struct Styles {
     value: Format,
     suggested: Format,
     suggested_value: Format,
+    failed: Format,
+    failed_value: Format,
     pass: Format,
     fail: Format,
     link: Format,
@@ -40,6 +43,7 @@ struct Styles {
 impl Styles {
     fn new() -> Self {
         let blue = |f: Format| f.set_font_color(Color::RGB(BLUE)).set_background_color(Color::RGB(PALE_BLUE));
+        let red = |f: Format| f.set_font_color(Color::RGB(RED)).set_background_color(Color::RGB(PALE_RED));
         Self {
             title: Format::new().set_bold().set_font_size(14),
             bold: Format::new().set_bold(),
@@ -49,6 +53,9 @@ impl Styles {
             value: Format::new().set_bold().set_font_size(12).set_align(rust_xlsxwriter::FormatAlign::Left),
             suggested: blue(Format::new()),
             suggested_value: blue(Format::new().set_bold().set_font_size(12))
+                .set_align(rust_xlsxwriter::FormatAlign::Left),
+            failed: red(Format::new()),
+            failed_value: red(Format::new().set_bold().set_font_size(12))
                 .set_align(rust_xlsxwriter::FormatAlign::Left),
             pass: Format::new().set_font_color(Color::RGB(GREEN)),
             fail: Format::new().set_font_color(Color::RGB(RED)),
@@ -135,16 +142,25 @@ fn write_sheet(worksheet: &mut Worksheet, sheet: &Sheet, styles: &Styles) -> Res
         row += 1;
         worksheet.write_with_format(row, 0, "Key results", &styles.bold)?;
         for (column, fact) in (0u16..).zip(&sheet.key) {
-            let (label, value) = if fact.suggested {
-                (&styles.suggested, &styles.suggested_value)
-            } else {
-                (&styles.gray, &styles.value)
+            let (label, value) = match fact.tone {
+                Tone::Suggested => (&styles.suggested, &styles.suggested_value),
+                Tone::Failed => (&styles.failed, &styles.failed_value),
+                Tone::Plain => (&styles.gray, &styles.value),
             };
             worksheet.write_with_format(row + 1, column, &fact.label, label)?;
             write_cell(worksheet, row + 2, column, &fact.value, false, Some(value))?;
             worksheet.write_with_format(row + 3, column, &fact.detail, label)?;
         }
         row += 4;
+        if let Some(warning) = &sheet.warning {
+            worksheet.write_with_format(row, 0, "Warning", &styles.fail)?.write_with_format(
+                row,
+                1,
+                warning,
+                &styles.fail,
+            )?;
+            row += 1;
+        }
         if let Some(why) = &sheet.why {
             worksheet.write_with_format(row, 0, "Why", &styles.gray)?.write(row, 1, why)?;
             row += 1;

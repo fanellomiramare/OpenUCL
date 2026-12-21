@@ -13,7 +13,7 @@ use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::listing::{self, Line};
 use openucl_report::sheet::{Row, Sheet};
 use openucl_report::ucl::{UclOptions, gamma_level};
-use openucl_report::{Report, Source, btv, identification, num, outliers, series_name, trend, ucl};
+use openucl_report::{Focus, Report, Source, btv, identification, num, outliers, series_name, trend, ucl};
 
 mod options;
 
@@ -148,7 +148,7 @@ impl Job<'_> {
                 seed: o.number("--seed", .., "a whole number")?.unwrap_or(default.seed),
             },
         };
-        self.reports(o, "ucl", &ucl::HEADER, |s, source| ucl::report(s, source, options))
+        self.reports(o, "ucl", &ucl::HEADER, |s, source| ucl::report(s, source, options, Focus::All))
     }
 
     fn btv(&mut self, o: &Options) -> Result<()> {
@@ -159,12 +159,12 @@ impl Job<'_> {
             coverage: o.number("--coverage", above_zero..1.0, "between 0 and 1")?.unwrap_or(default.coverage),
             future_k: o.number("--k", 1.., "a whole number from 1 up")?.unwrap_or(default.future_k),
         };
-        self.reports(o, "btv", &btv::HEADER, |s, source| btv::report(s, source, options))
+        self.reports(o, "btv", &btv::HEADER, |s, source| btv::report(s, source, options, Focus::All))
     }
 
     fn outliers(&mut self, o: &Options) -> Result<()> {
         let max = o.number("--max-outliers", 1..=10, "a whole number from 1 to 10")?.unwrap_or(10);
-        self.reports(o, "outlier", &outliers::HEADER, |s, source| outliers::report(s, source, max))
+        self.reports(o, "outlier", &outliers::HEADER, |s, source| outliers::report(s, source, max, false))
     }
 
     fn one_sample(&mut self, o: &Options) -> Result<()> {

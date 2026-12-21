@@ -2,10 +2,13 @@
 //! the right, in the order the workbook uses (trace, key results, why, sections).
 
 use eframe::egui::*;
-use openucl_report::sheet::{Section, Sheet};
+use openucl_report::sheet::{Section, Sheet, Tone};
 
 use crate::document::Results;
-use crate::{blue, green, pale_blue, red, title};
+use crate::{blue, green, pale_blue, pale_red, red, title};
+
+/// Width of a key result card.
+const CARD: f32 = 180.0;
 
 pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results) {
     title(ui, name);
@@ -43,7 +46,7 @@ pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results)
                         ui.colored_label(red(ui), format!("No result: {problem}"));
                     }
                     Ok(report) => {
-                        sheet(ui, &report.sheet, results.shown);
+                        sheet(ui, &report.sheet, (name, results.shown));
                         for warning in &report.warnings {
                             ui.colored_label(red(ui), format!("Warning: {warning}"));
                         }
@@ -54,32 +57,41 @@ pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results)
     });
 }
 
-fn sheet(ui: &mut Ui, sheet: &Sheet, item: usize) {
+/// `item`: the document and the result, so that each section keeps its own open state.
+fn sheet(ui: &mut Ui, sheet: &Sheet, item: (&str, usize)) {
     for (key, value) in sheet.header.iter().filter(|(key, _)| *key != "input") {
         ui.weak(format!("{key}: {value}"));
     }
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        for fact in &sheet.key {
-            let (fill, color) = if fact.suggested {
-                (pale_blue(ui), Some(blue(ui)))
-            } else {
-                (ui.visuals().faint_bg_color, None)
-            };
-            Frame::new().fill(fill).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
-                ui.set_width(180.0);
-                ui.vertical(|ui| {
-                    let paint = |text: RichText| match color {
-                        Some(c) => text.color(c),
-                        None => text,
-                    };
-                    ui.label(paint(RichText::new(&fact.label).small()));
-                    ui.label(paint(RichText::new(&fact.value).strong().size(17.0)));
-                    ui.label(paint(RichText::new(&fact.detail).small()));
+    // As many cards per row as fit: a row wider than the panel would also widen the text below.
+    let per_row = ((ui.available_width() + 8.0) / (CARD + 28.0)).floor().max(1.0) as usize;
+    for row in sheet.key.chunks(per_row) {
+        ui.horizontal(|ui| {
+            for fact in row {
+                let (fill, color) = match fact.tone {
+                    Tone::Suggested => (pale_blue(ui), Some(blue(ui))),
+                    Tone::Failed => (pale_red(ui), Some(red(ui))),
+                    Tone::Plain => (ui.visuals().faint_bg_color, None),
+                };
+                Frame::new().fill(fill).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
+                    ui.set_width(CARD);
+                    ui.vertical(|ui| {
+                        let paint = |text: RichText| match color {
+                            Some(c) => text.color(c),
+                            None => text,
+                        };
+                        ui.label(paint(RichText::new(&fact.label).small()));
+                        ui.label(paint(RichText::new(&fact.value).strong().size(17.0)));
+                        ui.label(paint(RichText::new(&fact.detail).small()));
+                    });
                 });
-            });
-        }
-    });
+            }
+        });
+    }
+    if let Some(warning) = &sheet.warning {
+        ui.add_space(4.0);
+        ui.add(Label::new(RichText::new(warning).color(red(ui))).wrap());
+    }
     if let Some(why) = &sheet.why {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
@@ -98,7 +110,7 @@ fn sheet(ui: &mut Ui, sheet: &Sheet, item: usize) {
     }
 }
 
-fn table(ui: &mut Ui, section: &Section, id: (usize, usize)) {
+fn table(ui: &mut Ui, section: &Section, id: impl std::hash::Hash + std::fmt::Debug) {
     if !section.columns.is_empty() {
         Grid::new(id).striped(true).spacing([20.0, 4.0]).show(ui, |ui| {
             for column in &section.columns {

@@ -9,14 +9,14 @@ use openucl_core::gof::{
 use openucl_core::land;
 use openucl_core::lognormal::{Mvue, hall_bootstrap};
 use openucl_core::sample::{mean, standard_deviation};
-use openucl_core::ucl::{Bootstrap, Ucls};
+use openucl_core::ucl::{Bootstrap, GammaLimits, GammaUcls, Ucls};
 use openucl_core::ucl_nd::NdUcls;
 use openucl_data::Series;
 
-use crate::sheet::{Fact, Section, Sheet};
+use crate::sheet::{Fact, Section, Sheet, Tone};
 use crate::{
-    Report, Source, cell, detect_cells, identification, nondetect_percent, nondetects, num, p_value, percent,
-    series_header, yes_no,
+    Focus, Report, Source, cell, detect_cells, identification, nondetect_percent, nondetects, num, p_value,
+    percent, series_header, yes_no,
 };
 
 #[rustfmt::skip]
@@ -37,11 +37,18 @@ impl Default for UclOptions {
     }
 }
 
-/// One line of the UCL tables: the flowchart method it belongs to, name, value, reference.
-type AddUcl<'a> = &'a mut dyn FnMut(Option<Method>, &str, f64, &str);
+/// One line of the UCL tables: its distribution (None: every sheet), the flowchart method it
+/// belongs to, name, value, reference.
+type AddUcl<'a> = &'a mut dyn FnMut(Option<Focus>, Option<Method>, &str, f64, &str);
 
-/// The error is the reason why the series has no sheet.
-pub fn report(s: &Series, source: &Source, options: UclOptions) -> Result<Report, String> {
+const NORMAL: Option<Focus> = Some(Focus::Normal);
+const GAMMA: Option<Focus> = Some(Focus::Gamma);
+const LOGNORMAL: Option<Focus> = Some(Focus::Lognormal);
+const NONPARAMETRIC: Option<Focus> = Some(Focus::Nonparametric);
+
+/// The error is the reason why the series has no sheet. With a `focus` other than All the
+/// sheet keeps the methods of that distribution, as the ProUCL menu of the same name.
+pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) -> Result<Report, String> {
     let UclOptions { cc, bootstrap } = options;
     let alpha = 1.0 - cc;
     let detects = s.detects();
@@ -82,12 +89,18 @@ pub fn report(s: &Series, source: &Source, options: UclOptions) -> Result<Report
     let distribution = Distribution::evaluate(&detects);
     let candidates = Candidates { full: full.as_ref(), h_ucl: land.map(|l| l.1), nd: nd.as_ref() };
     let choice = recommend(cc, n, has_nd, &distribution, &candidates);
-    let add = |section: &mut Section, method: Option<Method>, name: &str, value: f64, reference: &str| {
-        let suggested = choice.suggestions.iter().any(|(m, _)| Some(*m) == method);
-        section.row_if_suggested(suggested, [name, &num(value), reference]);
-    };
+    let add =
+        |section: &mut Section, family, method: Option<Method>, name: &str, value: f64, reference: &str| {
+            if focus.shows(family) {
+                let suggested = choice.suggestions.iter().any(|(m, _)| Some(*m) == method);
+                section.row_if_suggested(suggested, [name, &num(value), reference]);
+            }
+        };
 
-    let title = format!("UCL / EPC ESTIMATION ({}% confidence)", percent(cc));
+    let title = match focus {
+        Focus::All => format!("UCL / EPC ESTIMATION ({}% confidence)", percent(cc)),
+        _ => format!("UCL / EPC ESTIMATION, {} ({}% confidence)", focus.label().to_uppercase(), percent(cc)),
+    };
     let used = format!("bootstrap runs = {}, seed = {}", bootstrap.runs, bootstrap.seed);
     let mut sheet =
         Sheet::new(&title, vec![("input", source.to_string()), series_header(s), ("options", used)]);
@@ -110,13 +123,14 @@ pub fn report(s: &Series, source: &Source, options: UclOptions) -> Result<Report
 
     let columns = ["test", "statistic", "critical / p", "conclusion"];
     let section = sheet.section("goodness of fit (detected observations)", &columns);
-    let gamma_tested = full.is_some() && goodness_of_fit(section, &detects, logs.as_deref(), alpha);
+    let fits = full.as_ref().map(|_| goodness_of_fit(section, &detects, alpha, focus));
+    let gamma_tested = fits.is_some_and(|f| f.gamma.is_some());
     if full.is_none() {
         section.note("all detected values are identical: goodness-of-fit tests are not defined.");
     }
 
     let gamma = full.as_ref().and_then(|u| u.gamma).filter(|_| gamma_tested);
-    if let Some(g) = gamma {
+    if let Some(g) = gamma.filter(|_| focus.shows(GAMMA)) {
         let section = sheet.section("gamma parameters (MLE on detected data)", &["parameter", "value"]);
         let level = significant(alpha, 2);
         section.row(["k-hat (MLE)", &num(g.fit.k_hat)]);
@@ -141,35 +155,40 @@ pub fn report(s: &Series, source: &Source, options: UclOptions) -> Result<Report
     if let Some(u) = &full {
         let columns = ["method", "UCL", "reference"];
         let section = sheet.section(format!("ucls / epcs ({}% confidence)", percent(cc)), &columns);
-        let mut row =
-            |method, name: &str, value, reference: &str| add(section, method, name, value, reference);
-        row(Some(Method::StudentT), "Student's t", u.student_t, "TG eq. 2-32");
-        row(None, "modified-t (Johnson)", u.modified_t, "TG eq. 2-37");
-        row(None, "jackknife", u.student_t, "equals the t-UCL for a mean");
-        row(None, "CLT", u.clt, "TG eq. 2-40");
-        row(None, "adjusted CLT (Chen)", u.adjusted_clt, "TG eq. 2-42");
-        row(None, "Chebyshev (mean, sd)", u.chebyshev, "TG eq. 2-46; not recommended by ProUCL 5.2");
+        let mut row = |family, method, name: &str, value, reference: &str| {
+            add(section, family, method, name, value, reference)
+        };
+        row(NORMAL, Some(Method::StudentT), "Student's t", u.student_t, "TG eq. 2-32");
+        row(NORMAL, None, "modified-t (Johnson)", u.modified_t, "TG eq. 2-37");
+        row(NONPARAMETRIC, None, "jackknife", u.student_t, "equals the t-UCL for a mean");
+        row(NONPARAMETRIC, None, "CLT", u.clt, "TG eq. 2-40");
+        row(NORMAL, None, "adjusted CLT (Chen)", u.adjusted_clt, "TG eq. 2-42");
+        let reference = "TG eq. 2-46; not recommended by ProUCL 5.2";
+        row(NONPARAMETRIC, None, "Chebyshev (mean, sd)", u.chebyshev, reference);
         if let Some(limits) = gamma.map(|g| g.limits) {
             let reference = "TG eq. 2-34 (use when n>=50)";
-            row(Some(Method::ApproximateGamma), "gamma approximate", limits.approximate, reference);
+            row(GAMMA, Some(Method::ApproximateGamma), "gamma approximate", limits.approximate, reference);
             if let Some(a) = limits.adjusted {
-                row(Some(Method::AdjustedGamma), "gamma adjusted", a.ucl, "TG eq. 2-35 (use when n<50)");
+                let reference = "TG eq. 2-35 (use when n<50)";
+                row(GAMMA, Some(Method::AdjustedGamma), "gamma adjusted", a.ucl, reference);
             }
         }
-        row(None, "standard bootstrap", u.standard_bootstrap, "TG eq. 2-56");
-        row(None, "percentile bootstrap", u.percentile_bootstrap, "TG eq. 2-57");
-        row(None, "BCA bootstrap", u.bca_bootstrap, "TG eq. 2-58..2-61");
-        row(None, "bootstrap-t", u.bootstrap_t, "TG eq. 2-62");
+        row(NONPARAMETRIC, None, "standard bootstrap", u.standard_bootstrap, "TG eq. 2-56");
+        row(NONPARAMETRIC, None, "percentile bootstrap", u.percentile_bootstrap, "TG eq. 2-57");
+        row(NONPARAMETRIC, None, "BCA bootstrap", u.bca_bootstrap, "TG eq. 2-58..2-61");
+        row(NONPARAMETRIC, None, "bootstrap-t", u.bootstrap_t, "TG eq. 2-62");
         let hall = hall_bootstrap(&detects, cc, bootstrap).unwrap_or(f64::NAN);
-        row(None, "Hall's bootstrap", hall, "TG eq. 2-63..2-64");
+        row(NONPARAMETRIC, None, "Hall's bootstrap", hall, "TG eq. 2-63..2-64");
         match log_fit.and_then(|(m, sd)| Mvue::new(m, sd, detects.len()).ok()) {
-            None => section.note(
+            None if focus.shows(LOGNORMAL) => section.note(
                 "lognormal methods (MVUE, Chebyshev-MVUE, H-UCL) not applicable: non-positive detected values.",
             ),
+            None => {}
+            Some(_) if !focus.shows(LOGNORMAL) => {}
             Some(mvue) => {
-                row(None, "MVUE mean (lognormal)", mvue.mean, "TG eq. 2-14 (Finney/Bradu-Mundlak)");
-                row(None, "MVUE sd (lognormal)", mvue.sd, "TG eq. 2-15");
-                row(None, "MVUE SE (lognormal)", mvue.se, "TG eq. 2-16 (SE of the MVUE mean)");
+                row(LOGNORMAL, None, "MVUE mean (lognormal)", mvue.mean, "TG eq. 2-14 (Finney/Bradu-Mundlak)");
+                row(LOGNORMAL, None, "MVUE sd (lognormal)", mvue.sd, "TG eq. 2-15");
+                row(LOGNORMAL, None, "MVUE SE (lognormal)", mvue.se, "TG eq. 2-16 (SE of the MVUE mean)");
                 let columns = ["confidence", "UCL", "reference"];
                 let section = sheet.section("chebyshev on mvue (lognormal, historical)", &columns);
                 for level in [0.90, 0.95, 0.975, 0.99] {
@@ -182,80 +201,97 @@ pub fn report(s: &Series, source: &Source, options: UclOptions) -> Result<Report
                 let reference = "exact (Land 1975; polar integration of the conditional t)";
                 section.row([&format!("Land H factor ({}%)", percent(cc)), &num(h), reference]);
                 let name = format!("{}% Land H-UCL", percent(cc));
-                add(section, Some(Method::HUcl), &name, h_ucl, "TG eq. 2-36");
+                add(section, LOGNORMAL, Some(Method::HUcl), &name, h_ucl, "TG eq. 2-36");
             }
         }
     }
 
-    let (nd_count, detected) = (n - detects.len(), detects.len());
-    let values = if nd_count == 0 {
-        "all detected".to_string()
+    let fact = |label: &str, value: String, detail: String, tone| Fact::new(label, value, detail, tone);
+    let suggested = |label: &str| match choice.suggestions.first() {
+        Some((method, value)) => fact(label, num(*value), method.label().into(), Tone::Suggested),
+        None => fact(label, "none".into(), String::new(), Tone::Suggested),
+    };
+    let mut key = vec![values_fact(s)];
+    match focus {
+        Focus::All | Focus::Nonparametric => {
+            let holds = |b: bool| if b { "fits" } else { "no" };
+            let fits = format!(
+                "normal {}, gamma {}, lognormal {}",
+                holds(distribution.normal),
+                holds(distribution.gamma),
+                holds(distribution.lognormal)
+            );
+            key.push(fact("Distribution of the detects", choice.branch.label().into(), fits, Tone::Plain));
+        }
+        _ => {
+            let (fit, failed) = fit_fact(focus, fits.as_ref(), alpha);
+            key.push(fit);
+            let (method, value) = focus_ucl(focus, n, full.as_ref(), gamma, land, nd.as_ref());
+            let label = format!("{} {}% UCL", focus.label(), percent(cc));
+            let detail = if value.is_some() { method } else { "not available for these data" };
+            key.push(fact(&label, num(value), detail.into(), Tone::Plain));
+            if failed {
+                let name = focus.label().to_lowercase();
+                let method = choice.suggestions.first().map_or("none", |(m, _)| m.label());
+                sheet.warning = Some(format!(
+                    "The detects do not look {name}: these {name} UCLs may not be reliable. All... compares \
+                     every method and suggests {method}."
+                ));
+            }
+        }
+    }
+    if focus == Focus::All {
+        key.push(suggested(&format!("Suggested {}% UCL", percent(cc))));
+        sheet.why = Some(choice.rationale.clone());
     } else {
-        format!("{detected} detected, {nd_count} ND ({}%)", nondetect_percent(s))
-    };
-    let holds = |b: bool| if b { "fits" } else { "no" };
-    let fits = format!(
-        "normal {}, gamma {}, lognormal {}",
-        holds(distribution.normal),
-        holds(distribution.gamma),
-        holds(distribution.lognormal)
-    );
-    let fact = |label: &str, value: String, detail: String, suggested| Fact {
-        label: label.into(),
-        value,
-        detail,
-        suggested,
-    };
-    sheet.key = vec![
-        fact("Values", n.to_string(), values, false),
-        fact("Distribution of the detects", choice.branch.label().to_string(), fits, false),
-        match choice.suggestions.first() {
-            Some((method, value)) => {
-                fact(&format!("Suggested {}% UCL", percent(cc)), num(*value), method.label().into(), true)
-            }
-            None => fact(&format!("Suggested {}% UCL", percent(cc)), "none".into(), String::new(), true),
-        },
-    ];
-    sheet.why = Some(choice.rationale.clone());
+        key.push(suggested("Suggested by All..."));
+    }
+    sheet.key = key;
 
-    let section = sheet.section("recommendation", &["recommended UCL", "rationale"]);
-    if choice.suggestions.is_empty() {
-        section.row(["none", &choice.rationale]);
-    }
-    for (i, (method, value)) in choice.suggestions.iter().enumerate() {
-        let ucl = format!("{} UCL = {}", method.label(), num(*value));
-        if i == 0 {
-            section.row([&ucl, &choice.rationale]);
-        } else {
-            section.row([&format!("or {ucl}"), "alternative suggested by the same flowchart branch"]);
+    if focus == Focus::All {
+        let section = sheet.section("recommendation", &["recommended UCL", "rationale"]);
+        if choice.suggestions.is_empty() {
+            section.row(["none", &choice.rationale]);
         }
+        for (i, (method, value)) in choice.suggestions.iter().enumerate() {
+            let ucl = format!("{} UCL = {}", method.label(), num(*value));
+            if i == 0 {
+                section.row([&ucl, &choice.rationale]);
+            } else {
+                section.row([&format!("or {ucl}"), "alternative suggested by the same flowchart branch"]);
+            }
+        }
+        let mut note = format!(
+            "decision GOF on the detected data at the flowchart levels (TG Appendix C): normal at 0.01 {}, gamma \
+             at 0.05 {}, lognormal at 0.10 {}; n = {n}",
+            yes_no(distribution.normal),
+            yes_no(distribution.gamma),
+            yes_no(distribution.lognormal)
+        );
+        if let Some(fit) = distribution.fit {
+            note += &format!(", k-hat = {}, k* = {}", num(fit.k_hat), num(fit.k_star));
+        }
+        if let Some(sd_log) = distribution.sd_log {
+            note += &format!(", sd(log) = {}", num(sd_log));
+        }
+        section.note(note + ".");
     }
-    let mut note = format!(
-        "decision GOF on the detected data at the flowchart levels (TG Appendix C): normal at 0.01 {}, gamma \
-         at 0.05 {}, lognormal at 0.10 {}; n = {n}",
-        yes_no(distribution.normal),
-        yes_no(distribution.gamma),
-        yes_no(distribution.lognormal)
-    );
-    if let Some(fit) = distribution.fit {
-        note += &format!(", k-hat = {}, k* = {}", num(fit.k_hat), num(fit.k_star));
-    }
-    if let Some(sd_log) = distribution.sd_log {
-        note += &format!(", sd(log) = {}", num(sd_log));
-    }
-    section.note(note + ".");
 
     if let Some(u) = &nd {
         let section = sheet.section("ucls accounting for nondetects", &["method", "UCL", "reference"]);
-        nondetect_rows(u, n, &mut |method, name, value, reference| {
-            add(section, method, name, value, reference)
+        nondetect_rows(u, n, &mut |family, method, name, value, reference| {
+            add(section, family, method, name, value, reference)
         });
-        section.note(
-            "ProUCL 5.2 decision logic with NDs (TG Appendix C): normal detects -> KM (t); gamma -> KM/GROS \
-             gamma UCLs by k* and n (Figure C-4); lognormal -> KM H-UCL or KM (t)/KM BCA (Figure C-5); \
-             otherwise KM (t). DL/2-based UCLs are not recommended (TG section 4.2.3).",
-        );
+        if focus == Focus::All {
+            section.note(
+                "ProUCL 5.2 decision logic with NDs (TG Appendix C): normal detects -> KM (t); gamma -> KM/GROS \
+                 gamma UCLs by k* and n (Figure C-4); lognormal -> KM H-UCL or KM (t)/KM BCA (Figure C-5); \
+                 otherwise KM (t). DL/2-based UCLs are not recommended (TG section 4.2.3).",
+            );
+        }
     }
+    // A sheet of one distribution drops the sections left without its methods.
+    sheet.sections.retain(|section| !section.rows.is_empty() || !section.notes.is_empty());
 
     let mut cells = identification(s);
     cells.extend(detect_cells(&detects));
@@ -272,40 +308,138 @@ pub fn report(s: &Series, source: &Source, options: UclOptions) -> Result<Report
     Ok(Report { sheet, cells, warnings })
 }
 
-/// The tests at the level asked by the user; true when the gamma ones could be run.
-fn goodness_of_fit(section: &mut Section, detects: &[f64], logs: Option<&[f64]>, alpha: f64) -> bool {
-    let normal = normal_rows(section, detects, alpha, "");
-    let lognormal = logs.map(|x| normal_rows(section, x, alpha, "lognormal "));
+/// The conclusions of the goodness-of-fit tests; None where a test is not defined.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Fits {
+    pub normal: Option<Conclusion>,
+    pub lognormal: Option<Conclusion>,
+    pub gamma: Option<Conclusion>,
+}
+
+impl Fits {
+    pub(crate) fn of(&self, focus: Focus) -> Option<Conclusion> {
+        match focus {
+            Focus::Normal => self.normal,
+            Focus::Gamma => self.gamma,
+            Focus::Lognormal => self.lognormal,
+            Focus::All | Focus::Nonparametric => None,
+        }
+    }
+}
+
+/// The tests at the level asked by the user, all computed; the rows shown are those of `focus`.
+pub(crate) fn goodness_of_fit(section: &mut Section, detects: &[f64], alpha: f64, focus: Focus) -> Fits {
+    let logs: Option<Vec<f64>> =
+        detects.iter().all(|v| *v > 0.0).then(|| detects.iter().map(|v| v.ln()).collect());
+    let mut hidden = Section::default();
+    let normal =
+        normal_rows(if focus.shows(NORMAL) { &mut *section } else { &mut hidden }, detects, alpha, "");
+    let lognormal = logs.as_ref().map(|x| {
+        normal_rows(if focus.shows(LOGNORMAL) { &mut *section } else { &mut hidden }, x, alpha, "lognormal ")
+    });
     let level = gamma_level(alpha);
     let gamma = GammaGof::compute(detects).ok().and_then(|g| {
         let (a2, d) = (g.a2_critical(level).ok()?, g.d_critical(level).ok()?);
-        section.row(["Gamma A-D (SSI 2002)", &format!("A2 = {}", num(g.a2)), &num(a2), pass(g.a2 <= a2)]);
-        section.row(["Gamma K-S (SSI 2002)", &format!("D = {}", num(g.d)), &num(d), pass(g.d <= d)]);
+        if focus.shows(GAMMA) {
+            section.row(["Gamma A-D (SSI 2002)", &format!("A2 = {}", num(g.a2)), &num(a2), pass(g.a2 <= a2)]);
+            section.row(["Gamma K-S (SSI 2002)", &format!("D = {}", num(g.d)), &num(d), pass(g.d <= d)]);
+        }
         g.conclusion(level).ok()
     });
-    section.note(format!(
-        "at alpha {}: normal {normal}; lognormal {}; gamma {} (one passing test of two = approximate, ProUCL 5.2).",
-        significant(alpha, 2),
-        lognormal.unwrap_or("not applicable (non-positive values)"),
-        gamma.map_or("not applicable", conclusion_text)
-    ));
+    let mut parts = Vec::new();
+    if focus.shows(NORMAL) {
+        parts.push(format!("normal {}", normal.map_or("not defined", conclusion_text)));
+    }
+    if focus.shows(LOGNORMAL) {
+        let text = match lognormal {
+            None => "not applicable (non-positive values)",
+            Some(conclusion) => conclusion.map_or("not defined", conclusion_text),
+        };
+        parts.push(format!("lognormal {text}"));
+    }
+    if focus.shows(GAMMA) {
+        parts.push(format!("gamma {}", gamma.map_or("not applicable", conclusion_text)));
+    }
+    if !parts.is_empty() {
+        let approximate =
+            if focus.shows(GAMMA) { " (one passing test of two = approximate, ProUCL 5.2)" } else { "" };
+        section.note(format!("at alpha {}: {}{approximate}.", significant(alpha, 2), parts.join("; ")));
+    }
     let tabulated = tabulated_alpha(alpha);
-    if (tabulated - alpha).abs() > 1e-9 {
+    if (focus.shows(NORMAL) || focus.shows(LOGNORMAL)) && (tabulated - alpha).abs() > 1e-9 {
         section.note(format!(
             "Lilliefors critical values at the tabulated level {} (factors exist for 0.01/0.05/0.10/0.20).",
             significant(tabulated, 2)
         ));
     }
-    if gamma.is_some() && (level - alpha).abs() > 1e-9 {
+    if focus.shows(GAMMA) && gamma.is_some() && (level - alpha).abs() > 1e-9 {
         section.note(format!(
             "gamma critical values at the tabulated level {} (TG Appendix A: 0.10/0.05/0.01).",
             significant(level, 2)
         ));
     }
-    gamma.is_some()
+    Fits { normal, lognormal: lognormal.flatten(), gamma }
 }
 
-fn normal_rows(section: &mut Section, x: &[f64], alpha: f64, prefix: &str) -> &'static str {
+/// How the detects fit the distribution of `focus`, and whether they fail it.
+pub(crate) fn fit_fact(focus: Focus, fits: Option<&Fits>, alpha: f64) -> (Fact, bool) {
+    let label = format!("{} fit of the detects", focus.label());
+    let detail = format!("goodness of fit at alpha {}", significant(alpha, 2));
+    let (value, tone) = match fits.and_then(|f| f.of(focus)) {
+        Some(Conclusion::Pass) => ("Fits", Tone::Plain),
+        Some(Conclusion::Approximate) => ("Approximately", Tone::Plain),
+        Some(Conclusion::Fail) => ("Does not fit", Tone::Failed),
+        None => ("Not tested", Tone::Plain),
+    };
+    (Fact::new(label, value, detail, tone), tone == Tone::Failed)
+}
+
+/// "97 detected, 20 ND (17%)"
+pub(crate) fn values_fact(s: &Series) -> Fact {
+    let (n, nd) = (s.observations.len(), nondetects(s));
+    let values = if nd == 0 {
+        "all detected".to_string()
+    } else {
+        format!("{} detected, {nd} ND ({}%)", n - nd, nondetect_percent(s))
+    };
+    Fact::new("Values", n.to_string(), values, Tone::Plain)
+}
+
+/// The UCL of one distribution, as the flowcharts pick it within that distribution.
+fn focus_ucl(
+    focus: Focus,
+    n: usize,
+    full: Option<&Ucls>,
+    gamma: Option<GammaUcls>,
+    land: Option<(f64, f64)>,
+    nd: Option<&NdUcls>,
+) -> (&'static str, Option<f64>) {
+    // TG section 2.4: the adjusted gamma UCL below 50 values, the approximate one from 50.
+    let by_size = |limits: GammaLimits, adjusted: &'static str, approximate: &'static str| match limits
+        .adjusted
+        .filter(|_| n < 50)
+    {
+        Some(a) => (adjusted, Some(a.ucl)),
+        None => (approximate, Some(limits.approximate)),
+    };
+    match (focus, nd) {
+        (Focus::Normal, Some(u)) => ("KM (t)", Some(u.km_t)),
+        (Focus::Normal, None) => ("Student's t", full.map(|u| u.student_t)),
+        (Focus::Gamma, Some(u)) => match u.km_gamma {
+            Some(g) => by_size(g.limits, "KM gamma adjusted", "KM gamma approximate"),
+            None => ("KM gamma", None),
+        },
+        (Focus::Gamma, None) => match gamma {
+            Some(g) => by_size(g.limits, "gamma adjusted", "gamma approximate"),
+            None => ("gamma", None),
+        },
+        (Focus::Lognormal, Some(u)) => ("KM H-UCL", u.km_lognormal.map(|l| l.h_ucl)),
+        (Focus::Lognormal, None) => ("Land H-UCL", land.map(|l| l.1)),
+        (Focus::All | Focus::Nonparametric, _) => ("", None),
+    }
+}
+
+fn normal_rows(section: &mut Section, x: &[f64], alpha: f64, prefix: &str) -> Option<Conclusion> {
     let name = format!("{prefix}Shapiro-Wilk (AS R94)");
     if x.len() > SHAPIRO_WILK_MAX_N {
         section.row([&name, "-", "-", "not performed for n > 2000 (ProUCL, TG 2.2.1.2)"]);
@@ -318,49 +452,55 @@ fn normal_rows(section: &mut Section, x: &[f64], alpha: f64, prefix: &str) -> &'
         let name = format!("{prefix}Lilliefors K-S");
         section.row([&name, &format!("D = {}", num(lf.d)), &num(critical), pass(lf.d <= critical)]);
     }
-    normality(x, alpha).map_or("not defined", conclusion_text)
+    normality(x, alpha).ok()
 }
 
 fn nondetect_rows(u: &NdUcls, n: usize, row: AddUcl) {
-    row(Some(Method::KmT), "KM (t)", u.km_t, "KM mean + t * SE (TG eq. 4-1..4-2)");
-    row(None, "KM (z)", u.km_z, "KM mean + z * SE");
+    row(None, Some(Method::KmT), "KM (t)", u.km_t, "KM mean + t * SE (TG eq. 4-1..4-2)");
+    row(None, None, "KM (z)", u.km_z, "KM mean + z * SE");
     let reference = "TG eq. 2-46 on KM estimates; not recommended by ProUCL 5.2";
-    row(None, "KM (Chebyshev)", u.km_chebyshev, reference);
-    row(None, "KM percentile bootstrap", u.km_percentile_bootstrap, "bootstrap of observation pairs");
-    row(Some(Method::KmBca), "KM BCA bootstrap", u.km_bca_bootstrap, "TG eq. 2-58..2-61 on KM means");
+    row(None, None, "KM (Chebyshev)", u.km_chebyshev, reference);
+    row(None, None, "KM percentile bootstrap", u.km_percentile_bootstrap, "bootstrap of observation pairs");
+    row(None, Some(Method::KmBca), "KM BCA bootstrap", u.km_bca_bootstrap, "TG eq. 2-58..2-61 on KM means");
     let reference = "TG 4.7 bootstrap-t on KM mean/SE";
-    row(Some(Method::KmBootstrapT), "KM bootstrap-t", u.km_bootstrap_t, reference);
+    row(None, Some(Method::KmBootstrapT), "KM bootstrap-t", u.km_bootstrap_t, reference);
     if let Some(g) = u.km_gamma {
         let (k_star, nu_star) = (num(g.k_star), num(2.0 * n as f64 * g.k_star));
         let reference = format!(
             "KM mean^2 / KM variance (TG 4.6.2); bias-corrected k-star = {k_star}, nu-star = {nu_star}"
         );
-        row(None, "k-hat (KM)", g.k_hat, &reference);
+        row(GAMMA, None, "k-hat (KM)", g.k_hat, &reference);
         let reference = "TG eq. 2-34 on KM estimates (use when n>=50)";
-        row(Some(Method::KmApproximateGamma), "KM gamma approximate", g.limits.approximate, reference);
+        row(GAMMA, Some(Method::KmApproximateGamma), "KM gamma approximate", g.limits.approximate, reference);
         if let Some(a) = g.limits.adjusted {
             let reference = "TG eq. 2-35 on KM estimates (use when n<50)";
-            row(Some(Method::KmAdjustedGamma), "KM gamma adjusted", a.ucl, reference);
+            row(GAMMA, Some(Method::KmAdjustedGamma), "KM gamma adjusted", a.ucl, reference);
         }
     }
     if let Some(l) = u.km_lognormal {
         let (mean, sd, h) = (num(l.mean_log), num(l.sd_log), num(l.h));
         let reference = format!("TG eq. 2-36 on KM of ln(x): mean {mean}, sd {sd}, H exact {h}");
-        row(Some(Method::KmHUcl), "KM H-UCL", l.h_ucl, &reference);
+        row(LOGNORMAL, Some(Method::KmHUcl), "KM H-UCL", l.h_ucl, &reference);
     }
     if let Some(l) = &u.lros {
-        row(None, "LROS (t)", l.student_t, "t-UCL on LROS-imputed data set");
+        row(LOGNORMAL, None, "LROS (t)", l.student_t, "t-UCL on LROS-imputed data set");
         let reference = "percentile bootstrap on LROS data";
-        row(None, "LROS percentile bootstrap", l.percentile_bootstrap, reference);
+        row(LOGNORMAL, None, "LROS percentile bootstrap", l.percentile_bootstrap, reference);
     }
     if let Some(g) = &u.gros {
-        row(None, "GROS (t)", g.student_t, "t-UCL on GROS-imputed data set");
+        row(GAMMA, None, "GROS (t)", g.student_t, "t-UCL on GROS-imputed data set");
         if let Some(limits) = g.gamma.map(|g| g.limits) {
             let reference = "TG eq. 2-34 on GROS data (use when n>=50)";
-            row(Some(Method::GrosApproximateGamma), "GROS gamma approximate", limits.approximate, reference);
+            row(
+                GAMMA,
+                Some(Method::GrosApproximateGamma),
+                "GROS gamma approximate",
+                limits.approximate,
+                reference,
+            );
             if let Some(a) = limits.adjusted {
                 let reference = "TG eq. 2-35 on GROS data (use when n<50)";
-                row(Some(Method::GrosAdjustedGamma), "GROS gamma adjusted", a.ucl, reference);
+                row(GAMMA, Some(Method::GrosAdjustedGamma), "GROS gamma adjusted", a.ucl, reference);
             }
         }
     }
