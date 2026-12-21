@@ -8,6 +8,8 @@ pub struct Sheet {
     pub key: Vec<Fact>,
     /// Why the suggested result is the one suggested.
     pub why: Option<String>,
+    /// A caution about the results above, in words, such as data that do not fit the model.
+    pub warning: Option<String>,
     pub sections: Vec<Section>,
 }
 
@@ -16,8 +18,27 @@ pub struct Fact {
     pub label: String,
     pub value: String,
     pub detail: String,
-    /// The recommended result.
-    pub suggested: bool,
+    pub tone: Tone,
+}
+
+/// How a key result is shown: blue when suggested, red when a check failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tone {
+    #[default]
+    Plain,
+    Suggested,
+    Failed,
+}
+
+impl Fact {
+    pub fn new(
+        label: impl Into<String>,
+        value: impl Into<String>,
+        detail: impl Into<String>,
+        tone: Tone,
+    ) -> Self {
+        Self { label: label.into(), value: value.into(), detail: detail.into(), tone }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -42,7 +63,7 @@ impl Sheet {
     pub fn new(title: &str, mut header: Vec<(&'static str, String)>) -> Self {
         header.push(("generated", crate::utc_now()));
         let title = format!("OpenUCL {} - {title}", crate::VERSION);
-        Self { title, header, key: Vec::new(), why: None, sections: Vec::new() }
+        Self { title, header, key: Vec::new(), why: None, warning: None, sections: Vec::new() }
     }
 
     pub fn section(&mut self, name: impl Into<String>, columns: &[&'static str]) -> &mut Section {
@@ -59,9 +80,14 @@ impl Sheet {
         if !self.key.is_empty() {
             out.push(" KEY RESULTS".into());
             for fact in &self.key {
-                let marker = if fact.suggested { " > " } else { "   " };
+                let marker = match fact.tone {
+                    Tone::Plain => "   ",
+                    Tone::Suggested => " > ",
+                    Tone::Failed => " ! ",
+                };
                 out.push(format!("{marker}{}: {} ({})", fact.label, fact.value, fact.detail));
             }
+            out.extend(self.warning.iter().map(|warning| format!("   warning: {warning}")));
             out.extend(self.why.iter().map(|why| format!("   why: {why}")));
             out.push(line("-"));
         }

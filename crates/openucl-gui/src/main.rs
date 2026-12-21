@@ -13,10 +13,11 @@ use eframe::egui::*;
 use egui_extras::{Column, TableBuilder};
 use openucl_data::{Cell, Table, TableOptions};
 
-use analysis::{Answer, Job, UclDialog};
+use analysis::{Analysis, Answer, Job, ModuleDialog};
 use document::{Content, Document, base_name, display, unique_name};
-use openucl_report::Source;
+use openucl_core::btv::BtvOptions;
 use openucl_report::ucl::UclOptions;
+use openucl_report::{Focus, Source};
 
 /// The light shade or the dark one, after the theme in use.
 fn shade(ui: &Ui, light: [u8; 3], dark: [u8; 3]) -> Color32 {
@@ -36,8 +37,11 @@ fn blue(ui: &Ui) -> Color32 {
 fn pale_blue(ui: &Ui) -> Color32 {
     shade(ui, [0xe8, 0xf0, 0xfe], [0x1f, 0x2a, 0x44])
 }
+fn pale_red(ui: &Ui) -> Color32 {
+    shade(ui, [0xfc, 0xe8, 0xe6], [0x44, 0x1f, 0x1f])
+}
 /// Menus that are always there; their commands arrive in the next stages.
-const LATER_MENUS: [&str; 4] = ["Stats/Sample Sizes", "Graphs", "Statistical Tests", "Upper Limits/BTVs"];
+const LATER_MENUS: [&str; 3] = ["Stats/Sample Sizes", "Graphs", "Statistical Tests"];
 
 struct Entry {
     time: String,
@@ -66,7 +70,7 @@ enum Dialog {
         text: String,
     },
     About,
-    Ucl(Box<UclDialog>),
+    Module(Box<ModuleDialog>),
 }
 
 #[derive(Default)]
@@ -83,6 +87,8 @@ struct App {
     job: Option<Job>,
     /// The options of the last UCL computation, offered again.
     ucl_options: UclOptions,
+    /// The same for the BTVs; None until the first one.
+    btv_options: Option<BtvOptions>,
 }
 
 impl App {
@@ -255,8 +261,8 @@ impl App {
         };
     }
 
-    /// The UCL dialog on the selected data document.
-    fn ask_ucl(&mut self, nondetects: bool) {
+    /// The dialog of a module on the selected data document; `btv` for Upper Limits/BTVs.
+    fn ask(&mut self, btv: bool, focus: Focus, nondetects: bool) {
         let data = self.selected.and_then(|i| self.documents[i].table().map(|t| (i, t)));
         let Some((index, table)) = data else {
             let text = match self.selected {
@@ -268,15 +274,22 @@ impl App {
             };
             return self.fail("No data selected", text);
         };
-        let dialog = UclDialog::new(index, &self.documents[index].name, table, nondetects, self.ucl_options);
+        let analysis = if btv {
+            // K = 1 as in ProUCL (decision #109); the command line keeps its own default.
+            Analysis::Btv(self.btv_options.unwrap_or(BtvOptions { future_k: 1, ..BtvOptions::default() }))
+        } else {
+            Analysis::Ucl(self.ucl_options)
+        };
+        let name = &self.documents[index].name;
+        let dialog = ModuleDialog::new(index, name, table, nondetects, analysis, focus);
         if !dialog.has_variables() {
             let text = format!("{} has no column of numbers to compute.", self.documents[index].name);
             return self.fail("No variables", text);
         }
-        self.dialog = Some(Dialog::Ucl(Box::new(dialog)));
+        self.dialog = Some(Dialog::Module(Box::new(dialog)));
     }
 
-    fn compute(&mut self, dialog: &UclDialog, choices: analysis::Choices, ctx: &Context) {
+    fn compute(&mut self, dialog: &ModuleDialog, choices: analysis::Choices, ctx: &Context) {
         if self.job.is_some() {
             let text = "Another computation is running: wait for it, or cancel it, then compute again.";
             return self.fail("Busy", text.into());
@@ -303,7 +316,10 @@ impl App {
             .and_then(|path| Source::new(path).ok())
             .filter(|_| document.sheet.is_none())
             .unwrap_or_else(|| Source::of_bytes(label, document::csv(table).as_bytes()));
-        self.ucl_options = choices.options;
+        match choices.analysis {
+            Analysis::Ucl(o) => self.ucl_options = o,
+            Analysis::Btv(o) => self.btv_options = Some(o),
+        }
         let name = dialog.document_name();
         self.log(false, format!("Computing {name}: {} results", series.len()));
         self.job = Some(analysis::start(name, series, source, &choices, ctx.clone()));
@@ -446,20 +462,26 @@ impl App {
                     ui.add_enabled(false, Button::new("Coming in the next stage (G3)"));
                 });
             }
-            ui.menu_button("UCLs/EPCs", |ui| {
-                for (title, nondetects) in [("Full (w/o NDs)", false), ("With NDs", true)] {
-                    ui.menu_button(title, |ui| {
-                        for name in ["Normal", "Gamma", "Lognormal", "Non-Parametric"] {
-                            ui.add_enabled(false, Button::new(name)).on_disabled_hover_text(
-                                "One distribution at a time comes in stage G3; All shows every method",
-                            );
-                        }
-                        if ui.button("All…").clicked() {
-                            self.ask_ucl(nondetects);
-                        }
-                    });
-                }
-            });
+            for (menu, btv) in [("Upper Limits/BTVs", true), ("UCLs/EPCs", false)] {
+                ui.menu_button(menu, |ui| {
+                    for (title, nondetects) in [("Full (w/o NDs)", false), ("With NDs", true)] {
+                        ui.menu_button(title, |ui| {
+                            for focus in Focus::MENU {
+                                let name = match focus {
+                                    Focus::All => "All…".to_string(),
+                                    _ => format!("{}…", focus.label()),
+                                };
+                                if focus == Focus::All {
+                                    ui.separator();
+                                }
+                                if ui.button(name).clicked() {
+                                    self.ask(btv, focus, nondetects);
+                                }
+                            }
+                        });
+                    }
+                });
+            }
             ui.menu_button("Windows", |ui| {
                 if self.documents.is_empty() {
                     ui.add_enabled(false, Button::new("No open documents"));
@@ -565,14 +587,14 @@ impl App {
         let Some(mut dialog) = self.dialog.take() else { return };
         let mut keep = true;
         let modal = Modal::new(Id::unique("dialog")).show(ctx, |ui| {
-            if !matches!(dialog, Dialog::Ucl(_)) {
+            if !matches!(dialog, Dialog::Module(_)) {
                 ui.set_max_width(460.0);
             }
             match &mut dialog {
-                Dialog::Ucl(ucl) => match ucl.show(ui) {
+                Dialog::Module(module) => match module.show(ui) {
                     Some(Answer::Compute(choices)) => {
                         keep = false;
-                        self.compute(ucl, choices, ctx);
+                        self.compute(module, choices, ctx);
                     }
                     Some(Answer::Cancel) => keep = false,
                     None => {}

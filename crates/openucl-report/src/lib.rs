@@ -22,6 +22,38 @@ use sheet::Sheet;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// One distribution at a time, as the ProUCL menus offer, or every method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Focus {
+    #[default]
+    All,
+    Normal,
+    Gamma,
+    Lognormal,
+    Nonparametric,
+}
+
+impl Focus {
+    /// In the order of the menus.
+    pub const MENU: [Focus; 5] =
+        [Focus::Normal, Focus::Gamma, Focus::Lognormal, Focus::Nonparametric, Focus::All];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Focus::All => "All",
+            Focus::Normal => "Normal",
+            Focus::Gamma => "Gamma",
+            Focus::Lognormal => "Lognormal",
+            Focus::Nonparametric => "Nonparametric",
+        }
+    }
+
+    /// Whether a row of `family` belongs on the sheet; rows of no family are on every sheet.
+    fn shows(self, family: Option<Focus>) -> bool {
+        self == Focus::All || family.is_none_or(|f| f == self)
+    }
+}
+
 /// What a module produces for one series or comparison.
 #[derive(Debug, Clone)]
 pub struct Report {

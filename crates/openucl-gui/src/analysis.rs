@@ -1,5 +1,6 @@
-//! The UCL module: the variables of a table, the dialog that chooses them, and the
-//! computation, which runs beside the window so that the window stays usable.
+//! The modules of the UCLs/EPCs and Upper Limits/BTVs menus: the variables of a table, the
+//! dialog that chooses them, and the computation, which runs beside the window so that the
+//! window stays usable.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -7,14 +8,124 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::*;
+use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
 use openucl_data::{Selection, Series, Table};
-use openucl_report::Source;
 use openucl_report::ucl::{self, UclOptions};
+use openucl_report::{Focus, Report, Source, btv};
 
 use crate::document::{Item, Results};
 
-pub const MODULE: &str = "UCLs and EPCs · all methods";
+/// What to compute, with its options.
+#[derive(Debug, Clone, Copy)]
+pub enum Analysis {
+    Ucl(UclOptions),
+    Btv(BtvOptions),
+}
+
+impl Analysis {
+    /// "UCLs and EPCs · gamma"
+    pub fn title(self, focus: Focus) -> String {
+        let module = match self {
+            Analysis::Ucl(_) => "UCLs and EPCs",
+            Analysis::Btv(_) => "Background values (BTVs)",
+        };
+        match focus {
+            Focus::All => format!("{module} · all methods"),
+            _ => format!("{module} · {}", focus.label().to_lowercase()),
+        }
+    }
+
+    fn short(self) -> &'static str {
+        match self {
+            Analysis::Ucl(_) => "UCL",
+            Analysis::Btv(_) => "BTV",
+        }
+    }
+
+    /// The three option fields of step 3: label, current value, hint.
+    fn fields(self) -> [(&'static str, String, &'static str); 3] {
+        let confidence = "0.5 to 0.999; ProUCL uses 0.95";
+        match self {
+            Analysis::Ucl(o) => [
+                ("Confidence level", o.cc.to_string(), confidence),
+                ("Bootstrap runs", o.bootstrap.runs.to_string(), "100 or more; ProUCL uses 2000"),
+                ("Random seed", o.bootstrap.seed.to_string(), "Same seed, same results"),
+            ],
+            Analysis::Btv(o) => [
+                ("Confidence level", o.cc.to_string(), confidence),
+                ("Coverage", o.coverage.to_string(), "Below the UTL; ProUCL uses 0.95"),
+                ("Future observations (K)", o.future_k.to_string(), "New values per UPL; ProUCL uses 1"),
+            ],
+        }
+    }
+
+    /// The options read from the fields, or what is wrong with each field.
+    fn read(self, texts: &[String; 3]) -> Result<Analysis, [Option<&'static str>; 3]> {
+        let confidence = number(&texts[0]).filter(|c| (0.5..1.0).contains(c));
+        let wrong_confidence = "Write a number from 0.5 to 0.999, such as 0.95.";
+        match self {
+            Analysis::Ucl(_) => {
+                let runs = whole(&texts[1]).filter(|r| *r >= 100).and_then(|r| usize::try_from(r).ok());
+                let seed = whole(&texts[2]);
+                match (confidence, runs, seed) {
+                    (Some(cc), Some(runs), Some(seed)) => {
+                        Ok(Analysis::Ucl(UclOptions { cc, bootstrap: Bootstrap { runs, seed } }))
+                    }
+                    _ => Err([
+                        confidence.is_none().then_some(wrong_confidence),
+                        runs.is_none().then_some("Write a whole number from 100 up, such as 2000."),
+                        seed.is_none().then_some("Write a whole number, such as 381."),
+                    ]),
+                }
+            }
+            Analysis::Btv(_) => {
+                let coverage = number(&texts[1]).filter(|c| *c > 0.0 && *c < 1.0);
+                let k = whole(&texts[2]).filter(|k| *k >= 1).and_then(|k| usize::try_from(k).ok());
+                match (confidence, coverage, k) {
+                    (Some(cc), Some(coverage), Some(future_k)) => {
+                        Ok(Analysis::Btv(BtvOptions { cc, coverage, future_k }))
+                    }
+                    _ => Err([
+                        confidence.is_none().then_some(wrong_confidence),
+                        coverage.is_none().then_some("Write a number between 0 and 1, such as 0.95."),
+                        k.is_none().then_some("Write a whole number from 1 up, such as 1."),
+                    ]),
+                }
+            }
+        }
+    }
+
+    /// The options as the result document records them.
+    fn info(self) -> Vec<(&'static str, String)> {
+        let percent = |v: f64| format!("{}%", openucl_core::format::significant(100.0 * v, 4));
+        match self {
+            Analysis::Ucl(o) => vec![
+                ("confidence", percent(o.cc)),
+                ("bootstrap", format!("{} runs, seed {}", o.bootstrap.runs, o.bootstrap.seed)),
+            ],
+            Analysis::Btv(o) => vec![
+                ("confidence", percent(o.cc)),
+                ("coverage", percent(o.coverage)),
+                ("future observations", o.future_k.to_string()),
+            ],
+        }
+    }
+
+    fn header(self) -> &'static [&'static str] {
+        match self {
+            Analysis::Ucl(_) => &ucl::HEADER,
+            Analysis::Btv(_) => &btv::HEADER,
+        }
+    }
+
+    fn report(self, s: &Series, source: &Source, focus: Focus) -> Result<Report, String> {
+        match self {
+            Analysis::Ucl(o) => ucl::report(s, source, o, focus),
+            Analysis::Btv(o) => btv::report(s, source, o, focus),
+        }
+    }
+}
 
 pub struct Variable {
     pub name: String,
@@ -93,11 +204,12 @@ pub struct Choices {
     pub variables: Vec<String>,
     pub group: Option<String>,
     pub use_nondetects: bool,
-    pub options: UclOptions,
+    pub analysis: Analysis,
+    pub focus: Focus,
 }
 
-/// The "Select variables" dialog of the UCL module, with its options in the same window.
-pub struct UclDialog {
+/// The "Select variables" dialog of a module, with its options in the same window.
+pub struct ModuleDialog {
     /// The data document it reads.
     pub document: usize,
     file: String,
@@ -108,18 +220,16 @@ pub struct UclDialog {
     groups: Vec<GroupColumn>,
     group: Option<usize>,
     use_nondetects: bool,
-    confidence: String,
-    runs: String,
-    seed: String,
+    analysis: Analysis,
+    focus: Focus,
+    fields: [String; 3],
     problems: Problems,
 }
 
 #[derive(Default)]
 struct Problems {
     variables: Option<&'static str>,
-    confidence: Option<&'static str>,
-    runs: Option<&'static str>,
-    seed: Option<&'static str>,
+    fields: [Option<&'static str>; 3],
 }
 
 pub enum Answer {
@@ -136,14 +246,16 @@ fn whole(text: &str) -> Option<u64> {
     text.trim().parse::<u64>().ok()
 }
 
-impl UclDialog {
-    /// `use_nondetects`: from the menu, "With NDs" or "Full (w/o NDs)".
+impl ModuleDialog {
+    /// `use_nondetects`: from the menu, "With NDs" or "Full (w/o NDs)"; `analysis` holds the
+    /// options offered.
     pub fn new(
         document: usize,
         file: &str,
         table: &Table,
         use_nondetects: bool,
-        options: UclOptions,
+        analysis: Analysis,
+        focus: Focus,
     ) -> Self {
         let variables = variables(table);
         Self {
@@ -156,9 +268,9 @@ impl UclDialog {
             groups: group_columns(table),
             group: None,
             use_nondetects,
-            confidence: options.cc.to_string(),
-            runs: options.bootstrap.runs.to_string(),
-            seed: options.bootstrap.seed.to_string(),
+            analysis,
+            focus,
+            fields: analysis.fields().map(|(_, value, _)| value),
             problems: Problems::default(),
         }
     }
@@ -192,7 +304,7 @@ impl UclDialog {
         )
     }
 
-    /// "UCL · Zn, Cu by Zone · data.xls"
+    /// "UCL · Zn, Cu by Zone · data.xls", "BTV · Gamma · Zn · data.xls"
     pub fn document_name(&self) -> String {
         let names = self.selected();
         let shown = if names.len() > 3 {
@@ -201,38 +313,35 @@ impl UclDialog {
             names.join(", ")
         };
         let by = self.group.map(|g| format!(" by {}", self.groups[g].name)).unwrap_or_default();
-        format!("UCL · {shown}{by} · {}", self.file)
+        let focus = match self.focus {
+            Focus::All => String::new(),
+            focus => format!("{} · ", focus.label()),
+        };
+        format!("{} · {focus}{shown}{by} · {}", self.analysis.short(), self.file)
     }
 
     fn check(&mut self) -> Option<Choices> {
-        let confidence = number(&self.confidence).filter(|c| (0.5..1.0).contains(c));
-        let runs = whole(&self.runs).filter(|r| *r >= 100);
-        let seed = whole(&self.seed);
+        let read = self.analysis.read(&self.fields);
         self.problems = Problems {
             variables: self.selected().is_empty().then_some("Tick at least one variable."),
-            confidence: confidence.is_none().then_some("Write a number from 0.5 to 0.999, such as 0.95."),
-            runs: runs.is_none().then_some("Write a whole number from 100 up, such as 2000."),
-            seed: seed.is_none().then_some("Write a whole number, such as 381."),
+            fields: read.err().unwrap_or_default(),
         };
-        let p = &self.problems;
-        if p.variables.or(p.confidence).or(p.runs).or(p.seed).is_some() {
+        if self.problems.variables.is_some() {
             return None;
         }
         Some(Choices {
             variables: self.selected().into_iter().map(String::from).collect(),
             group: self.group.map(|g| self.groups[g].name.clone()),
             use_nondetects: self.use_nondetects && self.any_nondetects(),
-            options: UclOptions {
-                cc: confidence?,
-                bootstrap: Bootstrap { runs: usize::try_from(runs?).ok()?, seed: seed? },
-            },
+            analysis: read.ok()?,
+            focus: self.focus,
         })
     }
 
     pub fn show(&mut self, ui: &mut Ui) -> Option<Answer> {
         let mut answer = None;
         ui.set_width(600.0);
-        ui.heading(MODULE);
+        ui.heading(self.analysis.title(self.focus));
         ui.weak(format!("Data: {} · {} rows", self.file, self.rows));
         ui.separator();
 
@@ -360,28 +469,12 @@ impl UclDialog {
 
         ui.add_space(6.0);
         step(ui, "3 · Options");
+        let specs = self.analysis.fields();
         ui.columns(3, |columns| {
-            field(
-                &mut columns[0],
-                "Confidence level",
-                &mut self.confidence,
-                "0.5 to 0.999; ProUCL uses 0.95",
-                &mut self.problems.confidence,
-            );
-            field(
-                &mut columns[1],
-                "Bootstrap runs",
-                &mut self.runs,
-                "100 or more; ProUCL uses 2000",
-                &mut self.problems.runs,
-            );
-            field(
-                &mut columns[2],
-                "Random seed",
-                &mut self.seed,
-                "Same seed, same results",
-                &mut self.problems.seed,
-            );
+            let fields = self.fields.iter_mut().zip(self.problems.fields.iter_mut());
+            for ((column, (label, _, hint)), (text, problem)) in columns.iter_mut().zip(specs).zip(fields) {
+                field(column, label, text, hint, problem);
+            }
         });
 
         ui.add_space(8.0);
@@ -472,19 +565,16 @@ pub fn start(
     let (sender, finished) = channel();
     let done = Arc::new(AtomicUsize::new(0));
     let cancel = Arc::new(AtomicBool::new(false));
-    let options = choices.options;
+    let (analysis, focus) = (choices.analysis, choices.focus);
     let nondetects = if choices.use_nondetects {
         "from the D_ columns"
     } else {
         "ignored: every value counted as detected"
     };
-    let info = vec![
-        ("input", source.to_string()),
-        ("confidence", format!("{}%", options.cc * 100.0)),
-        ("bootstrap", format!("{} runs, seed {}", options.bootstrap.runs, options.bootstrap.seed)),
-        ("nondetects", nondetects.to_string()),
-        ("generated", openucl_report::utc_now()),
-    ];
+    let mut info = vec![("input", source.to_string())];
+    info.extend(analysis.info());
+    info.push(("nondetects", nondetects.to_string()));
+    info.push(("generated", openucl_report::utc_now()));
     let total = series.len();
     let (progress, stop) = (done.clone(), cancel.clone());
     std::thread::spawn(move || {
@@ -496,13 +586,14 @@ pub fn start(
                 return;
             }
             // A fault in one series is reported there; the others still get their result.
-            let outcome = catch_unwind(AssertUnwindSafe(|| ucl::report(&s, &source, options)))
+            let outcome = catch_unwind(AssertUnwindSafe(|| analysis.report(&s, &source, focus)))
                 .unwrap_or_else(|_| Err("internal error while computing: please report it".into()));
             items.push(Item { name, outcome });
             progress.fetch_add(1, Ordering::Relaxed);
             ctx.request_repaint();
         }
-        let results = Results { module: MODULE.into(), info, header: &ucl::HEADER, items, shown: 0 };
+        let module = analysis.title(focus);
+        let results = Results { module, info, header: analysis.header(), items, shown: 0 };
         let _ = sender.send(Some(results));
         ctx.request_repaint();
     });
@@ -543,7 +634,8 @@ mod tests {
             variables: vec!["Zn".into(), "Cu".into()],
             group: Some("Zone".into()),
             use_nondetects: true,
-            options: UclOptions::default(),
+            analysis: Analysis::Ucl(UclOptions::default()),
+            focus: Focus::All,
         };
         let series = series(&table(), &choices).unwrap();
         let names: Vec<&str> = series.iter().map(|(n, _)| n.as_str()).collect();
@@ -558,30 +650,52 @@ mod tests {
             variables: vec!["Zn".into(), "Cu".into()],
             group: Some("Zone".into()),
             use_nondetects: true,
-            options: UclOptions::default(),
+            analysis: Analysis::Btv(BtvOptions::default()),
+            focus: Focus::Gamma,
         };
         let series = series(&table(), &choices).unwrap();
         let source = Source::of_bytes("test".into(), b"test");
-        let job = start("UCL · test".into(), series, source, &choices, Context::default());
+        let job = start("BTV · test".into(), series, source, &choices, Context::default());
         let results = job.finished.recv().unwrap().expect("not cancelled");
         assert_eq!(results.items.len(), 4);
+        assert_eq!(results.module, "Background values (BTVs) · gamma");
+        assert!(results.info.contains(&("future observations", "5".to_string())));
         assert_eq!(job.done.load(Ordering::Relaxed), job.total);
         assert_eq!(results.info[0], ("input", "test (sha256 9f86d081...)".to_string()));
     }
 
     #[test]
     fn options_accept_a_decimal_comma_and_refuse_nonsense() {
-        let mut dialog = UclDialog::new(0, "t.xls", &table(), true, UclOptions::default());
+        let ucl = Analysis::Ucl(UclOptions::default());
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, ucl, Focus::All);
         assert!(dialog.check().is_none(), "no variable ticked");
         dialog.chosen[0] = true;
-        dialog.confidence = "0,9".into();
-        assert_eq!(dialog.check().map(|c| c.options.cc), Some(0.9));
+        dialog.fields[0] = "0,9".into();
+        assert!(matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Ucl(o)) if o.cc == 0.9));
         for wrong in ["1", "0.3", "abc", ""] {
-            dialog.confidence = wrong.into();
+            dialog.fields[0] = wrong.into();
+            assert!(dialog.check().is_none(), "{wrong}");
+            assert!(dialog.problems.fields[0].is_some());
+        }
+        dialog.fields[0] = "0.95".into();
+        dialog.fields[1] = "50".into();
+        assert!(dialog.check().is_none());
+        assert!(dialog.problems.fields[1].is_some() && dialog.problems.fields[0].is_none());
+    }
+
+    #[test]
+    fn the_btv_options_are_coverage_and_future_observations() {
+        let btv = Analysis::Btv(BtvOptions { future_k: 1, ..BtvOptions::default() });
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, btv, Focus::Gamma);
+        dialog.chosen[0] = true;
+        assert_eq!(dialog.fields, ["0.95", "0.95", "1"]);
+        assert_eq!(dialog.document_name(), "BTV · Gamma · Zn · t.xls");
+        dialog.fields[1] = "0,9".into();
+        let read = dialog.check().map(|c| c.analysis);
+        assert!(matches!(read, Some(Analysis::Btv(o)) if o.coverage == 0.9 && o.future_k == 1));
+        for wrong in ["0", "1.5", "two"] {
+            dialog.fields[2] = wrong.into();
             assert!(dialog.check().is_none(), "{wrong}");
         }
-        dialog.confidence = "0.95".into();
-        dialog.runs = "50".into();
-        assert!(dialog.check().is_none());
     }
 }
