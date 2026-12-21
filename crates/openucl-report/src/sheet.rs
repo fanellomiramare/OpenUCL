@@ -10,6 +10,8 @@ pub struct Sheet {
     pub why: Option<String>,
     /// A caution about the results above, in words, such as data that do not fit the model.
     pub warning: Option<String>,
+    /// Where ProUCL 5.2 would conclude otherwise, and why (plan 1.2).
+    pub notice: Option<String>,
     pub sections: Vec<Section>,
 }
 
@@ -30,6 +32,8 @@ pub enum Tone {
     Suggested,
     Failed,
     Passed,
+    /// What ProUCL 5.2 would give instead, in amber.
+    Notice,
 }
 
 impl Fact {
@@ -65,7 +69,7 @@ impl Sheet {
     pub fn new(title: &str, mut header: Vec<(&'static str, String)>) -> Self {
         header.push(("generated", crate::utc_now()));
         let title = format!("OpenUCL {} - {title}", crate::VERSION);
-        Self { title, header, key: Vec::new(), why: None, warning: None, sections: Vec::new() }
+        Self { title, header, key: Vec::new(), why: None, warning: None, notice: None, sections: Vec::new() }
     }
 
     pub fn section(&mut self, name: impl Into<String>, columns: &[&'static str]) -> &mut Section {
@@ -87,10 +91,12 @@ impl Sheet {
                     Tone::Suggested => " > ",
                     Tone::Failed => " ! ",
                     Tone::Passed => " + ",
+                    Tone::Notice => " * ",
                 };
                 out.push(format!("{marker}{}: {} ({})", fact.label, fact.value, fact.detail));
             }
             out.extend(self.warning.iter().map(|warning| format!("   warning: {warning}")));
+            out.extend(self.notice.iter().map(|notice| format!("   parity: {notice}")));
             out.extend(self.why.iter().map(|why| format!("   why: {why}")));
             out.push(line("-"));
         }

@@ -260,3 +260,54 @@ fn hall_bootstrap_holds_without_skewness() {
     assert!((exact - nearby).abs() < 1e-4, "{exact} {nearby}");
     assert!((5.0..7.0).contains(&exact), "{exact}");
 }
+
+/// ProUCL 5.2's Shapiro-Wilk (decision #94, plan 1.2) against its live output: the 1965 table
+/// up to n = 50 (run M on SuperFund, run K on the Oahu detects), AS 181 above (silver, n = 56).
+#[test]
+fn shapiro_wilk_as_proucl_matches_its_output() {
+    use openucl_core::gof::ProUclShapiroWilk;
+    let w = |x: &[f64]| ProUclShapiroWilk::compute(x).unwrap();
+    let aluminum = [
+        6280., 3830., 3900., 5130., 9310., 15300., 9730., 7840., 10400., 16200., 6350., 10700., 15400.,
+        12500., 2850., 9040., 2700., 1710., 3430., 6790., 11600., 4110., 7230., 4610.,
+    ];
+    let iron = [
+        4600., 4330., 13000., 4300., 11300., 18700., 10000., 8900., 12400., 18200., 7340., 10900., 14400.,
+        11800., 4090., 15300., 6030., 3060., 4470., 9230.,
+    ];
+    let vanadium =
+        [12., 8.4, 11., 9., 22., 32., 19., 17., 21., 32., 15., 21., 28., 25., 8., 24., 11., 7.2, 8.1, 16.];
+    let oahu = [0.5, 0.5, 0.5, 0.6, 0.7, 0.7, 0.9, 1.5, 1.7, 2.8, 3.2];
+    for (x, expected) in
+        [(&aluminum[..], 0.9391002), (&iron, 0.9360343), (&vanadium, 0.9245089), (&oahu, 0.7767117)]
+    {
+        assert!((w(x).w - expected).abs() < 5e-7, "W {} expected {expected}", w(x).w);
+        assert_eq!(w(x).p_value, None, "ProUCL uses the 1965 table up to n = 50");
+    }
+    let aluminum = w(&aluminum);
+    assert_eq!(aluminum.critical_value(0.05), Some(0.916));
+    assert_eq!(aluminum.passes(0.05), Some(true));
+    assert_eq!(aluminum.passes(0.03), None);
+
+    let silver: Vec<f64> =
+        "0.1 0.1 0.1 0.1 0.2 0.2 0.2 0.2 0.2 0.3 0.5 0.5 0.7 0.8 1 1 1 1 1 1 1 1 1 1 1 1 1 1.2 1.4 \
+                            1.5 2 2 2 2 2 2.5 2.7 3.2 4.4 5 5 5 5 6 10 10 10 10 10 10 20 20 20 25 90 560"
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+    let logs = |x: &[f64]| x.iter().map(|v| v.ln()).collect::<Vec<_>>();
+    let without_560 = &silver[..55];
+    for (x, expected_w, expected_p) in [
+        (silver.clone(), 0.2058465, None),
+        (logs(&silver), 0.9512797, Some(0.0464454)),
+        (without_560.to_vec(), 0.4256735, None),
+        (logs(without_560), 0.9589167, Some(0.1141161)),
+    ] {
+        let sw = w(&x);
+        assert!((sw.w - expected_w).abs() < 5e-7, "W {} expected {expected_w}", sw.w);
+        if let Some(p) = expected_p {
+            // ProUCL's p differs by up to 4e-7 (single precision in AS 181).
+            assert!((sw.p_value.unwrap() - p).abs() < 5e-7, "p {:?} expected {p}", sw.p_value);
+        }
+    }
+}

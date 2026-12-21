@@ -110,7 +110,7 @@ uses the correct method and says so:
 | Method | ProUCL 5.2 | OpenUCL | Effect |
 |---|---|---|---|
 | Land's H-UCL | H interpolated from the 1975 tables, 90% and 95% only | exact H, any n and confidence level | ProUCL's UCL from +0.2% to +19% higher in the cases checked; most with very skewed data |
-| Shapiro-Wilk W | 1965 weights up to n = 50, 1982 approximation above | 1995 algorithm, as in R and scipy | W 0.2058 instead of the exact 0.1836 at n = 56; conclusions can differ near the cut-off |
+| Shapiro-Wilk W | 1965 weights up to n = 50, 1982 approximation above | 1995 algorithm, as in R and scipy | W 0.2058 instead of the exact 0.1836 at n = 56; conclusions can differ near the cut-off. OpenUCL shows ProUCL's W beside its own and, when the suggested UCL would change, what ProUCL would suggest |
 | BCA bootstrap of the Kaplan-Meier mean | lower than R's `boot` package | Technical Guide formulas, agrees with R | ProUCL 5% to 9% below R on 3 data sets |
 | Tolerance factor K (UTL) | table up to n = 30, approximation above | exact for any n, confidence and coverage | −0.28% at n = 56 |
 | Gehan test with tied values | z depends on which sample is listed first | tied ranks averaged: same z either way | z −1.372 against −0.708 for copper in the Technical Guide's Table 6-8; same conclusion |

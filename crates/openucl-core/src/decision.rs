@@ -2,7 +2,7 @@
 
 use crate::format::significant;
 use crate::gamma::{GammaGof, GammaMle};
-use crate::gof::{Conclusion, normality};
+use crate::gof::{Conclusion, normality, normality_as_proucl};
 use crate::sample::standard_deviation;
 use crate::ucl::Ucls;
 use crate::ucl_nd::NdUcls;
@@ -93,6 +93,19 @@ impl Distribution {
             lognormal: logs.as_ref().is_some_and(|x| holds(normality(x, LOGNORMAL_ALPHA))),
             fit: GammaMle::fit(detects).ok(),
             sd_log: logs.filter(|x| x.len() >= 2).map(|x| standard_deviation(&x)),
+        }
+    }
+
+    /// As ProUCL 5.2 sees it: its own Shapiro-Wilk in the normal and lognormal tests
+    /// (decision #94, plan 1.2); gamma is the same.
+    pub fn evaluate_as_proucl(detects: &[f64]) -> Self {
+        let holds = |c: crate::Result<Option<Conclusion>>| matches!(c, Ok(Some(c)) if c != Conclusion::Fail);
+        let logs: Option<Vec<f64>> =
+            detects.iter().all(|v| *v > 0.0).then(|| detects.iter().map(|v| v.ln()).collect());
+        Self {
+            normal: holds(normality_as_proucl(detects, NORMAL_ALPHA)),
+            lognormal: logs.as_ref().is_some_and(|x| holds(normality_as_proucl(x, LOGNORMAL_ALPHA))),
+            ..Self::evaluate(detects)
         }
     }
 }
