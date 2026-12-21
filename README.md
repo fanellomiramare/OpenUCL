@@ -23,7 +23,8 @@ referenced only to document methodological interoperability.*
 ## Download
 
 Each release has two executables per system, built and tested by CI: the command line
-and the window, a preview that computes UCLs/EPCs. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
+and the window, a preview that computes UCLs/EPCs, background values, general statistics,
+goodness of fit and outlier tests. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
 
 | System | Command line | Window (preview) | Notes |
 |---|---|---|---|
@@ -33,9 +34,10 @@ and the window, a preview that computes UCLs/EPCs. 👉 [Latest release](https:/
 
 > [!IMPORTANT]
 > **The window is a preview.** Modeled on the ProUCL workflow, it opens data files as a
-> grid and computes UCLs/EPCs with all methods (UCLs/EPCs → Full or With NDs → All…), for
-> several variables and groups at once, in a new document that saves as .xlsx or text.
-> Every other module is in the command line only for now; they come to the window in the
+> grid and computes, for several variables and groups at once, UCLs/EPCs and background
+> values (all methods, or one distribution at a time), general statistics, goodness of fit
+> and outlier tests, each in a new document that saves as .xlsx or text. Hypothesis tests,
+> ANOVA and trend are in the command line only for now; they come to the window in the
 > next releases (see the [roadmap](#roadmap-to-10-beta)). The earlier .NET
 > window, which only computed outlier sheets, remains in
 > [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
@@ -145,8 +147,11 @@ The tests run in CI on all three systems.
 - **Background values** — percentiles, UPLs, UTLs and USLs, with and without nondetects
   (with nondetects: Kaplan-Meier limits, and nonparametric limits from all the values,
   each nondetect at its detection limit, as ProUCL)
+- **General statistics** — as ProUCL's: the detected values, Kaplan-Meier with nondetects,
+  percentiles of all the values, raw or log-transformed (window)
 - **Nondetect estimates** — Kaplan-Meier, LROS, GROS, DL/2
-- **Outlier tests** — Dixon (n ≤ 25) and Rosner (n ≥ 25)
+- **Outlier tests** — Dixon (n ≤ 25) and Rosner (n ≥ 25); in the window, nondetects left out
+  or at half their detection limit, as ProUCL's DL/2 Estimates
 - **Hypothesis tests** — one sample (t, sign, Wilcoxon signed-rank); two samples
   (t, Satterthwaite, F, Wilcoxon-Mann-Whitney, and with nondetects Tarone-Ware and Gehan);
   several groups (one-way ANOVA, Kruskal-Wallis). The rank and sign tests account for the
@@ -161,9 +166,10 @@ The tests run in CI on all three systems.
 
 ### Current limits
 
-- In ProUCL but not yet here: the window for every module but UCLs/EPCs, graphs,
-  goodness of fit with nondetects, the proportion test, two-sided tests, tests with a
-  substantial difference, sample size calculations.
+- In ProUCL but not yet here: graphs, goodness of fit with nondetects other than leaving
+  them out, imputed nondetects as new columns, the proportion test, two-sided tests, tests
+  with a substantial difference, sample size calculations.
+- In the command line but not yet in the window: hypothesis tests, ANOVA and trend.
 - `trend` uses the row order: it does not read a time column yet.
 
 ## Roadmap to 1.0-beta
@@ -180,7 +186,7 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.18: window, data grid, light and dark theme, UCL module with variable selection and .xlsx results; other modules next |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.19: window, data grid, light and dark theme, .xlsx results; UCLs and BTVs (all methods or one distribution), general statistics, goodness of fit, outlier tests; hypothesis tests, ANOVA and trend next |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 
