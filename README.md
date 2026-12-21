@@ -69,10 +69,12 @@ ProUCL's own files open directly, for example its Oahu data with nondetects:
 Older releases and changelogs: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
 > [!WARNING]
-> **Please update: v0.17.0 corrects results of every earlier version.** The most serious
-> case is the nonparametric 95-95 upper tolerance limit (`btv`), far too low from 249
-> values up. It also corrects Rosner's test, the conclusions of the sign and F tests, and
-> the rank tests with nondetects. Details and before/after values:
+> **Please update.** v0.17.1 corrects the background values (`btv`) of data with
+> nondetects: from v0.7.0 the limits at the top of the sheet used the detected values
+> only. Details: [v0.17.1](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.1).
+> v0.17.0 corrected results of every earlier version, above all the nonparametric 95-95
+> upper tolerance limit (`btv`), far too low from 249 values up, Rosner's test, the
+> conclusions of the sign and F tests, and the rank tests with nondetects:
 > [v0.17.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.0). Earlier
 > corrections: [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2),
 > [v0.16.1](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.1),

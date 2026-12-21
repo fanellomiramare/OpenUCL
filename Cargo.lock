@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "openucl-cli"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "calamine",
  "openucl-core",
@@ -273,11 +273,11 @@ dependencies = [
 
 [[package]]
 name = "openucl-core"
-version = "0.17.0"
+version = "0.17.1"
 
 [[package]]
 name = "openucl-data"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "calamine",
  "encoding_rs",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "openucl-report"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "openucl-core",
  "openucl-data",
