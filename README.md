@@ -22,22 +22,21 @@ referenced only to document methodological interoperability.*
 
 ## Download
 
-Each release is a single executable for the command line, built and tested by CI on all
-three systems. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
+Each release has two executables per system, built and tested by CI: the command line
+and the window, a preview that computes UCLs/EPCs. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
 
-| System | Download | Notes |
-|---|---|---|
-| **Windows** | [cli-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-win-x64.zip) | Windows 10 or later (x64). Unzip and run. |
-| **macOS** | [cli-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip) | Intel and Apple Silicon. Install with the commands below to avoid the Gatekeeper warning. |
-| **Linux** | [cli-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-arm64.zip) | Any distribution. Unzip, `chmod +x openucl`, run. |
+| System | Command line | Window (preview) | Notes |
+|---|---|---|---|
+| **Windows** | [cli-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-win-x64.zip) | [gui-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-win-x64.zip) | Windows 10 or later (x64). Unzip and run. |
+| **macOS** | [cli-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip) | [gui-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-osx-universal.zip) | Intel and Apple Silicon. Install with the commands below to avoid the Gatekeeper warning. |
+| **Linux** | [cli-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-arm64.zip) | [gui-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-arm64.zip) | Command line: any distribution. Window: glibc with X11 or Wayland. Unzip, `chmod +x`, run. |
 
 > [!IMPORTANT]
-> **There is no graphical interface in this version.** A new one, modeled on the ProUCL
-> workflow, is being built (see the [roadmap](#roadmap-to-10-beta)) and can be
-> [built from source](#building-from-source) already: it opens data files as a grid and
-> computes UCLs/EPCs with all methods (UCLs/EPCs → Full or With NDs → All…), for several
-> variables and groups at once, in a new document that saves as .xlsx or text. The other
-> modules follow. The earlier .NET
+> **The window is a preview.** Modeled on the ProUCL workflow, it opens data files as a
+> grid and computes UCLs/EPCs with all methods (UCLs/EPCs → Full or With NDs → All…), for
+> several variables and groups at once, in a new document that saves as .xlsx or text.
+> Every other module is in the command line only for now; they come to the window in the
+> next releases (see the [roadmap](#roadmap-to-10-beta)). The earlier .NET
 > window, which only computed outlier sheets, remains in
 > [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
 
@@ -48,6 +47,9 @@ three systems. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/
 > curl -fLO https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip
 > unzip cli-osx-universal.zip && chmod +x openucl
 > ./openucl --help
+> curl -fLO https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-osx-universal.zip
+> unzip gui-osx-universal.zip && chmod +x openucl-gui
+> ./openucl-gui
 > ```
 
 Quick start, with the [example files](examples/README.md) in the same folder as the
@@ -159,9 +161,9 @@ The tests run in CI on all three systems.
 
 ### Current limits
 
-- In ProUCL but not yet here: the graphical interface, graphs, goodness of fit with
-  nondetects, the proportion test, two-sided tests, tests with a substantial difference,
-  sample size calculations.
+- In ProUCL but not yet here: the window for every module but UCLs/EPCs, graphs,
+  goodness of fit with nondetects, the proportion test, two-sided tests, tests with a
+  substantial difference, sample size calculations.
 - `trend` uses the row order: it does not read a time column yet.
 
 ## Roadmap to 1.0-beta
@@ -178,7 +180,7 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 in progress: window, data grid, light and dark theme, UCL module with variable selection and .xlsx results |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.18: window, data grid, light and dark theme, UCL module with variable selection and .xlsx results; other modules next |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 
@@ -207,7 +209,7 @@ git clone https://github.com/fanellomiramare/OpenUCL.git
 cd OpenUCL
 cargo build --release     # the program is target/release/openucl
 cargo test --release
-cargo run --release -p openucl-gui   # the window, in progress
+cargo run --release -p openucl-gui   # the window (preview)
 ```
 
 | Crate | Content |
@@ -216,7 +218,7 @@ cargo run --release -p openucl-gui   # the window, in progress
 | [`openucl-data`](crates/openucl-data) | CSV, XLS and XLSX readers |
 | [`openucl-report`](crates/openucl-report) | result sheets and CSV/XLSX summaries |
 | [`openucl-cli`](crates/openucl-cli) | the `openucl` command |
-| [`openucl-gui`](crates/openucl-gui) | the window (in progress) |
+| [`openucl-gui`](crates/openucl-gui) | the window (preview) |
 
 ## Contributing
 
