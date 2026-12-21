@@ -20,7 +20,8 @@ pub struct BtvOptions {
 
 impl Default for BtvOptions {
     fn default() -> Self {
-        Self { cc: 0.95, coverage: 0.95, future_k: 5 }
+        // K = 1 as ProUCL (decision #111).
+        Self { cc: 0.95, coverage: 0.95, future_k: 1 }
     }
 }
 

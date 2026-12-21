@@ -43,8 +43,8 @@ options:
   --boot <n>            ucl: bootstrap runs (default 2000)
   --seed <n>            ucl: bootstrap seed (default 381)
   --coverage <x>        btv: coverage of percentiles and tolerance limits (default 0.95)
-  --k <n>               btv: future comparisons of the simultaneous UPL (default 5)
-  --max-outliers <n>    outlier: suspected outliers of Rosner's test, 1 to 10 (default 10)
+  --k <n>               btv: future comparisons of the simultaneous UPL (default 1, as ProUCL)
+  --max-outliers <n>    outlier: suspected outliers of Rosner's test, 1 to 10 (default 1, as ProUCL)
   --cs <x>              test1: comparison value
   --lower               test1, test2: the alternative is "less than" (TG Form 2)
   --group-a, --group-b  test2: the two groups to compare

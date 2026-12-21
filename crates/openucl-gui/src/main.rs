@@ -89,8 +89,8 @@ struct App {
     job: Option<Job>,
     /// The options of the last UCL computation, offered again.
     ucl_options: UclOptions,
-    /// The same for the BTVs; None until the first one.
-    btv_options: Option<BtvOptions>,
+    /// The same for the BTVs.
+    btv_options: BtvOptions,
     /// The same for the goodness of fit (alpha) and the outlier tests (Rosner's suspects).
     gof_alpha: Option<f64>,
     outlier_max: Option<usize>,
@@ -272,8 +272,7 @@ impl App {
     }
 
     fn btv(&self) -> Analysis {
-        // K = 1 as in ProUCL (decision #109); the command line keeps its own default.
-        Analysis::Btv(self.btv_options.unwrap_or(BtvOptions { future_k: 1, ..BtvOptions::default() }))
+        Analysis::Btv(self.btv_options)
     }
 
     fn gof(&self) -> Analysis {
@@ -336,7 +335,7 @@ impl App {
             .unwrap_or_else(|| Source::of_bytes(label, document::csv(table).as_bytes()));
         match choices.analysis {
             Analysis::Ucl(o) => self.ucl_options = o,
-            Analysis::Btv(o) => self.btv_options = Some(o),
+            Analysis::Btv(o) => self.btv_options = o,
             Analysis::Gof { alpha } => self.gof_alpha = Some(alpha),
             Analysis::Outliers { max, .. } => self.outlier_max = Some(max),
             Analysis::Stats { .. } => {}

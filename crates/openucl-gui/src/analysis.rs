@@ -780,7 +780,7 @@ mod tests {
         let results = job.finished.recv().unwrap().expect("not cancelled");
         assert_eq!(results.items.len(), 4);
         assert_eq!(results.module, "Background values (BTVs) · gamma");
-        assert!(results.info.contains(&("future observations", "5".to_string())));
+        assert!(results.info.contains(&("future observations", "1".to_string())));
         assert_eq!(job.done.load(Ordering::Relaxed), job.total);
         assert_eq!(results.info[0], ("input", "test (sha256 9f86d081...)".to_string()));
     }
@@ -806,7 +806,7 @@ mod tests {
 
     #[test]
     fn the_btv_options_are_coverage_and_future_observations() {
-        let btv = Analysis::Btv(BtvOptions { future_k: 1, ..BtvOptions::default() });
+        let btv = Analysis::Btv(BtvOptions::default());
         let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, btv, Focus::Gamma);
         dialog.chosen[0] = true;
         assert_eq!(dialog.fields, ["0.95", "0.95", "1"]);
