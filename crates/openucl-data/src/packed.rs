@@ -80,7 +80,7 @@ fn parse_row(fields: &[String], value_separator: Option<char>) -> std::result::R
             None => missing += 1,
         }
     }
-    Ok(Series { point: point.into(), parameter: parameter.into(), observations, missing })
+    Ok(Series { point: point.into(), parameter: parameter.into(), observations, missing, times: Vec::new() })
 }
 
 /// `<DL` is a nondetect; an empty token, NA, ND or NaN is a missing value (None).

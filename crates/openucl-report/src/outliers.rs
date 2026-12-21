@@ -103,6 +103,14 @@ pub fn report(s: &Series, source: &Source, max_outliers: usize, half_dl: bool) -
                 );
                 let values = |k: usize| r.steps[..k].iter().map(|s| s.value).collect::<Vec<_>>();
                 found = Some(([values(at_5), values(at_1)], "Rosner"));
+                if r.steps.len() == 1 {
+                    sheet.warning = Some(
+                        "Rosner's test looked for one outlier only. Outliers can hide one another \
+                         (masking): if more than one is feared, compute again with more suspected \
+                         outliers, up to 10."
+                            .into(),
+                    );
+                }
                 let first = r.steps.first().filter(|_| at_5 > 0).map(|s| s.value);
                 cells.extend([at_5.to_string(), at_1.to_string(), cell(first)]);
             }

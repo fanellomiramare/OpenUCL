@@ -21,13 +21,15 @@ pub struct Fact {
     pub tone: Tone,
 }
 
-/// How a key result is shown: blue when suggested, red when a check failed.
+/// How a key result is shown: blue when suggested, red when a check failed or a limit is
+/// exceeded, green when a value is shown to be below its limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tone {
     #[default]
     Plain,
     Suggested,
     Failed,
+    Passed,
 }
 
 impl Fact {
@@ -84,6 +86,7 @@ impl Sheet {
                     Tone::Plain => "   ",
                     Tone::Suggested => " > ",
                     Tone::Failed => " ! ",
+                    Tone::Passed => " + ",
                 };
                 out.push(format!("{marker}{}: {} ({})", fact.label, fact.value, fact.detail));
             }

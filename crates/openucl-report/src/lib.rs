@@ -56,6 +56,31 @@ impl Focus {
     }
 }
 
+/// The test a menu entry asks for, as ProUCL offers one at a time; All for every test of the
+/// module, as the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Pick {
+    #[default]
+    All,
+    /// Student's t; with two samples also Satterthwaite and the F test, as ProUCL.
+    T,
+    Sign,
+    SignedRank,
+    Wmw,
+    Gehan,
+    TaroneWare,
+    Anova,
+    KruskalWallis,
+    MannKendall,
+    TheilSen,
+}
+
+impl Pick {
+    pub fn shows(self, test: Pick) -> bool {
+        self == Pick::All || self == test
+    }
+}
+
 /// What a module produces for one series or comparison.
 #[derive(Debug, Clone)]
 pub struct Report {

@@ -1,10 +1,11 @@
 //! The Excel workbook shows what the window shows: same words, same numbers, same order.
 
-use openucl_core::Observation;
 use openucl_core::btv::BtvOptions;
+use openucl_core::{Alternative, Observation};
 use openucl_data::{Cell, Series, Table};
+use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::workbook::{Entry, write};
-use openucl_report::{Focus, Report, Source, btv, gof, outliers, stats, ucl};
+use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend, ucl};
 
 fn series(nondetects: bool) -> Series {
     let values = [3.1, 4.7, 2.2, 8.9, 5.5, 3.3, 12.4, 6.1, 4.4, 7.2, 2.9, 9.8, 5.1, 3.8, 6.6];
@@ -17,7 +18,7 @@ fn series(nondetects: bool) -> Series {
             },
         )
         .collect();
-    Series { point: "Alluvial Fan".into(), parameter: "Zn".into(), observations, missing: 0 }
+    Series { point: "Alluvial Fan".into(), parameter: "Zn".into(), observations, missing: 0, times: vec![] }
 }
 
 /// Every filled cell of a worksheet, row by row, as the text it shows.
@@ -72,6 +73,39 @@ fn reports() -> Vec<(String, Report)> {
         for half_dl in [false, true] {
             let report = outliers::report(&s, &source, 1, half_dl).unwrap();
             out.push((format!("Outliers DL/2 {half_dl} nondetects {nondetects}"), report));
+        }
+        for alternative in [Alternative::Greater, Alternative::Less] {
+            let options = TestOptions { alpha: 0.05, alternative };
+            for test in [Pick::T, Pick::Sign, Pick::SignedRank] {
+                let report = hypothesis::one_sample(&s, &source, 5.0, options, test).unwrap();
+                out.push((format!("Test1 {test:?} {alternative:?} nondetects {nondetects}"), report));
+            }
+            let mut other = series(nondetects);
+            other.observations.iter_mut().for_each(|o| o.value *= 0.6);
+            let sample =
+                |s: &Series| Sample { name: s.parameter.clone(), observations: s.observations.clone() };
+            for test in [Pick::T, Pick::Wmw, Pick::Gehan, Pick::TaroneWare] {
+                let headers = vec![("input", source.to_string())];
+                let report =
+                    hypothesis::two_sample(&sample(&s), &sample(&other), headers, options, test).unwrap();
+                out.push((format!("Test2 {test:?} {alternative:?} nondetects {nondetects}"), report));
+            }
+        }
+        let mut other = series(nondetects);
+        other.point = "Basin Trough".into();
+        for test in [Pick::Anova, Pick::KruskalWallis] {
+            let report = hypothesis::anova(&[&s, &other], &source, 0.05, test).unwrap();
+            out.push((format!("ANOVA {test:?} nondetects {nondetects}"), report));
+        }
+        let mut timed = series(nondetects);
+        timed.times = (0..15).map(|i| f64::from(i / 2)).collect();
+        for test in [Pick::MannKendall, Pick::TheilSen] {
+            out.push((
+                format!("Trend {test:?} nondetects {nondetects}"),
+                trend::report(&s, &source, 0.05, test).unwrap(),
+            ));
+            let report = trend::report(&timed, &source, 0.05, test).unwrap();
+            out.push((format!("Trend {test:?} with times, nondetects {nondetects}"), report));
         }
     }
     out

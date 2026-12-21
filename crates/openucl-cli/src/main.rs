@@ -13,7 +13,9 @@ use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::listing::{self, Line};
 use openucl_report::sheet::{Row, Sheet};
 use openucl_report::ucl::{UclOptions, gamma_level};
-use openucl_report::{Focus, Report, Source, btv, identification, num, outliers, series_name, trend, ucl};
+use openucl_report::{
+    Focus, Pick, Report, Source, btv, identification, num, outliers, series_name, trend, ucl,
+};
 
 mod options;
 
@@ -63,7 +65,7 @@ fn run(out: &mut dyn Write) -> Result<ExitCode> {
             job.two_sample(&options(&accepted)?)?;
         }
         "anova" => job.anova(&options(&["--alpha", "--out", "--bundle"])?)?,
-        "trend" => job.trend(&options(&["--out", "--bundle"])?)?,
+        "trend" => job.trend(&options(&["--alpha", "--time-col", "--out", "--bundle"])?)?,
         "dump" => job.dump(&options(&[])?)?,
         _ => {
             eprintln!("error: unknown command '{command}' (see openucl --help)");
@@ -172,7 +174,9 @@ impl Job<'_> {
         let cs = cs.ok_or("--cs <value>, the comparison value, is required")?;
         let options = test_options(o)?;
         let header = &hypothesis::ONE_SAMPLE_HEADER;
-        self.reports(o, "test1", header, |s, source| hypothesis::one_sample(s, source, cs, options))
+        self.reports(o, "test1", header, |s, source| {
+            hypothesis::one_sample(s, source, cs, options, Pick::All)
+        })
     }
 
     fn two_sample(&mut self, o: &Options) -> Result<()> {
@@ -217,7 +221,7 @@ impl Job<'_> {
                     .into());
             }
         };
-        let report = hypothesis::two_sample(&first, &second, headers, options)?;
+        let report = hypothesis::two_sample(&first, &second, headers, options, Pick::All)?;
         let item = Item {
             point: String::new(),
             parameter: format!("{} vs {}", first.name, second.name),
@@ -246,7 +250,7 @@ impl Job<'_> {
                     point: "anova".into(),
                     parameter: parameter.into(),
                     identification: vec![parameter.into()],
-                    report: hypothesis::anova(&groups, &source, alpha),
+                    report: hypothesis::anova(&groups, &source, alpha, Pick::All),
                 }
             })
             .collect();
@@ -259,7 +263,8 @@ impl Job<'_> {
     }
 
     fn trend(&mut self, o: &Options) -> Result<()> {
-        self.reports(o, "trend", &trend::HEADER, trend::report)
+        let alpha = level(o)?;
+        self.reports(o, "trend", &trend::HEADER, |s, source| trend::report(s, source, alpha, Pick::All))
     }
 
     fn dump(&mut self, o: &Options) -> Result<()> {

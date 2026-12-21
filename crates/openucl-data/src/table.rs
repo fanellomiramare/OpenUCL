@@ -50,6 +50,8 @@ pub struct Selection {
     pub nd_flag_value: Option<String>,
     /// Detection limits of the nondetects. None: the value column carries them, as in ProUCL.
     pub detection_limit_column: Option<String>,
+    /// Times of the observations, for trends; a row without a time is missing.
+    pub time_column: Option<String>,
 }
 
 impl Table {
@@ -125,6 +127,7 @@ impl Table {
             selection.value_columns.iter().map(|c| self.column_index(c)).collect::<Result<_>>()?;
         let group = optional(&selection.group_column)?;
         let limit = optional(&selection.detection_limit_column)?;
+        let time = optional(&selection.time_column)?;
         let flags = selection.nd_flag_columns.iter().map(|name| {
             let column = self.column_index(name)?;
             Ok(match &selection.nd_flag_value {
@@ -159,16 +162,21 @@ impl Table {
                     parameter: name.trim().to_string(),
                     observations: Vec::new(),
                     missing: 0,
+                    times: Vec::new(),
                 }));
                 series.len() - values.len()
             });
             for (i, (target, column)) in series[start..].iter_mut().zip(&values).enumerate() {
                 let flag = flags.get(i).or(flags.first());
                 let nondetect = flag.is_some_and(|(c, v)| self.text(row, *c).eq_ignore_ascii_case(v));
-                let Some(value) = self.number(row, *column) else {
+                let at = time.map(|t| self.number(row, t));
+                let (Some(value), false) = (self.number(row, *column), at == Some(None)) else {
                     target.missing += 1;
                     continue;
                 };
+                if let Some(Some(t)) = at {
+                    target.times.push(t);
+                }
                 target.observations.push(if nondetect {
                     Observation::nondetect(limit.and_then(|c| self.number(row, c)).unwrap_or(value))
                 } else {

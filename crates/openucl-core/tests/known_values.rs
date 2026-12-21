@@ -172,7 +172,7 @@ fn one_sample_and_trend() {
     close(signed_rank.p_value, 0.078125);
     assert!(signed_rank.rejects(0.10) && !signed_rank.rejects(0.05));
     close(one_sample::sign_test(&X.map(Observation::detect), 2.5, greater).unwrap().p_value, 0.2265625);
-    let r = Trend::compute(&X).unwrap().regression;
+    let r = Trend::compute(&[], &X, 0.05).unwrap().regression;
     close(r.slope, 0.1571428571429);
     close(r.p_value, 0.5715961342708);
     close(r.r2, 0.06820744081172);

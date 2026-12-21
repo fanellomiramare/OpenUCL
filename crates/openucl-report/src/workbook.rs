@@ -22,6 +22,7 @@ pub const PALE_BLUE: u32 = 0xE8F0FE;
 pub const RED: u32 = 0xB3261E;
 pub const PALE_RED: u32 = 0xFCE8E6;
 pub const GREEN: u32 = 0x1E7B34;
+pub const PALE_GREEN: u32 = 0xE6F4EA;
 const GRAY: u32 = 0x5F6368;
 
 struct Styles {
@@ -35,6 +36,8 @@ struct Styles {
     suggested_value: Format,
     failed: Format,
     failed_value: Format,
+    passed: Format,
+    passed_value: Format,
     pass: Format,
     fail: Format,
     link: Format,
@@ -44,6 +47,8 @@ impl Styles {
     fn new() -> Self {
         let blue = |f: Format| f.set_font_color(Color::RGB(BLUE)).set_background_color(Color::RGB(PALE_BLUE));
         let red = |f: Format| f.set_font_color(Color::RGB(RED)).set_background_color(Color::RGB(PALE_RED));
+        let green =
+            |f: Format| f.set_font_color(Color::RGB(GREEN)).set_background_color(Color::RGB(PALE_GREEN));
         Self {
             title: Format::new().set_bold().set_font_size(14),
             bold: Format::new().set_bold(),
@@ -56,6 +61,9 @@ impl Styles {
                 .set_align(rust_xlsxwriter::FormatAlign::Left),
             failed: red(Format::new()),
             failed_value: red(Format::new().set_bold().set_font_size(12))
+                .set_align(rust_xlsxwriter::FormatAlign::Left),
+            passed: green(Format::new()),
+            passed_value: green(Format::new().set_bold().set_font_size(12))
                 .set_align(rust_xlsxwriter::FormatAlign::Left),
             pass: Format::new().set_font_color(Color::RGB(GREEN)),
             fail: Format::new().set_font_color(Color::RGB(RED)),
@@ -145,6 +153,7 @@ fn write_sheet(worksheet: &mut Worksheet, sheet: &Sheet, styles: &Styles) -> Res
             let (label, value) = match fact.tone {
                 Tone::Suggested => (&styles.suggested, &styles.suggested_value),
                 Tone::Failed => (&styles.failed, &styles.failed_value),
+                Tone::Passed => (&styles.passed, &styles.passed_value),
                 Tone::Plain => (&styles.gray, &styles.value),
             };
             worksheet.write_with_format(row + 1, column, &fact.label, label)?;

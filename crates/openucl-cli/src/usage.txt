@@ -36,6 +36,7 @@ input options:
   --nd-flag-value <s>   long: flag value of the nondetects (default ND; 0 for a ProUCL
                         D_ column holding 0/1)
   --dl-col <name>       long: detection limits (default: the value column holds them)
+  --time-col <name>     long: times of the observations, for trend (default: file order)
 
 options:
   --alpha <x>           significance level, 1 - confidence (default 0.05)

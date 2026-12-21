@@ -30,6 +30,8 @@ pub struct Series {
     pub observations: Vec<Observation>,
     /// Cells or tokens skipped because no value is there.
     pub missing: usize,
+    /// The time of each observation, from a time column; empty without one.
+    pub times: Vec<f64>,
 }
 
 impl Series {

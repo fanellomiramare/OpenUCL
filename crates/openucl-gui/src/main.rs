@@ -15,9 +15,10 @@ use openucl_data::{Cell, Table, TableOptions};
 
 use analysis::{Analysis, Answer, Job, ModuleDialog};
 use document::{Content, Document, base_name, display, unique_name};
+use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_report::ucl::UclOptions;
-use openucl_report::{Focus, Source};
+use openucl_report::{Focus, Pick, Source};
 
 /// The light shade or the dark one, after the theme in use.
 fn shade(ui: &Ui, light: [u8; 3], dark: [u8; 3]) -> Color32 {
@@ -40,6 +41,14 @@ fn pale_blue(ui: &Ui) -> Color32 {
 fn pale_red(ui: &Ui) -> Color32 {
     shade(ui, [0xfc, 0xe8, 0xe6], [0x44, 0x1f, 0x1f])
 }
+fn pale_green(ui: &Ui) -> Color32 {
+    shade(ui, [0xe6, 0xf4, 0xea], [0x1b, 0x36, 0x2a])
+}
+/// "1 result", "4 results".
+fn count(n: usize) -> String {
+    format!("{n} result{}", if n == 1 { "" } else { "s" })
+}
+
 /// A command of a later version: shown, but not active.
 fn later(ui: &mut Ui, name: &str) {
     ui.add_enabled(false, Button::new(name)).on_disabled_hover_text("Coming in a later version");
@@ -94,6 +103,10 @@ struct App {
     /// The same for the goodness of fit (alpha) and the outlier tests (Rosner's suspects).
     gof_alpha: Option<f64>,
     outlier_max: Option<usize>,
+    /// The last test of each kind, whose form, confidence and action level are offered again.
+    one_sample: Option<Analysis>,
+    two_sample: Option<Analysis>,
+    trend: Option<Analysis>,
 }
 
 impl App {
@@ -284,6 +297,32 @@ impl App {
         Analysis::Outliers { max: self.outlier_max.unwrap_or(1), half_dl }
     }
 
+    /// Form 1 and 95%, as ProUCL; the action level has no default.
+    fn test1(&self, test: Pick) -> Analysis {
+        match self.one_sample {
+            Some(Analysis::OneSample { alternative, alpha, cs, .. }) => {
+                Analysis::OneSample { test, alternative, alpha, cs }
+            }
+            _ => Analysis::OneSample { test, alternative: Alternative::Greater, alpha: 0.05, cs: None },
+        }
+    }
+
+    fn test2(&self, test: Pick) -> Analysis {
+        match self.two_sample {
+            Some(Analysis::TwoSample { alternative, alpha, .. }) => {
+                Analysis::TwoSample { test, alternative, alpha }
+            }
+            _ => Analysis::TwoSample { test, alternative: Alternative::Greater, alpha: 0.05 },
+        }
+    }
+
+    fn trend(&self, test: Pick) -> Analysis {
+        match self.trend {
+            Some(Analysis::Trend { alpha, .. }) => Analysis::Trend { test, alpha },
+            _ => Analysis::Trend { test, alpha: 0.05 },
+        }
+    }
+
     /// The dialog of a module on the selected data document.
     fn ask(&mut self, analysis: Analysis, focus: Focus, nondetects: bool) {
         let data = self.selected.and_then(|i| self.documents[i].table().map(|t| (i, t)));
@@ -338,10 +377,13 @@ impl App {
             Analysis::Btv(o) => self.btv_options = o,
             Analysis::Gof { alpha } => self.gof_alpha = Some(alpha),
             Analysis::Outliers { max, .. } => self.outlier_max = Some(max),
-            Analysis::Stats { .. } => {}
+            Analysis::OneSample { .. } => self.one_sample = Some(choices.analysis),
+            Analysis::TwoSample { .. } => self.two_sample = Some(choices.analysis),
+            Analysis::Trend { .. } => self.trend = Some(choices.analysis),
+            Analysis::Stats { .. } | Analysis::Anova { .. } => {}
         }
         let name = dialog.document_name();
-        self.log(false, format!("Computing {name}: {} results", series.len()));
+        self.log(false, format!("Computing {name}: {}", count(series.len())));
         self.job = Some(analysis::start(name, series, source, &choices, ctx.clone()));
     }
 
@@ -355,7 +397,7 @@ impl App {
         };
         let failed = results.items.iter().filter(|i| i.outcome.is_err()).count();
         let name = unique_name(&job.name, self.documents.iter().map(|d| d.name.as_str()));
-        let mut text = format!("{name} computed: {} results", results.items.len());
+        let mut text = format!("{name} computed: {}", count(results.items.len()));
         if failed > 0 {
             text += &format!(", {failed} without result (see the index)");
         }
@@ -543,11 +585,72 @@ impl App {
                         later(ui, "GOF Statistics");
                     });
                 });
-                for name in
-                    ["Single Sample Hypothesis", "Two Sample Hypothesis", "Oneway ANOVA", "Trend Analysis"]
-                {
-                    later(ui, name);
-                }
+                ui.menu_button("Single Sample Hypothesis", |ui| {
+                    ui.menu_button("Full (w/o NDs)", |ui| {
+                        for (name, test) in [
+                            ("t-Test…", Pick::T),
+                            ("Sign Test…", Pick::Sign),
+                            ("Wilcoxon Signed Rank…", Pick::SignedRank),
+                        ] {
+                            if ui.button(name).clicked() {
+                                self.ask(self.test1(test), Focus::All, false);
+                            }
+                        }
+                        later(ui, "Proportion");
+                    });
+                    ui.menu_button("With NDs", |ui| {
+                        for (name, test) in
+                            [("Sign Test…", Pick::Sign), ("Wilcoxon Signed Rank…", Pick::SignedRank)]
+                        {
+                            if ui.button(name).clicked() {
+                                self.ask(self.test1(test), Focus::All, true);
+                            }
+                        }
+                        later(ui, "Proportion");
+                    });
+                });
+                ui.menu_button("Two Sample Hypothesis", |ui| {
+                    ui.menu_button("Full (w/o NDs)", |ui| {
+                        for (name, test) in [("t Test…", Pick::T), ("Wilcoxon-Mann-Whitney…", Pick::Wmw)]
+                        {
+                            if ui.button(name).clicked() {
+                                self.ask(self.test2(test), Focus::All, false);
+                            }
+                        }
+                    });
+                    ui.menu_button("With NDs", |ui| {
+                        for (name, test) in [
+                            ("Wilcoxon-Mann-Whitney…", Pick::Wmw),
+                            ("Gehan…", Pick::Gehan),
+                            ("Tarone-Ware…", Pick::TaroneWare),
+                        ] {
+                            if ui.button(name).clicked() {
+                                self.ask(self.test2(test), Focus::All, true);
+                            }
+                        }
+                    });
+                });
+                ui.menu_button("Oneway ANOVA", |ui| {
+                    for (name, test) in [
+                        ("Classical…", Pick::Anova),
+                        ("Nonparametric (Kruskal-Wallis)…", Pick::KruskalWallis),
+                    ] {
+                        if ui.button(name).clicked() {
+                            // ProUCL's ANOVA ignores the D_ columns (run Q9).
+                            self.ask(Analysis::Anova { test }, Focus::All, false);
+                        }
+                    }
+                });
+                ui.menu_button("Trend Analysis", |ui| {
+                    for (name, test) in [("Mann-Kendall…", Pick::MannKendall), ("Theil-Sen…", Pick::TheilSen)]
+                    {
+                        if ui.button(name).clicked() {
+                            self.ask(self.trend(test), Focus::All, false);
+                        }
+                    }
+                    later(ui, "Time Series Plot");
+                    later(ui, "OLS Regression");
+                });
             });
             for (menu, btv) in [("Upper Limits/BTVs", true), ("UCLs/EPCs", false)] {
                 ui.menu_button(menu, |ui| {
@@ -682,7 +785,7 @@ impl App {
                 Dialog::Module(module) => match module.show(ui) {
                     Some(Answer::Compute(choices)) => {
                         keep = false;
-                        self.compute(module, choices, ctx);
+                        self.compute(module, *choices, ctx);
                     }
                     Some(Answer::Cancel) => keep = false,
                     None => {}

@@ -6,8 +6,9 @@ use openucl_core::sample::{mean, standard_deviation};
 use openucl_core::{Alternative, Observation, Test, one_sample, two_sample};
 use openucl_data::Series;
 
-use crate::sheet::{Section, Sheet};
-use crate::{Report, Source, cell, identification, nondetects, num, p_value, series_header, yes_no};
+use crate::sheet::{Fact, Section, Sheet, Tone};
+use crate::ucl::values_fact;
+use crate::{Pick, Report, Source, cell, identification, nondetects, num, p_value, series_header, yes_no};
 
 #[rustfmt::skip]
 pub const ONE_SAMPLE_HEADER: [&str; 15] = [
@@ -36,6 +37,28 @@ fn form(alternative: Alternative, what: &str, reference: &str) -> String {
 }
 
 /// What the rank tests of several samples do with the nondetects, if there are any.
+/// The conclusion of a one-sided test in words: red when the data exceed the reference
+/// (Form 1), green when they are shown below it (Form 2).
+fn verdict(
+    label: &str,
+    test: &Test,
+    alpha: f64,
+    alternative: Alternative,
+    what: &str,
+    reference: &str,
+) -> Fact {
+    let rejects = test.rejects(alpha);
+    let form = if alternative == Alternative::Greater { "Form 1" } else { "Form 2" };
+    let side = if alternative == Alternative::Greater { "above" } else { "below" };
+    let (value, tone) = match (rejects, alternative) {
+        (true, Alternative::Greater) => (format!("{what} {side} {reference}"), Tone::Failed),
+        (true, Alternative::Less) => (format!("{what} {side} {reference}"), Tone::Passed),
+        (false, _) => (format!("Not shown {side} {reference}"), Tone::Plain),
+    };
+    let h0 = if rejects { "H0 rejected" } else { "H0 kept" };
+    Fact::new(format!("{label}, {form}"), value, format!("{h0}, p = {}", p_value(test.p_value)), tone)
+}
+
 fn censoring(pooled: &[Observation]) -> Option<String> {
     let limit = two_sample::largest_detection_limit(pooled)?;
     let detects = pooled.iter().filter(|o| !o.nondetect && o.value < limit).count();
@@ -54,7 +77,13 @@ pub struct TestOptions {
 }
 
 /// Tests of a series against the comparison value `cs`.
-pub fn one_sample(s: &Series, source: &Source, cs: f64, options: TestOptions) -> Result<Report, String> {
+pub fn one_sample(
+    s: &Series,
+    source: &Source,
+    cs: f64,
+    options: TestOptions,
+    pick: Pick,
+) -> Result<Report, String> {
     let TestOptions { alpha, alternative } = options;
     let data = &s.observations;
     if data.len() < 2 {
@@ -69,20 +98,40 @@ pub fn one_sample(s: &Series, source: &Source, cs: f64, options: TestOptions) ->
     let mut cells = identification(s);
     cells.push(cell(cs));
     let tests = [
-        ("Student's t", "mean", one_sample::t_test(&s.detects(), cs, alternative)),
-        ("sign (exact binomial)", "median", one_sample::sign_test(data, cs, alternative)),
-        ("Wilcoxon signed-rank", "median", one_sample::signed_rank_test(data, cs, alternative)),
+        ("Student's t", "t-Test", "mean", Pick::T, one_sample::t_test(&s.detects(), cs, alternative)),
+        (
+            "sign (exact binomial)",
+            "Sign test",
+            "median",
+            Pick::Sign,
+            one_sample::sign_test(data, cs, alternative),
+        ),
+        (
+            "Wilcoxon signed-rank",
+            "Wilcoxon signed rank",
+            "median",
+            Pick::SignedRank,
+            one_sample::signed_rank_test(data, cs, alternative),
+        ),
     ];
-    for (name, what, test) in tests {
+    let mut key = vec![values_fact(s)];
+    for (name, short, what, test_pick, test) in tests {
+        let shown = pick.shows(test_pick);
         match test {
             Ok(t) => {
                 let reject = yes_no(t.rejects(alpha));
                 let form = form(alternative, what, "Cs");
-                section.row([name, &form, &num(t.statistic), &p_value(t.p_value), reject]);
+                if shown {
+                    section.row([name, &form, &num(t.statistic), &p_value(t.p_value), reject]);
+                    let what = if what == "mean" { "Mean" } else { "Median" };
+                    key.push(verdict(short, &t, alpha, alternative, what, &num(cs)));
+                }
                 cells.extend([cell(t.statistic), cell(t.p_value), reject.to_string()]);
             }
             Err(e) => {
-                section.row([name, "-", "-", "-", &format!("n/a: {e}")]);
+                if shown {
+                    section.row([name, "-", "-", "-", &format!("n/a: {e}")]);
+                }
                 cells.extend([String::new(), String::new(), String::new()]);
                 warnings.push(format!("{name}: {e}"));
             }
@@ -105,6 +154,7 @@ pub fn one_sample(s: &Series, source: &Source, cs: f64, options: TestOptions) ->
             warnings.push(warning);
         }
     }
+    sheet.key = key;
     Ok(Report { sheet, cells, warnings })
 }
 
@@ -121,6 +171,7 @@ pub fn two_sample(
     second: &Sample,
     mut headers: Vec<(&'static str, String)>,
     options: TestOptions,
+    pick: Pick,
 ) -> Result<Report, String> {
     let TestOptions { alpha, alternative } = options;
     let samples = [first, second];
@@ -144,30 +195,49 @@ pub fn two_sample(
 
     let mut cells = vec![format!("{} vs {}", first.name, second.name)];
     cells.extend([n[0], nd[0], n[1], nd[1]].map(|n| n.to_string()));
-    let mut add = |section: &mut Section, name: &str, what: &str, test: openucl_core::Result<Test>| {
-        let form = form(alternative, &format!("{what}1"), &format!("{what}2"));
-        match test {
-            Ok(t) => {
-                let reject = yes_no(t.rejects(alpha));
-                let df = t.df.map_or("normal approx.".into(), num);
-                section.row([name, &form, &num(t.statistic), &df, &p_value(t.p_value), reject]);
-                [cell(t.statistic), cell(t.df), cell(t.p_value), reject.to_string()]
+    let total = |i: usize| format!("{} detected, {} ND", n[i] - nd[i], nd[i]);
+    let mut key = vec![
+        Fact::new("Sample 1", n[0].to_string(), total(0), Tone::Plain),
+        Fact::new("Sample 2", n[1].to_string(), total(1), Tone::Plain),
+    ];
+    let mut add =
+        |section: &mut Section, name: &str, what: &str, shown: Pick, test: openucl_core::Result<Test>| {
+            let form = form(alternative, &format!("{what}1"), &format!("{what}2"));
+            let shown = pick.shows(shown);
+            match test {
+                Ok(t) => {
+                    let reject = yes_no(t.rejects(alpha));
+                    let df = t.df.map_or("normal approx.".into(), num);
+                    if shown {
+                        section.row([name, &form, &num(t.statistic), &df, &p_value(t.p_value), reject]);
+                        key.push(verdict(name, &t, alpha, alternative, "Sample 1", "sample 2"));
+                    }
+                    [cell(t.statistic), cell(t.df), cell(t.p_value), reject.to_string()]
+                }
+                Err(e) => {
+                    if shown {
+                        section.row([name, "-", "-", "-", "-", &format!("n/a: {e}")]);
+                    }
+                    warnings.push(format!("{name}: {e}"));
+                    [const { String::new() }; 4]
+                }
             }
-            Err(e) => {
-                section.row([name, "-", "-", "-", "-", &format!("n/a: {e}")]);
-                warnings.push(format!("{name}: {e}"));
-                [const { String::new() }; 4]
-            }
-        }
-    };
-    cells.extend(add(section, "Student's t (pooled)", "mean", two_sample::t_test(x, y, alternative)));
+        };
+    cells.extend(add(
+        section,
+        "Student's t (pooled)",
+        "mean",
+        Pick::T,
+        two_sample::t_test(x, y, alternative),
+    ));
     let [_, df, p, reject] =
-        add(section, "Satterthwaite t", "mean", two_sample::satterthwaite_test(x, y, alternative));
+        add(section, "Satterthwaite t", "mean", Pick::T, two_sample::satterthwaite_test(x, y, alternative));
     cells.extend([df, p, reject]);
     let [z, _, p, reject] = add(
         section,
         "Wilcoxon-Mann-Whitney",
         "sample",
+        Pick::Wmw,
         two_sample::wmw_test(&first.observations, &second.observations, alternative),
     );
     cells.extend([z, p, reject]);
@@ -175,9 +245,16 @@ pub fn two_sample(
         cells.resize(cells.len() + 6, String::new());
     } else {
         let (x, y) = (&first.observations, &second.observations);
-        let gehan = add(section, "Gehan (with NDs)", "sample", two_sample::gehan_test(x, y, alternative));
+        let gehan = add(
+            section,
+            "Gehan (with NDs)",
+            "sample",
+            Pick::Gehan,
+            two_sample::gehan_test(x, y, alternative),
+        );
         let name = "Tarone-Ware (with NDs)";
-        let tarone_ware = add(section, name, "sample", two_sample::tarone_ware_test(x, y, alternative));
+        let tarone_ware =
+            add(section, name, "sample", Pick::TaroneWare, two_sample::tarone_ware_test(x, y, alternative));
         for [z, _, p, reject] in [gehan, tarone_ware] {
             cells.extend([z, p, reject]);
         }
@@ -192,25 +269,33 @@ pub fn two_sample(
         let ties = censoring(&[&first.observations[..], &second.observations].concat()).unwrap_or_default();
         section.note(format!("WMW: {ties}; with several detection limits prefer Gehan or Tarone-Ware."));
     }
+    let shown = pick.shows(Pick::T);
     match two_sample::f_test(x, y) {
         Ok(f) => {
             let reject = yes_no(f.p_value <= alpha);
             let df = format!("{},{}", num(f.df1), num(f.df2));
             let p = format!("{} (two-sided)", p_value(f.p_value));
-            section.row(["F test (variances)", "HA: variances differ", &num(f.f), &df, &p, reject]);
+            if shown {
+                section.row(["F test (variances)", "HA: variances differ", &num(f.f), &df, &p, reject]);
+            }
             cells.extend([cell(f.f), cell(f.p_value), reject.to_string()]);
         }
         Err(e) => {
-            section.row(["F test (variances)", "-", "-", "-", "-", &format!("n/a: {e}")]);
+            if shown {
+                section.row(["F test (variances)", "-", "-", "-", "-", &format!("n/a: {e}")]);
+            }
             warnings.push(format!("F test: {e}"));
         }
     }
-    section.note("WMW uses the normal approximation with continuity and tie corrections.");
+    if pick.shows(Pick::Wmw) {
+        section.note("WMW uses the normal approximation with continuity and tie corrections.");
+    }
+    sheet.key = key;
     Ok(Report { sheet, cells, warnings })
 }
 
 /// Compares the groups of one parameter: one series per group.
-pub fn anova(groups: &[&Series], source: &Source, alpha: f64) -> Result<Report, String> {
+pub fn anova(groups: &[&Series], source: &Source, alpha: f64, pick: Pick) -> Result<Report, String> {
     let mut warnings = Vec::new();
     let mut used = Vec::new();
     for s in groups {
@@ -253,8 +338,23 @@ pub fn anova(groups: &[&Series], source: &Source, alpha: f64) -> Result<Report, 
     };
 
     let mut cells = vec![parameter.clone(), used.len().to_string(), total.to_string()];
+    let mut key =
+        vec![Fact::new("Groups", used.len().to_string(), format!("{total} observations"), Tone::Plain)];
+    let differ = |label: &str, what: &str, p: f64| {
+        let value = if p <= alpha {
+            format!("Group {what} differ")
+        } else {
+            format!("No difference shown in {what}")
+        };
+        Fact::new(label, value, format!("p = {}, alpha {level}", p_value(p)), Tone::Plain)
+    };
     let columns = ["source", "SS", "df", "MS", "F", "p (upper tail)"];
-    let section = sheet.section("one-way anova (classical)", &columns);
+    let mut hidden = Section::default();
+    let section = if pick.shows(Pick::Anova) {
+        sheet.section("one-way anova (classical)", &columns)
+    } else {
+        &mut hidden
+    };
     match Anova::compute(&values) {
         Ok(a) => {
             let line = |ss: f64, df: f64| [num(ss), num(df), num(ss / df)];
@@ -263,6 +363,9 @@ pub fn anova(groups: &[&Series], source: &Source, alpha: f64) -> Result<Report, 
             let [ss, df, ms] = line(a.ss_within, a.df_within);
             section.row(["within groups", &ss, &df, &ms, "", ""]);
             section.note(format!("H0: all group means are equal; {}.", outcome(a.p_value)));
+            if pick.shows(Pick::Anova) {
+                key.push(differ("Classical ANOVA", "means", a.p_value));
+            }
             cells.extend([cell(a.f), cell(a.p_value), yes_no(a.p_value <= alpha).to_string()]);
         }
         Err(e) => {
@@ -275,12 +378,20 @@ pub fn anova(groups: &[&Series], source: &Source, alpha: f64) -> Result<Report, 
         section.note(format!("ANOVA uses the detected values only: {nd} nondetects are left out."));
     }
     let columns = ["statistic", "value", "df", "p (upper tail)"];
-    let section = sheet.section("kruskal-wallis (nonparametric)", &columns);
+    let mut hidden = Section::default();
+    let section = if pick.shows(Pick::KruskalWallis) {
+        sheet.section("kruskal-wallis (nonparametric)", &columns)
+    } else {
+        &mut hidden
+    };
     let observations: Vec<_> = used.iter().map(|s| s.observations.clone()).collect();
     match KruskalWallis::compute(&observations) {
         Ok(k) => {
             section.row(["H (tie corrected)", &num(k.h), &num(k.df), &p_value(k.p_value)]);
             section.note(format!("H0: all group locations are equal; {}.", outcome(k.p_value)));
+            if pick.shows(Pick::KruskalWallis) {
+                key.push(differ("Kruskal-Wallis", "locations", k.p_value));
+            }
             cells.extend([cell(k.h), cell(k.p_value), yes_no(k.p_value <= alpha).to_string()]);
         }
         Err(e) => {
@@ -291,5 +402,6 @@ pub fn anova(groups: &[&Series], source: &Source, alpha: f64) -> Result<Report, 
     if let Some(ties) = censoring(&observations.concat()) {
         section.note(format!("{ties}, as in the Wilcoxon-Mann-Whitney test (TG section 9.3)."));
     }
+    sheet.key = key;
     Ok(Report { sheet, cells, warnings })
 }
