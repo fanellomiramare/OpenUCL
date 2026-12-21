@@ -204,12 +204,12 @@ not have them.
 - **Mann-Kendall with repeated times**. Two measurements at the same time should count 0
   in S. ProUCL sorts by time and then by increasing value, so each such pair counts +1,
   pushing S towards an upward trend. MW-28 against Time (days)-6, three repeated times:
-  S = −133 and z = −5.000 instead of −136 and −5.114. OpenUCL does not read a time column
-  yet (it uses the row order); when it does, such pairs will count 0.
+  S = −133 and z = −5.000 instead of −136 and −5.114. OpenUCL counts such pairs 0 when
+  a time column is given (`--time-col`, or the time column in the window).
 - **Theil-Sen confidence interval of the slope**. The upper limit is the M2-th ordered
   slope; Gilbert (1987), the source of the method, takes the (M2 + 1)-th, so the interval
   is one rank too narrow (42.16 instead of 42.92 on Val-A-miss). The Technical Guide also
-  writes M2. OpenUCL does not compute this interval yet; it will follow Gilbert.
+  writes M2. OpenUCL follows Gilbert.
 - **Wilcoxon-Mann-Whitney with nondetects, printed SD(U)**. "SD(U) - Adj ties" corrects
   for the ties among the detected values only, while z is computed with the standard
   deviation corrected for every tie, including the block of values below the largest

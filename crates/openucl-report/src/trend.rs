@@ -37,7 +37,7 @@ pub fn report(s: &Series, source: &Source, alpha: f64, pick: Pick) -> Result<Rep
     let mut sheet =
         Sheet::new(title, vec![("input", source.to_string()), series_header(s), ("options", confidence)]);
     let order = if s.times.is_empty() {
-        "no time column: the rows are taken in file order, at times 0, 1, 2..."
+        "no time column: the rows are taken in file order, at times 0, 1, 2 and so on"
     } else {
         "in the order of the time column; values at the same time are not compared by Mann-Kendall"
     };
