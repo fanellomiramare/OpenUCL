@@ -12,10 +12,17 @@ use openucl_data::{Cell, Table, TableOptions};
 
 use document::{Document, base_name, display, unique_name};
 
-const GREEN: Color32 = Color32::from_rgb(0x1b, 0x6e, 0x53);
-const RED: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
-const LINE: Color32 = Color32::from_rgb(0xdd, 0xe3, 0xe0);
-const HEAD: Color32 = Color32::from_rgb(0xee, 0xf2, 0xf0);
+/// The light shade or the dark one, after the theme in use.
+fn shade(ui: &Ui, light: [u8; 3], dark: [u8; 3]) -> Color32 {
+    let [r, g, b] = if ui.visuals().dark_mode { dark } else { light };
+    Color32::from_rgb(r, g, b)
+}
+fn green(ui: &Ui) -> Color32 {
+    shade(ui, [0x1b, 0x6e, 0x53], [0x5c, 0xcf, 0x9f])
+}
+fn red(ui: &Ui) -> Color32 {
+    shade(ui, [0xb0, 0x20, 0x20], [0xff, 0x70, 0x70])
+}
 /// Menus that are always there; their commands arrive in the next stages.
 const LATER_MENUS: [&str; 5] =
     ["Stats/Sample Sizes", "Graphs", "Statistical Tests", "Upper Limits/BTVs", "UCLs/EPCs"];
@@ -284,6 +291,18 @@ impl App {
             });
             ui.menu_button("Edit", |ui| {
                 ui.add_enabled(false, Button::new("Editing the grid comes in stage G5"));
+                ui.separator();
+                ui.menu_button("Configure Display", |ui| {
+                    ui.weak("Theme");
+                    let mut theme = ui.ctx().options(|o| o.theme_preference);
+                    let before = theme;
+                    ui.radio_value(&mut theme, ThemePreference::System, "Same as the system");
+                    ui.radio_value(&mut theme, ThemePreference::Light, "Light");
+                    ui.radio_value(&mut theme, ThemePreference::Dark, "Dark");
+                    if theme != before {
+                        ui.ctx().set_theme(theme);
+                    }
+                });
             });
             for title in LATER_MENUS {
                 ui.menu_button(title, |ui| {
@@ -325,7 +344,7 @@ impl App {
                         action = Some(Action::Close(vec![i]));
                     }
                     if document.modified {
-                        ui.label(RichText::new("●").color(GREEN)).on_hover_text("Changes not saved");
+                        ui.label(RichText::new("●").color(green(ui))).on_hover_text("Changes not saved");
                     }
                     let label = ui.selectable_label(self.selected == Some(i), &document.name);
                     let label = match &document.path {
@@ -383,7 +402,7 @@ impl App {
         title(ui, "Log");
         ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
             for entry in &self.log {
-                let color = if entry.error { RED } else { GREEN };
+                let color = if entry.error { red(ui) } else { green(ui) };
                 ui.label(RichText::new(format!("{}  {}", entry.time, entry.text)).color(color).size(12.5));
             }
         });
@@ -432,7 +451,7 @@ impl App {
                         None
                     };
                     if let Some(problem) = problem {
-                        ui.colored_label(RED, problem);
+                        ui.colored_label(red(ui), problem);
                     }
                     ui.label("The file on disk keeps its name.");
                     ui.horizontal(|ui| {
@@ -453,7 +472,7 @@ impl App {
                     ui.heading("Changes not saved");
                     ui.label(if unsaved.len() == 1 { "This document has changes not saved:" } else { "These documents have changes not saved:" });
                     for name in &unsaved {
-                        ui.label(RichText::new(format!("● {name}")).color(GREEN));
+                        ui.label(RichText::new(format!("● {name}")).color(green(ui)));
                     }
                     ui.horizontal(|ui| {
                         if unsaved.len() == 1 && ui.button("Save…").clicked() {
@@ -486,7 +505,7 @@ impl App {
                     });
                 }
                 Dialog::Error { title, text } => {
-                    ui.heading(RichText::new(title.as_str()).color(RED));
+                    ui.heading(RichText::new(title.as_str()).color(red(ui)));
                     ui.label(text.as_str());
                     if ui.button("OK").clicked() {
                         keep = false;
@@ -528,7 +547,7 @@ enum Action {
 
 fn title(ui: &mut Ui, text: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(text).strong().color(GREEN));
+    ui.label(RichText::new(text).strong().color(green(ui)));
     ui.separator();
 }
 
@@ -541,8 +560,13 @@ fn size(table: &Table) -> String {
 /// Background and border of a grid cell.
 fn cell_frame(ui: &mut Ui, head: bool) {
     let rect = ui.max_rect().expand2(vec2(4.0, 2.0));
-    let fill = if head { HEAD } else { Color32::WHITE };
-    ui.painter().rect(rect, 0.0, fill, Stroke::new(1.0, LINE), StrokeKind::Middle);
+    let fill = if head {
+        shade(ui, [0xee, 0xf2, 0xf0], [0x2c, 0x33, 0x30])
+    } else {
+        shade(ui, [0xff; 3], [0x1e, 0x22, 0x20])
+    };
+    let line = shade(ui, [0xdd, 0xe3, 0xe0], [0x3c, 0x44, 0x41]);
+    ui.painter().rect(rect, 0.0, fill, Stroke::new(1.0, line), StrokeKind::Middle);
 }
 
 fn grid(ui: &mut Ui, document: &Document) {
@@ -651,23 +675,32 @@ fn fonts(ctx: &Context) {
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: ViewportBuilder::default().with_inner_size([1200.0, 780.0]).with_drag_and_drop(true),
+        // The same settings folder (theme, window size) for every version.
+        viewport: ViewportBuilder::default()
+            .with_app_id("OpenUCL")
+            .with_inner_size([1200.0, 780.0])
+            .with_drag_and_drop(true),
         ..Default::default()
     };
     eframe::run_native(
         &format!("OpenUCL {}", env!("CARGO_PKG_VERSION")),
         options,
         Box::new(|cc| {
-            cc.egui_ctx.set_theme(Theme::Light);
+            // The theme is the system's, or the one chosen in Edit → Configure Display last time.
             fonts(&cc.egui_ctx);
             cc.egui_ctx.all_styles_mut(|style| {
-                let visuals = &mut style.visuals;
-                visuals.panel_fill = Color32::from_rgb(0xfa, 0xfb, 0xfa);
-                visuals.selection.bg_fill = Color32::from_rgb(0xd3, 0xec, 0xe2);
-                visuals.selection.stroke.color = GREEN;
                 for text in style.text_styles.values_mut() {
                     text.size = 13.5;
                 }
+            });
+            cc.egui_ctx.style_mut_of(Theme::Light, |style| {
+                style.visuals.panel_fill = Color32::from_rgb(0xfa, 0xfb, 0xfa);
+                style.visuals.selection.bg_fill = Color32::from_rgb(0xd3, 0xec, 0xe2);
+                style.visuals.selection.stroke.color = Color32::from_rgb(0x1b, 0x6e, 0x53);
+            });
+            cc.egui_ctx.style_mut_of(Theme::Dark, |style| {
+                style.visuals.selection.bg_fill = Color32::from_rgb(0x1f, 0x4a, 0x3b);
+                style.visuals.selection.stroke.color = Color32::from_rgb(0x5c, 0xcf, 0x9f);
             });
             let mut app = App::default();
             app.log(false, format!("OpenUCL {} started", env!("CARGO_PKG_VERSION")));

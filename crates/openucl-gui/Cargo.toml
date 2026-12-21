@@ -8,7 +8,7 @@ repository.workspace = true
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit", "clipboard", "x11", "wayland"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit", "clipboard", "x11", "wayland", "persistence"] }
 egui_extras = "0.38"
 openucl-data = { path = "../openucl-data" }
 rfd = "0.17"
