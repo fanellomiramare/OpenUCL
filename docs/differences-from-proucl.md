@@ -255,6 +255,24 @@ Stats/Sample Sizes → Imputed NDs using ROS Methods adds a column per variable:
   nondetects, against the advice of the User Guide (2.2); gamma values raised to 0.01 (all
   16 nondetects of Zn in Alluvial Fan); normal values of zero or less.
 
+## Differences in the graphs
+
+Examples and a full comparison: [Graphs](graphs.md).
+
+- **Box plots use the quartiles of General Statistics** (R's type 7). ProUCL's come from its charting
+  component, whose rule the User Guide leaves undocumented, and can differ from its own
+  sheets: for Zn in Basin Trough (Zn-Cu-two-zones-NDs) Q3 is 28.75 in OpenUCL and about 30 on
+  ProUCL's graph, so the upper whisker ends at 50 instead of 60.
+- **The scale can start logarithmic**, when the largest value is more than 100 times the
+  smallest. ProUCL's is linear. OpenUCL says so beside the graph, and one click changes it.
+- **Every value is drawn** on a box plot, and nondetects are told apart in every graph. With several
+  variables together, each has its own largest detection limit.
+- **No "Multiple" commands.** The same command draws a variable, its groups and all the variables
+  chosen, in one document.
+- **Q-Q plots have ProUCL's plotting positions** (Blom for normal and lognormal, (i − 0.5)/n with
+  k\* for gamma) and the same R, with a 95% band added.
+- **Files** are PNG at 300 dpi and SVG. ProUCL saves .bmp only.
+
 ## Where the Technical Guide and the ProUCL program disagree
 
 OpenUCL follows the program in these cases:

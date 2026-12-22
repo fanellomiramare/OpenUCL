@@ -325,6 +325,7 @@ impl Table {
                     missing: 0,
                     left_out: 0,
                     times: Vec::new(),
+                    rows: Vec::new(),
                 }));
                 series.len() - values.len()
             });
@@ -376,6 +377,7 @@ impl Table {
                     target.times.push(t);
                 }
                 target.observations.push(observation);
+                target.rows.push(row + 1);
             }
         }
         Ok((series, notes))

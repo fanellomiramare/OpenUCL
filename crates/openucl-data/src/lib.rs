@@ -37,6 +37,9 @@ pub struct Series {
     pub left_out: usize,
     /// The time of each observation, from a time column; empty without one.
     pub times: Vec<f64>,
+    /// The row of each observation in the table, from 1; empty for a packed file, where the
+    /// series is one row.
+    pub rows: Vec<usize>,
 }
 
 impl Series {

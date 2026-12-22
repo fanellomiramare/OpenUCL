@@ -96,6 +96,11 @@ pub fn quantile(p: f64) -> f64 {
     if q < 0.0 { -z } else { z }
 }
 
+/// Standard normal density.
+pub fn density(z: f64) -> f64 {
+    (-z * z / 2.0).exp() / std::f64::consts::TAU.sqrt()
+}
+
 /// Standard normal CDF Φ(z).
 pub fn cdf(z: f64) -> f64 {
     0.5 * erfc(-z / 2f64.sqrt())

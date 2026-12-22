@@ -5,6 +5,7 @@
 
 mod analysis;
 mod document;
+mod graphs;
 mod grid;
 mod results;
 
@@ -13,10 +14,12 @@ use std::path::{Path, PathBuf};
 use eframe::egui::*;
 use openucl_data::{Imputed, Model, Table, packed};
 
-use analysis::{Analysis, Answer, Job, ModuleDialog};
-use document::{Content, Document, base_name, unique_name};
+use analysis::{Analysis, Answer, Job, ModuleDialog, Work};
+use document::{Content, Document, Format, base_name, unique_name};
+use graphs::Graphs;
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
+use openucl_report::graph::Kind;
 use openucl_report::ucl::UclOptions;
 use openucl_report::{Focus, Pick, Source};
 
@@ -228,17 +231,18 @@ impl App {
                     None => stem,
                 }
             }
+            Content::Graphs(_) => return self.export(index, Format::Png),
             // "UCL · Zn · data.xls" → "UCL - Zn - data"
             Content::Results(_) => {
                 let name = document.name.replace(" · ", " - ");
                 let name =
                     name.strip_suffix(".xls").or(name.strip_suffix(".xlsx")).unwrap_or(&name).to_string();
-                name.chars().map(|c| if "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect()
+                file_name(&name)
             }
         };
         let other = match &document.content {
             Content::Data(_) => ("CSV, comma-separated (.csv)", "csv"),
-            Content::Results(_) => ("Text, as the command line writes it (.txt)", "txt"),
+            _ => ("Text, as the command line writes it (.txt)", "txt"),
         };
         let mut dialog = rfd::FileDialog::new()
             .add_filter("Excel workbook (.xlsx)", &["xlsx"])
@@ -249,6 +253,29 @@ impl App {
         }
         if let Some(path) = dialog.save_file() {
             self.write(index, path);
+        }
+    }
+
+    /// The graph shown, as a picture. The document holds other graphs, so it keeps its name.
+    fn export(&mut self, index: usize, first: Format) {
+        let Content::Graphs(graphs) = &self.documents[index].content else { return };
+        let mut filters = [("PNG picture, 300 dpi (.png)", "png"), ("SVG drawing (.svg)", "svg")];
+        if first == Format::Svg {
+            filters.reverse();
+        }
+        let name = format!("{}.{}", file_name(&graphs.file_stem()), filters[0].1);
+        let mut dialog = rfd::FileDialog::new().set_file_name(name);
+        for (text, extension) in filters {
+            dialog = dialog.add_filter(text, &[extension]);
+        }
+        if let Some(path) = dialog.save_file() {
+            match document::save(&self.documents[index].content, None, &path) {
+                Ok(()) => {
+                    self.documents[index].modified = false;
+                    self.log(false, format!("Saved {}", path.display()));
+                }
+                Err(e) => self.fail("Not saved", e),
+            }
         }
     }
 
@@ -369,7 +396,7 @@ impl App {
         let Some((index, table)) = data else {
             let text = match self.selected {
                 Some(i) => format!(
-                    "{} holds results, not data. Select a data document in the panel on the left.",
+                    "{} does not hold data. Select a data document in the panel on the left.",
                     self.documents[i].name
                 ),
                 None => "Open a data file first (File → Open).".to_string(),
@@ -399,6 +426,9 @@ impl App {
     }
 
     fn compute(&mut self, dialog: &ModuleDialog, choices: analysis::Choices, ctx: &Context) {
+        if let Analysis::Graph(kind) = choices.analysis {
+            return self.draw_graphs(kind, dialog, &choices);
+        }
         if self.job.is_some() {
             let text = "Another computation is running: wait for it, or cancel it, then compute again.";
             return self.fail("Busy", text.into());
@@ -432,12 +462,38 @@ impl App {
             Analysis::OneSample { .. } => self.one_sample = Some(choices.analysis),
             Analysis::TwoSample { .. } => self.two_sample = Some(choices.analysis),
             Analysis::Trend { .. } => self.trend = Some(choices.analysis),
-            Analysis::Stats { .. } | Analysis::Anova { .. } | Analysis::Ros(_) => {}
+            Analysis::Stats { .. } | Analysis::Anova { .. } | Analysis::Ros(_) | Analysis::Graph(_) => {}
         }
         let name = dialog.document_name();
         self.log(false, format!("Computing {name}: {}", count(series.len())));
-        let digits = if self.full_precision { openucl_report::FULL_PRECISION } else { 6 };
-        self.job = Some(analysis::start(name, series, source, &choices, digits, ctx.clone()));
+        self.job = Some(analysis::start(name, series, source, &choices, self.digits(), ctx.clone()));
+    }
+
+    /// A new document with the graphs; they take no time, so nothing runs beside the window.
+    fn draw_graphs(&mut self, kind: Kind, dialog: &ModuleDialog, choices: &analysis::Choices) {
+        let document = &self.documents[dialog.document];
+        let Some(table) = document.table() else { return };
+        let series = match analysis::series(table, choices) {
+            Ok(series) => series,
+            Err(e) => return self.fail("Cannot draw", e),
+        };
+        let groups = |(name, work)| if let Work::Groups(all) = work { Some((name, all)) } else { None };
+        let mut file = document.name.clone();
+        if document.modified {
+            file += " (changed in OpenUCL, not saved)";
+        }
+        let variables = series.into_iter().filter_map(groups).collect();
+        let (by, ignored) = (choices.group.clone(), dialog.ignores_nondetects());
+        let graphs = Graphs::new(kind, file, by, ignored, self.digits(), variables);
+        let name = unique_name(&dialog.document_name(), self.documents.iter().map(|d| d.name.as_str()));
+        let n = graphs.count();
+        self.log(false, format!("{name} drawn: {n} graph{}", if n == 1 { "" } else { "s" }));
+        self.documents.push(Document::new(name, None, None, Content::Graphs(Box::new(graphs)), true));
+        self.selected = Some(self.documents.len() - 1);
+    }
+
+    fn digits(&self) -> usize {
+        if self.full_precision { openucl_report::FULL_PRECISION } else { 6 }
     }
 
     /// Adds the columns of imputed nondetects to the data they come from.
@@ -644,8 +700,19 @@ impl App {
                 later(ui, "DQOs");
             });
             ui.menu_button("Graphs", |ui| {
-                for name in ["Box Plot", "Histogram", "Q-Q Plots"] {
-                    later(ui, name);
+                let kinds = [
+                    ("Box Plot", Kind::BoxPlot),
+                    ("Histogram", Kind::Histogram),
+                    ("Q-Q Plots", Kind::QqPlot),
+                ];
+                for (name, kind) in kinds {
+                    ui.menu_button(name, |ui| {
+                        for (title, nondetects) in both {
+                            if ui.button(format!("{title}…")).clicked() {
+                                self.ask(Analysis::Graph(kind), Focus::All, nondetects);
+                            }
+                        }
+                    });
                 }
             });
             ui.menu_button("Statistical Tests", |ui| {
@@ -836,8 +903,6 @@ impl App {
                         };
                         item(ui, true, "Save", Action::Save(i));
                         item(ui, true, "Save As…", Action::SaveAs(i));
-                        ui.add_enabled(false, Button::new("Export…"))
-                            .on_disabled_hover_text("For sheets and graphs, from stage G2");
                         ui.separator();
                         item(ui, true, "Rename…", Action::Rename(i));
                         item(ui, true, "Duplicate", Action::Duplicate(i));
@@ -1033,6 +1098,11 @@ enum Action {
     Close(Vec<usize>),
 }
 
+/// Without the characters that a file name cannot have.
+fn file_name(text: &str) -> String {
+    text.chars().map(|c| if "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect()
+}
+
 fn title(ui: &mut Ui, text: &str) {
     ui.add_space(4.0);
     ui.label(RichText::new(text).strong().color(green(ui)));
@@ -1081,10 +1151,14 @@ impl App {
         CentralPanel::default().show(ui, |ui| {
             self.progress(ui);
             let active = self.dialog.is_none();
+            let mut graph_action = None;
             match self.selected.and_then(|i| self.documents.get_mut(i)) {
                 Some(Document { content: Content::Results(results), name, path, .. }) => {
                     let saved = path.as_ref().map(|p| format!("Saved as {}", p.display()));
                     results::show(ui, name, saved.as_deref(), results);
+                }
+                Some(Document { content: Content::Graphs(graphs), name, .. }) => {
+                    graph_action = graphs::show(ui, name, graphs);
                 }
                 Some(document) => {
                     for text in grid::show(ui, document, active) {
@@ -1097,6 +1171,17 @@ impl App {
                     ui.centered_and_justified(|ui| ui.weak(text));
                 }
             }
+            match (graph_action, self.selected) {
+                (Some(graphs::Action::Export(format)), Some(i)) => self.export(i, format),
+                (Some(graphs::Action::Copy), Some(i)) => {
+                    let Content::Graphs(graphs) = &self.documents[i].content else { return };
+                    match graphs::copy(ui.ctx(), graphs) {
+                        Ok(()) => self.log(false, "Graph copied: paste it in a report"),
+                        Err(e) => self.fail("Not copied", e),
+                    }
+                }
+                _ => {}
+            }
         });
         self.dialogs(&ctx);
     }
@@ -1104,13 +1189,36 @@ impl App {
 
 /// Segoe UI where Windows has it; egui's own fonts elsewhere.
 fn fonts(ctx: &Context) {
-    let Ok(bytes) = std::fs::read("C:/Windows/Fonts/segoeui.ttf") else { return };
+    let Some(bytes) = graphs::font() else { return };
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert("ui".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
     if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
         family.insert(0, "ui".into());
     }
     ctx.set_fonts(fonts);
+}
+
+/// The letters and the colours of the window.
+fn style(ctx: &Context) {
+    fonts(ctx);
+    ctx.all_styles_mut(|style| {
+        for (kind, text) in &mut style.text_styles {
+            text.size = match kind {
+                TextStyle::Heading => 18.0,
+                TextStyle::Small => 11.5,
+                _ => 13.5,
+            };
+        }
+    });
+    ctx.style_mut_of(Theme::Light, |style| {
+        style.visuals.panel_fill = Color32::from_rgb(0xfa, 0xfb, 0xfa);
+        style.visuals.selection.bg_fill = Color32::from_rgb(0xd3, 0xec, 0xe2);
+        style.visuals.selection.stroke.color = Color32::from_rgb(0x1b, 0x6e, 0x53);
+    });
+    ctx.style_mut_of(Theme::Dark, |style| {
+        style.visuals.selection.bg_fill = Color32::from_rgb(0x1f, 0x4a, 0x3b);
+        style.visuals.selection.stroke.color = Color32::from_rgb(0x5c, 0xcf, 0x9f);
+    });
 }
 
 /// Where the Full Precision choice is kept between sessions.
@@ -1130,25 +1238,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             // The theme is the system's, or the one chosen in Edit → Configure Display last time.
-            fonts(&cc.egui_ctx);
-            cc.egui_ctx.all_styles_mut(|style| {
-                for (kind, text) in &mut style.text_styles {
-                    text.size = match kind {
-                        TextStyle::Heading => 18.0,
-                        TextStyle::Small => 11.5,
-                        _ => 13.5,
-                    };
-                }
-            });
-            cc.egui_ctx.style_mut_of(Theme::Light, |style| {
-                style.visuals.panel_fill = Color32::from_rgb(0xfa, 0xfb, 0xfa);
-                style.visuals.selection.bg_fill = Color32::from_rgb(0xd3, 0xec, 0xe2);
-                style.visuals.selection.stroke.color = Color32::from_rgb(0x1b, 0x6e, 0x53);
-            });
-            cc.egui_ctx.style_mut_of(Theme::Dark, |style| {
-                style.visuals.selection.bg_fill = Color32::from_rgb(0x1f, 0x4a, 0x3b);
-                style.visuals.selection.stroke.color = Color32::from_rgb(0x5c, 0xcf, 0x9f);
-            });
+            style(&cc.egui_ctx);
             let full_precision =
                 cc.storage.and_then(|s| s.get_string(FULL_PRECISION_KEY)).is_some_and(|v| v == "true");
             let mut app = App { full_precision, ..App::default() };
@@ -1170,14 +1260,32 @@ mod tests {
         ctx: Context,
         time: f64,
         app: App,
+        height: f32,
+        letters: ColorImage,
     }
 
     impl Screen {
+        fn new() -> Self {
+            Self {
+                ctx: Context::default(),
+                time: 0.0,
+                app: App::default(),
+                height: 780.0,
+                letters: ColorImage::default(),
+            }
+        }
+
+        fn draw(&mut self, input: RawInput) -> FullOutput {
+            let mut output = self.ctx.run_ui(input, |ui| self.app.draw(ui));
+            graphs::keep_letters(&mut output.textures_delta, &mut self.letters);
+            output
+        }
+
         fn frame(&mut self, events: Vec<Event>) -> Vec<(String, Pos2)> {
             self.time += 0.1;
-            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 780.0)));
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, self.height)));
             let input = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
-            let output = self.ctx.run_ui(input, |ui| self.app.draw(ui));
+            let output = self.draw(input);
             let texts = output.shapes.into_iter().filter_map(|s| match s.shape {
                 Shape::Text(t) => Some((t.galley.text().to_string(), t.pos)),
                 _ => None,
@@ -1212,7 +1320,7 @@ mod tests {
         let rows = ["<5", "8", "12", "20", "<3", "7", "9", "11"];
         let rows = rows.iter().enumerate().map(|(i, zn)| row(zn, if i < 4 { "A" } else { "B" })).collect();
         let table = Table { columns: vec!["Zn".into(), "Zone".into()], rows, short_rows: vec![] };
-        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        let mut screen = Screen::new();
         let document = Document::new("a.csv".into(), None, None, Content::Data(table.clone()), false);
         screen.app.documents.push(document);
         screen.app.selected = Some(0);
@@ -1241,6 +1349,99 @@ mod tests {
         assert!(!screen.app.documents[0].modified);
     }
 
+    /// The titles of the options, each with its own choices under it.
+    const GROUPS: [(&str, &[&str]); 9] = [
+        ("Distribution", &["Normal", "Gamma", "Lognormal"]),
+        ("Scale", &["Linear", "Logarithmic"]),
+        ("Bins", &[]),
+        ("Fitted curve", &["None", "Normal", "Gamma", "Lognormal"]),
+        ("Show", &[]),
+        ("Nondetects", &["At the detection limit", "At half of it (DL/2)", "Not shown"]),
+        ("Reference lines", &["+ Add a line"]),
+        ("Background", &["White", "Dark"]),
+        ("Export", &["PNG…"]),
+    ];
+
+    /// From the menu to the graph and its options, which never leave their title: one column,
+    /// every choice under its own title and before the next one.
+    #[test]
+    fn graphs_are_drawn_and_their_options_stay_together() {
+        for (menu, expected) in [("Box Plot", 6), ("Histogram", 7), ("Q-Q Plots", 6)] {
+            let mut screen = open_packed("graphs.csv");
+            // Tall enough for every option; in a lower window they scroll.
+            screen.height = 1000.0;
+            for text in ["Graphs", menu, "With NDs…"] {
+                screen.click(text);
+            }
+            let shown = screen.frame(vec![]);
+            assert!(
+                shown.iter().any(|(t, _)| t.starts_with("Draws 2 graphs, each with the 3 groups of point")),
+                "{shown:?}"
+            );
+            assert!(!shown.iter().any(|(t, _)| t.starts_with("3 ·")), "the options are beside the graph");
+            screen.click("Draw");
+            assert!(screen.app.job.is_none() && screen.app.documents.len() == 2);
+            screen.frame(vec![]);
+            let shown = screen.frame(vec![]);
+            assert!(shown.iter().any(|(t, _)| t == "TCE · all groups"), "{shown:?}");
+            // The panel is on the right of everything else.
+            let left = shown.iter().find(|(t, _)| t == "Show").expect("the options").1.x;
+            let panel: Vec<&(String, Pos2)> = shown.iter().filter(|(_, p)| p.x >= left - 1.0).collect();
+            let title = |t: &str| GROUPS.iter().find(|(name, _)| *name == t);
+            let mut found = 0;
+            for (i, (text, at)) in panel.iter().enumerate() {
+                let Some((_, choices)) = title(text) else { continue };
+                found += 1;
+                assert!((at.x - left).abs() < 1.0, "{text} is not in the column");
+                let own = panel[i + 1..].iter().take_while(|(t, _)| title(t).is_none());
+                let own: Vec<&&(String, Pos2)> = own.collect();
+                let mut above = at.y;
+                for choice in *choices {
+                    let (_, p) = own.iter().find(|(t, _)| t == choice).expect("under its own title");
+                    assert!(p.y > above && p.x < left + 40.0, "{choice} of {text}");
+                    above = p.y;
+                }
+            }
+            assert_eq!(found, expected, "{menu}: {panel:?}");
+        }
+    }
+
+    #[test]
+    fn a_choice_changes_the_graph_at_once() {
+        let mut screen = open_packed("look.csv");
+        for text in ["Graphs", "Box Plot", "With NDs…", "Draw"] {
+            screen.click(text);
+        }
+        let has = |screen: &mut Screen, text: &str| screen.frame(vec![]).iter().any(|(t, _)| t == text);
+        assert!(has(&mut screen, "nondetects at their detection limit"));
+        screen.click("Not shown");
+        assert!(has(&mut screen, "nondetects not shown"));
+        screen.click("Logarithmic");
+        assert!(has(&mut screen, "TCE (log scale)"));
+        screen.click("PCE · all groups");
+        assert!(has(&mut screen, "PCE (log scale)"));
+        screen.click("+ Add a line");
+        screen.click("Value");
+        screen.frame(vec![Event::Text("5".into())]);
+        assert!(has(&mut screen, "Reference line"));
+        let path = std::env::temp_dir().join(format!("openucl-{}.svg", std::process::id()));
+        let file = |screen: &Screen| {
+            document::save(&screen.app.documents[1].content, None, &path).unwrap();
+            std::fs::read_to_string(&path).unwrap()
+        };
+        assert!(file(&screen).contains("PCE by point"));
+        // The background is a choice of the graph: the theme of the window does not change it.
+        let dark = "fill=\"#191919\"/>";
+        screen.ctx.set_theme(Theme::Dark);
+        screen.frame(vec![]);
+        assert!(!file(&screen).contains(dark));
+        screen.ctx.set_theme(Theme::Light);
+        screen.click("Dark");
+        assert!(file(&screen).contains(dark));
+        std::fs::remove_file(&path).unwrap();
+        assert!(document::save(&screen.app.documents[1].content, None, "a.xlsx".as_ref()).is_err());
+    }
+
     /// Three wells, two parameters, and one row to correct.
     const PACKED: &str = "point;parameter;values\n\
         1.10;TCE;\"0.5;1.2;0.8;<0.5;2.1;3.3;1.9;2.4\"\n\
@@ -1250,10 +1451,60 @@ mod tests {
         1.1;PCE;\"<0.7;0.9;1.4;1.1;0.8;1.6\"\n\
         W3;PCE;\"12.0;15.5\"\n";
 
+    /// The pictures of the window in docs/graphs.md: the program itself, drawn without a window.
+    /// See `docs_pictures` in graphs.rs, which makes the others.
+    #[test]
+    #[ignore = "writes docs/images from the ProUCL sample files (PROUCL_DATA)"]
+    fn docs_pictures_of_the_window() {
+        let folder = std::env::var("PROUCL_DATA").expect("PROUCL_DATA is the folder of the sample files");
+        let file = "Zn-Cu-two-zones-NDs.xls";
+        let table =
+            Table::read(&Path::new(&folder).join(file), &openucl_data::TableOptions::default()).unwrap();
+        let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/images");
+        let mut screen = Screen::new();
+        style(&screen.ctx);
+        // As sharp as on a screen at 150%.
+        screen.ctx.set_pixels_per_point(1.5);
+        screen.ctx.set_theme(Theme::Light);
+        screen.height = 860.0;
+        screen.app.documents.push(Document::new(file.into(), None, None, Content::Data(table), false));
+        screen.app.selected = Some(0);
+        screen.frame(vec![]);
+        let save = |screen: &mut Screen, name: &str| {
+            screen.frame(vec![Event::PointerGone]);
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, screen.height)));
+            // Long after the last click: the animations are over.
+            screen.time += 5.0;
+            let input = RawInput { screen_rect, time: Some(screen.time), ..Default::default() };
+            let output = screen.draw(input);
+            let background = screen.ctx.global_style().visuals.panel_fill;
+            let picture = graphs::raster(&screen.ctx, output, &screen.letters, background);
+            std::fs::write(images.join(name), graphs::png(&picture).unwrap()).unwrap();
+        };
+        for text in ["Graphs", "Box Plot", "With NDs…", "Select all", "No groups", "Zone: 2"] {
+            screen.click(text);
+        }
+        save(&mut screen, "window-dialog.png");
+        screen.click("Draw");
+        screen.click("Zn · all groups");
+        save(&mut screen, "window-box-plot.png");
+        screen.click(file);
+        for text in ["Graphs", "Histogram", "With NDs…", "Select all", "No groups", "Zone: 2", "Draw"] {
+            screen.click(text);
+        }
+        for text in ["Zn · all groups", "Lognormal"] {
+            screen.click(text);
+        }
+        save(&mut screen, "window-histogram.png");
+        // The theme of the window leaves the graph white.
+        screen.ctx.set_theme(Theme::Dark);
+        save(&mut screen, "window-dark.png");
+    }
+
     fn open_packed(file: &str) -> Screen {
         let path = std::env::temp_dir().join(format!("openucl-{}-{file}", std::process::id()));
         std::fs::write(&path, PACKED).unwrap();
-        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        let mut screen = Screen::new();
         screen.app.open(path.clone());
         std::fs::remove_file(path).unwrap();
         screen.frame(vec![]);
@@ -1374,7 +1625,7 @@ mod tests {
 
     #[test]
     fn a_new_document_is_typed_and_computed() {
-        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        let mut screen = Screen::new();
         screen.frame(vec![]);
         screen.click("File");
         screen.click("New");

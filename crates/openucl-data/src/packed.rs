@@ -145,7 +145,8 @@ fn parse_row(fields: &[String], value_separator: Option<char>) -> std::result::R
         }
     }
     let times = Vec::new();
-    Ok(Series { point: point.into(), parameter: parameter.into(), observations, missing, left_out, times })
+    let (point, parameter) = (point.into(), parameter.into());
+    Ok(Series { point, parameter, observations, missing, left_out, times, rows: Vec::new() })
 }
 
 /// `<DL` is a nondetect; an empty token, NA, ND, NaN or 1E31 and over is a missing value (None).

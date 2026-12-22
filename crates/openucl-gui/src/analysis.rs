@@ -1,4 +1,4 @@
-//! The modules of the UCLs/EPCs and Upper Limits/BTVs menus: the variables of a table, the
+//! The modules of the menus: the variables of a table, the
 //! dialog that chooses them, and the computation, which runs beside the window so that the
 //! window stays usable.
 
@@ -13,6 +13,7 @@ use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
 use openucl_data::{Imputed, Model, Reading, Selection, Series, Table};
+use openucl_report::graph::Kind;
 use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::parallel::in_parallel;
 use openucl_report::ucl::{self, UclOptions};
@@ -61,12 +62,14 @@ pub enum Analysis {
     },
     /// Imputed nondetects: new columns of the data, not a result.
     Ros(Model),
+    /// Graphs: a document of their own.
+    Graph(Kind),
 }
 
 /// What one result is computed from.
 pub enum Work {
     One(Series),
-    /// The groups of one variable, for ANOVA.
+    /// The groups of one variable, for ANOVA and the graphs.
     Groups(Vec<Series>),
     Pair(Sample, Sample),
 }
@@ -166,6 +169,9 @@ impl Analysis {
             Analysis::TwoSample { test, .. } => format!("Two samples · {}", test_name(test)),
             Analysis::Anova { test } => format!("One-way ANOVA · {}", test_name(test)),
             Analysis::Trend { test, .. } => format!("Trend · {}", test_name(test)),
+            Analysis::Graph(kind) => {
+                format!("Graphs · {}", kind.label().to_lowercase().replace("q-q", "Q-Q"))
+            }
             Analysis::Ros(model) => {
                 format!("Imputed nondetects · {} ROS", format!("{model:?}").to_lowercase())
             }
@@ -178,6 +184,10 @@ impl Analysis {
 
     fn is_anova(self) -> bool {
         matches!(self, Analysis::Anova { .. })
+    }
+
+    fn is_graph(self) -> bool {
+        matches!(self, Analysis::Graph(_))
     }
 
     fn is_trend(self) -> bool {
@@ -209,6 +219,7 @@ impl Analysis {
             Analysis::Trend { test: Pick::TheilSen, .. } => "Trend · T-S",
             Analysis::Trend { .. } => "Trend · M-K",
             Analysis::Ros(_) => "ROS",
+            Analysis::Graph(kind) => kind.label(),
         }
     }
 
@@ -276,7 +287,7 @@ impl Analysis {
                     "0.505 to 0.995; ProUCL uses 0.95",
                 )]
             }
-            Analysis::Ros(_) => vec![],
+            Analysis::Ros(_) | Analysis::Graph(_) => vec![],
         }
     }
 
@@ -288,9 +299,9 @@ impl Analysis {
             Analysis::Stats { log: true } => Some(
                 "No options. Logarithms need positive values: a variable with zeros or negatives gets the reason instead.",
             ),
-            Analysis::Gof { .. } => {
-                Some("Both tests of each distribution are on the sheet; the Q-Q graph comes with the graphs.")
-            }
+            Analysis::Gof { .. } => Some(
+                "Both tests of each distribution are on the sheet; the Q-Q plots are in the Graphs menu.",
+            ),
             Analysis::Outliers { .. } => Some(
                 "Rosner's test from 25 values; below 25, Dixon's test checks the smallest and the largest \
                  value. Outliers can hide one another: if you fear more than one, ask for more suspects.",
@@ -301,7 +312,7 @@ impl Analysis {
             Analysis::Anova { .. } => Some(
                 "No options, as ProUCL: the sheet gives the p-values, with the conclusion at alpha 0.05.",
             ),
-            Analysis::Trend { .. } => None,
+            Analysis::Trend { .. } | Analysis::Graph(_) => None,
             Analysis::Ros(Model::Normal) => Some(
                 "Not for strongly skewed data or data with outliers (ProUCL User Guide 2.2). Normal ROS can \
                  give negative values: ProUCL no longer uses it for UCLs and BTVs.",
@@ -380,7 +391,7 @@ impl Analysis {
                 }
                 None => Err(vec![None, Some("Choose a confidence level.")]),
             },
-            Analysis::Anova { .. } | Analysis::Ros(_) => Ok(self),
+            Analysis::Anova { .. } | Analysis::Ros(_) | Analysis::Graph(_) => Ok(self),
             Analysis::Trend { test, .. } => match number(&texts[0]).filter(|c| (0.505..=0.995).contains(c)) {
                 Some(cc) => Ok(Analysis::Trend { test, alpha: alpha_of(cc) }),
                 None => Err(vec![Some("Write a number from 0.505 to 0.995, such as 0.95.")]),
@@ -422,7 +433,7 @@ impl Analysis {
                 ("null hypothesis", form_label(&FORMS_SAMPLES, alternative)),
                 ("confidence", percent(1.0 - alpha)),
             ],
-            Analysis::Anova { .. } | Analysis::Ros(_) => vec![],
+            Analysis::Anova { .. } | Analysis::Ros(_) | Analysis::Graph(_) => vec![],
             Analysis::Trend { alpha, .. } => vec![("confidence", percent(1.0 - alpha))],
         }
     }
@@ -438,7 +449,7 @@ impl Analysis {
             Analysis::TwoSample { .. } => &hypothesis::TWO_SAMPLE_HEADER,
             Analysis::Anova { .. } => &hypothesis::ANOVA_HEADER,
             Analysis::Trend { .. } => &trend::HEADER,
-            Analysis::Ros(_) => &[],
+            Analysis::Ros(_) | Analysis::Graph(_) => &[],
         }
     }
 
@@ -985,6 +996,22 @@ impl ModuleDialog {
             return self.nothing_ticked().into();
         }
         let (n, what) = (names.len(), self.what());
+        if self.analysis.is_graph() {
+            let mut graphs = format!("Draws {n} graph{}, ", plural(n));
+            graphs += &match self.group.map(|g| &self.groups[g]) {
+                Some(g) => format!(
+                    "{} with the {} groups of {} together; every group also on its own",
+                    if n > 1 { "each" } else { names[0] },
+                    g.groups,
+                    g.name
+                ),
+                None => format!("one per {what}"),
+            };
+            if n > 1 {
+                graphs += &format!(". One more has all the {what}s");
+            }
+            return graphs + ". Scale, lines and the rest are beside the graph and change it at once.";
+        }
         let results = match (self.group.map(|g| &self.groups[g]), self.analysis.is_anova()) {
             (None, true) => return "Choose the group column: ANOVA compares its groups.".into(),
             (Some(g), true) => {
@@ -1035,6 +1062,12 @@ impl ModuleDialog {
             focus => format!("{} · ", focus.label()),
         };
         format!("{} · {focus}{shown}{by} · {}", self.analysis.short(), self.file)
+    }
+
+    /// The user counts as detected the nondetects of a chosen variable.
+    pub fn ignores_nondetects(&self) -> bool {
+        let mut chosen = self.variables.iter().zip(&self.chosen).filter(|(_, on)| **on);
+        !self.use_nondetects && chosen.any(|(v, _)| v.has_nondetects())
     }
 
     fn check(&mut self) -> Option<Choices> {
@@ -1338,6 +1371,8 @@ impl ModuleDialog {
                     });
                     let none = if ros {
                         "No groups: all the values together"
+                    } else if self.analysis.is_graph() && !self.packed {
+                        "No groups: one graph per variable"
                     } else if self.packed {
                         "All the points together"
                     } else {
@@ -1419,7 +1454,8 @@ impl ModuleDialog {
         }
 
         ui.add_space(6.0);
-        if !ros {
+        // The options of a graph are beside it.
+        if !ros && !self.analysis.is_graph() {
             step(ui, "3 · Options");
         }
         let specs = self.analysis.fields();
@@ -1467,6 +1503,7 @@ impl ModuleDialog {
             let text = match &columns {
                 Some(columns) if columns.len() > 1 => "Add columns",
                 Some(_) => "Add column",
+                None if self.analysis.is_graph() => "Draw",
                 None => "Compute",
             };
             let go = Button::new(RichText::new(text).strong()).fill(crate::blue(ui).gamma_multiply(0.25));
@@ -1593,7 +1630,7 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
     let mut out = Vec::new();
     for variable in &choices.variables {
         let all = read(variable, choices.group.clone())?;
-        if matches!(choices.analysis, Analysis::Anova { .. }) {
+        if choices.analysis.is_anova() || choices.analysis.is_graph() {
             out.push((variable.clone(), Work::Groups(all)));
             continue;
         }
@@ -1613,6 +1650,7 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
 fn pooled(series: impl Iterator<Item = Series>, point: &str) -> Option<Series> {
     let mut all = series.reduce(|mut all, s| {
         all.observations.extend(s.observations);
+        all.rows.extend(s.rows);
         (all.missing, all.left_out) = (all.missing + s.missing, all.left_out + s.left_out);
         all
     })?;

@@ -2260,6 +2260,7 @@ dependencies = [
  "openucl-core",
  "openucl-data",
  "openucl-report",
+ "png",
  "rfd",
  "rust_xlsxwriter",
 ]

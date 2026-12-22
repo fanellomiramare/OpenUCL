@@ -24,7 +24,8 @@ referenced only to document methodological interoperability.*
 
 Each release has two executables per system, built and tested by CI: the command line
 and the window, a preview that computes UCLs/EPCs, background values, general statistics,
-goodness of fit, outlier tests, hypothesis tests, ANOVA and trend. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
+goodness of fit, outlier tests, hypothesis tests, ANOVA and trend, and draws
+[graphs](docs/graphs.md). 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
 
 | System | Command line | Window (preview) | Notes |
 |---|---|---|---|
@@ -38,8 +39,8 @@ goodness of fit, outlier tests, hypothesis tests, ANOVA and trend. 👉 [Latest 
 > variables and groups at once or for every series of a packed file, UCLs/EPCs and background
 > values (all methods, or one distribution at a time), general statistics, goodness of fit,
 > outlier tests, hypothesis tests, ANOVA and trend, each in a new document that saves as
-> .xlsx or text. Graphs come in the next releases (see the
-> [roadmap](#roadmap-to-10-beta)). The earlier .NET
+> .xlsx or text. It also draws box plots, histograms and Q-Q plots
+> ([examples](docs/graphs.md)). The earlier .NET
 > window, which only computed outlier sheets, remains in
 > [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
 
@@ -105,6 +106,18 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 
 ---
 
+## Graphs made for reports
+
+[![Box plots of zinc in two zones, with every value beside the box](docs/images/box-plot.png)](docs/graphs.md)
+
+Every value in sight, nondetects always marked, conventions written in the figure. Box plots,
+histograms and Q-Q plots whose options sit beside the graph and change it at once, saved as PNG at
+300 dpi or as SVG.
+
+**👉 [See the graphs, with examples and the window](docs/graphs.md)**
+
+---
+
 ## Why OpenUCL
 
 | | ProUCL 5.2 | OpenUCL |
@@ -113,6 +126,7 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 | Data layout | one series per column | one series per **row** (packed values) + classic layout; the window recognises which one a file has |
 | Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time, from the window or the command line, on every core: the UCLs of 10 000 series take about 7 seconds on a 16-thread computer |
 | Many results | one long sheet, one block under the other | a summary with a row per result, to sort, filter and click through to each sheet; saved as one workbook with links |
+| Graphs | reference lines and nondetects chosen in a dialog before the graph, saved as .bmp | options beside the graph; every value and every nondetect in sight; .png at 300 dpi and .svg ([examples](docs/graphs.md)) |
 | Automation | none | full CLI, documented exit codes, scriptable |
 | Data check | the number of missing values | also which cells are left out and why; nondetects and cells left out are colored in the grid |
 | Editing the data | cut, copy, paste, one column name at a time | also undo and redo, insert and delete rows and columns, fill a selection; a renamed variable keeps its `D_` column; nondetects and cells left out are marked again at every change |
@@ -182,6 +196,8 @@ The tests run in CI on all three systems.
   several groups (one-way ANOVA, Kruskal-Wallis). The rank and sign tests account for the
   nondetects as the Technical Guide asks; t, F and ANOVA use the detected values only
 - **Trend** — Mann-Kendall, Theil-Sen, OLS, on a time column or in file order
+- **Graphs** — box plots, histograms and Q-Q plots, by group and for several variables, in the
+  window ([examples](docs/graphs.md))
 - **Workbooks** — results saved as .xlsx from the window hold a Summary sheet with one row and a link
   per result, then one sheet per result, laid out as on screen, with sections that fold
   with Excel's +/− and numbers stored as numbers. ProUCL stacks every result in one sheet
@@ -195,10 +211,10 @@ The tests run in CI on all three systems.
 
 ### Current limits
 
-- In ProUCL but not yet here: graphs, goodness of fit with nondetects other than leaving
-  them out, the proportion test, two-sided tests, tests
-  with a substantial difference, sample size calculations.
-- In the window but not in the command line: imputed nondetects as new columns; full
+- In ProUCL but not yet here: time series and trend graphs, goodness of fit with
+  nondetects other than leaving them out, the proportion test, two-sided tests, tests with a
+  substantial difference, sample size calculations.
+- In the window but not in the command line: graphs; imputed nondetects as new columns; full
   precision (10 significant digits), where the command line prints 6.
 
 ## Roadmap to 1.0-beta
@@ -215,11 +231,11 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.22: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results; computation on every core |
-| 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results; computation on every core |
+| 5 | Graphs | Q-Q plots, box plots, histograms, time series | 🔄 v0.23: [box plots, histograms, Q-Q plots](docs/graphs.md) |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 
-The window computes every module of the command line. Next come graphs, the functions still
+The window computes every module of the command line. Next come the trend graphs, the functions still
 missing ([current limits](#current-limits)) and the validation campaign that leads to
 1.0.0-beta.
 
@@ -227,6 +243,7 @@ Version-by-version changelog: [Releases](https://github.com/fanellomiramare/Open
 
 ## Documentation
 
+- [Graphs](docs/graphs.md) — examples, the window, and how they are computed
 - [Packed series format](docs/format-packed.md) — one series per row, nondetects as `<DL`,
   with the complete batch-output walkthrough
 - [Where OpenUCL differs from ProUCL](docs/differences-from-proucl.md) — every known

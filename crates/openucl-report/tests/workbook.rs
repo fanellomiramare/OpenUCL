@@ -25,6 +25,7 @@ fn series(nondetects: bool) -> Series {
         missing: 0,
         left_out: 0,
         times: vec![],
+        rows: vec![],
     }
 }
 
@@ -54,6 +55,7 @@ fn random_136() -> Series {
         missing: 0,
         left_out: 0,
         times: vec![],
+        rows: vec![],
     }
 }
 
