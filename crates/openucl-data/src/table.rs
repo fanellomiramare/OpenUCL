@@ -14,6 +14,17 @@ pub enum Cell {
     Text(String),
 }
 
+impl Cell {
+    /// What a text stands for: a number, also with a decimal comma, a blank or a text.
+    pub fn parse(text: &str) -> Self {
+        match (parse_number(text), text.trim()) {
+            (Some(v), _) => Cell::Number(v),
+            (None, "") => Cell::Empty,
+            (None, text) => Cell::Text(text.to_string()),
+        }
+    }
+}
+
 /// What a cell of a value column is for the computations.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Reading {
@@ -167,6 +178,23 @@ impl Table {
         }
     }
 
+    /// A row without anything in it is not an observation, as when reading an Excel file.
+    pub fn is_blank(&self, row: usize) -> bool {
+        self.rows[row].iter().all(|c| match c {
+            Cell::Empty => true,
+            Cell::Text(s) => s.trim().is_empty(),
+            Cell::Number(_) => false,
+        })
+    }
+
+    /// The group of a row, for the group column.
+    pub fn group_of(&self, row: usize, column: usize) -> String {
+        match self.text(row, column) {
+            Cow::Borrowed("") => "(missing group)".to_string(),
+            text => text.into_owned(),
+        }
+    }
+
     /// Columns with a number, or a "<0.5", in one of their first 100 filled cells, without
     /// `excluded`.
     pub fn numeric_columns(&self, excluded: &[&str]) -> Vec<String> {
@@ -284,14 +312,8 @@ impl Table {
         let mut series: Vec<Series> = Vec::new();
         // Position in `series` of the first variable of each group.
         let mut first: HashMap<String, usize> = HashMap::new();
-        for row in 0..self.rows.len() {
-            let key = match group {
-                None => String::new(),
-                Some(g) => match self.text(row, g) {
-                    Cow::Borrowed("") => "(missing group)".to_string(),
-                    text => text.into_owned(),
-                },
-            };
+        for row in (0..self.rows.len()).filter(|row| !self.is_blank(*row)) {
+            let key = group.map_or(String::new(), |g| self.group_of(row, g));
             let start = *first.entry(key).or_insert_with_key(|key| {
                 series.extend(selection.value_columns.iter().map(|name| Series {
                     point: key.clone(),
@@ -468,7 +490,7 @@ fn find_sheet(path: &Path, wanted: &str) -> Result<usize> {
 }
 
 /// A second column with the same name would never be reached: it becomes "Zn (2)".
-fn unique_names(names: Vec<String>) -> Vec<String> {
+pub(crate) fn unique_names(names: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for name in names {
         let taken = |n: &str| out.iter().any(|o| o.trim().to_lowercase() == n.trim().to_lowercase());
@@ -559,7 +581,7 @@ fn read_csv(path: &Path, options: &TableOptions) -> Result<Table> {
                 fields.len()
             )));
         }
-        let mut cells: Vec<Cell> = fields.iter().map(|f| csv_cell(f.trim())).collect();
+        let mut cells: Vec<Cell> = fields.iter().map(|f| Cell::parse(f)).collect();
         cells.resize(width, Cell::Empty);
         rows.push(cells);
         if fields.len() < width {
@@ -567,12 +589,4 @@ fn read_csv(path: &Path, options: &TableOptions) -> Result<Table> {
         }
     }
     Ok(Table { columns: unique_names(columns.unwrap_or_default()), rows, short_rows })
-}
-
-fn csv_cell(token: &str) -> Cell {
-    match parse_number(token) {
-        Some(v) => Cell::Number(v),
-        None if token.is_empty() => Cell::Empty,
-        None => Cell::Text(token.to_string()),
-    }
 }

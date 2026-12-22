@@ -92,14 +92,22 @@ pub struct Ros {
     pub data: Vec<f64>,
     pub intercept: f64,
     pub slope: f64,
-    /// GROS only: the line gave some nondetects <= 0, replaced by the floor.
+    /// The line gave some nondetects <= 0; GROS replaces them by the floor.
     pub negative_imputations: bool,
 }
 
 /// GROS imputations below this value are raised to it, never above the nondetect's own DL.
-const GROS_FLOOR: f64 = 0.01;
+pub const GROS_FLOOR: f64 = 0.01;
 
 impl Ros {
+    /// Regression of the detects on normal quantiles (NROS). Its values may be zero or
+    /// negative: ProUCL offers it to impute data and leaves it out of the limits (TG §4.5).
+    pub fn normal(observations: &[Observation]) -> Result<Self> {
+        let line = Line::fit(observations, false, normal::quantile, |v| v)?;
+        let imputed = line.imputed.iter().map(|(v, _)| *v);
+        Ok(Self::assemble(&line, imputed, line.imputed.iter().any(|(v, _)| *v <= 0.0)))
+    }
+
     /// Regression of ln(detects) on normal quantiles (LROS).
     pub fn lognormal(observations: &[Observation]) -> Result<Self> {
         let line = Line::fit(observations, false, normal::quantile, f64::ln)?;
@@ -114,6 +122,20 @@ impl Ros {
         let line = Line::fit(observations, true, |p| gamma::quantile(p, fit.k_hat, fit.theta_hat), |v| v)?;
         let imputed = line.imputed.iter().map(|(v, dl)| v.max(GROS_FLOOR.min(*dl)));
         Ok(Self::assemble(&line, imputed, line.imputed.iter().any(|(v, _)| *v <= 0.0)))
+    }
+
+    /// The values in the order of `observations`, the ones it was computed from: the detects
+    /// as they are, the nondetects imputed.
+    pub fn in_order(&self, observations: &[Observation]) -> Vec<f64> {
+        let mut nondetects: Vec<usize> =
+            (0..observations.len()).filter(|i| observations[*i].nondetect).collect();
+        // Stable, as in `sort_observations`.
+        nondetects.sort_by(|a, b| observations[*a].value.total_cmp(&observations[*b].value));
+        let mut values: Vec<f64> = observations.iter().map(|o| o.value).collect();
+        for (i, imputed) in nondetects.iter().zip(&self.data[observations.len() - nondetects.len()..]) {
+            values[*i] = *imputed;
+        }
+        values
     }
 
     fn assemble(line: &Line, imputed: impl Iterator<Item = f64>, negative_imputations: bool) -> Self {

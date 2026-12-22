@@ -34,11 +34,11 @@ goodness of fit, outlier tests, hypothesis tests, ANOVA and trend. 👉 [Latest 
 
 > [!IMPORTANT]
 > **The window is a preview.** Modeled on the ProUCL workflow, it opens data files as a
-> grid and computes, for several variables and groups at once, UCLs/EPCs and background
+> grid that can be edited, or starts an empty one to paste data in, and computes, for several variables and groups at once, UCLs/EPCs and background
 > values (all methods, or one distribution at a time), general statistics, goodness of fit,
 > outlier tests, hypothesis tests, ANOVA and trend, each in a new document that saves as
-> .xlsx or text. Graphs and editing the data in the grid come in the next releases (see
-> the [roadmap](#roadmap-to-10-beta)). The earlier .NET
+> .xlsx or text. Graphs come in the next releases (see the
+> [roadmap](#roadmap-to-10-beta)). The earlier .NET
 > window, which only computed outlier sheets, remains in
 > [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
 
@@ -99,6 +99,7 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 | Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time |
 | Automation | none | full CLI, exit codes, scriptable |
 | Data check | the number of missing values | also which cells are left out and why; nondetects and cells left out are colored in the grid |
+| Editing the data | cut, copy, paste, one column name at a time | also undo and redo, insert and delete rows and columns, fill a selection; a renamed variable keeps its `D_` column; nondetects and cells left out are marked again at every change |
 | Reproducibility | fixed output sheets | self-documenting sheets: command, options, seed, input hash |
 | License | free, closed source | open source (Apache-2.0) |
 | Distribution | Windows installer | one executable per system, nothing to install |
@@ -119,6 +120,7 @@ uses the correct method and says so:
 | Wilcoxon-Mann-Whitney, Form 2 | continuity correction of Form 1, in the wrong direction | correction in the direction of the test, as in R | ProUCL's p slightly too low: 2.13E-5 instead of 2.32E-5 in the Technical Guide's Table 6-7 |
 | Dixon, Wilcoxon signed-rank | tables of critical values; normal approximation for the signed-rank test above n = 20 | exact distributions (Dixon n ≤ 25, signed-rank n ≤ 1000) | same statistics on live output; the critical values and so p can differ slightly |
 | Values written `<0.5` in a data column | discarded as text, like any missing value | nondetects with detection limit 0.5 | without its 13 nondetects, the suggested UCL of ProUCL's Oahu arsenic data is 1.76 instead of 1.23 |
+| Nondetects imputed by ROS, by group | written from row 1 down, beside the rows of another group; one missing value stops the whole group | every value in its own row; missing values stay blank | same imputed values, in the right place |
 | Bootstrap UCLs | its own random generator | xoshiro256**, seed printed on every sheet | small random differences: usually under 1%, up to 5% for bootstrap-t |
 
 Figures, checks and smaller differences:
@@ -155,7 +157,8 @@ The tests run in CI on all three systems.
   each nondetect at its detection limit, as ProUCL)
 - **General statistics** — as ProUCL's: the detected values, Kaplan-Meier with nondetects,
   percentiles of all the values, raw or log-transformed (window)
-- **Nondetect estimates** — Kaplan-Meier, LROS, GROS, DL/2
+- **Nondetect estimates** — Kaplan-Meier, LROS, GROS, DL/2; in the window, nondetects imputed
+  by lognormal, gamma or normal ROS as new columns of the data, by group too
 - **Outlier tests** — Dixon (n ≤ 25) and Rosner (n ≥ 25); in the window, nondetects left out
   or at half their detection limit, as ProUCL's DL/2 Estimates
 - **Hypothesis tests** — one sample (t, sign, Wilcoxon signed-rank); two samples
@@ -173,10 +176,10 @@ The tests run in CI on all three systems.
 ### Current limits
 
 - In ProUCL but not yet here: graphs, goodness of fit with nondetects other than leaving
-  them out, imputed nondetects as new columns, the proportion test, two-sided tests, tests
+  them out, the proportion test, two-sided tests, tests
   with a substantial difference, sample size calculations.
-- In the window but not in the command line: full precision (10 significant digits);
-  the command line prints 6.
+- In the window but not in the command line: imputed nondetects as new columns; full
+  precision (10 significant digits), where the command line prints 6.
 
 ## Roadmap to 1.0-beta
 
@@ -192,7 +195,7 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.20: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid and batch next |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.20: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; batch next |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 

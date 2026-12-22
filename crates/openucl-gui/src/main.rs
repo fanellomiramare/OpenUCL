@@ -5,16 +5,16 @@
 
 mod analysis;
 mod document;
+mod grid;
 mod results;
 
 use std::path::{Path, PathBuf};
 
 use eframe::egui::*;
-use egui_extras::{Column, TableBuilder};
-use openucl_data::{Cell, Table, TableOptions};
+use openucl_data::{Imputed, Model, Table, TableOptions};
 
-use analysis::{Analysis, Answer, DataCheck, Job, Mark, ModuleDialog};
-use document::{Content, Document, base_name, display, unique_name};
+use analysis::{Analysis, Answer, Job, ModuleDialog};
+use document::{Content, Document, base_name, unique_name};
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_report::ucl::UclOptions;
@@ -197,6 +197,7 @@ impl App {
     }
 
     fn save(&mut self, index: usize) {
+        self.settle(index);
         let document = &self.documents[index];
         match &document.path {
             Some(path) if document.can_save_in_place() => {
@@ -208,11 +209,19 @@ impl App {
     }
 
     fn save_as(&mut self, index: usize) {
+        self.settle(index);
         let document = &self.documents[index];
         let stem = match &document.content {
             Content::Data(_) => {
                 let stem = document.name.split(" [").next().unwrap_or(&document.name);
-                Path::new(stem).file_stem().map_or_else(|| stem.to_string(), |s| s.to_string_lossy().into())
+                let stem: String = Path::new(stem)
+                    .file_stem()
+                    .map_or_else(|| stem.to_string(), |s| s.to_string_lossy().into());
+                // One sheet of a workbook: a name that does not replace the workbook.
+                match &document.sheet {
+                    Some(sheet) => format!("{stem} - {sheet}"),
+                    None => stem,
+                }
             }
             // "UCL · Zn · data.xls" → "UCL - Zn - data"
             Content::Results(_) => {
@@ -246,14 +255,12 @@ impl App {
         let others = self.documents.iter().enumerate().filter(|(i, _)| *i != index);
         let name = unique_name(&base_name(&path, None), others.map(|(_, d)| d.name.as_str()));
         let document = &mut self.documents[index];
-        document.name = name;
-        document.path = Some(path.clone());
-        document.sheet = None;
-        document.modified = false;
+        document.saved(name, path.clone());
         self.log(false, format!("Saved {}", path.display()));
     }
 
     fn duplicate(&mut self, index: usize) {
+        self.settle(index);
         let source = &self.documents[index];
         let wanted = format!("{} copy", source.name);
         let name = unique_name(&wanted, self.documents.iter().map(|d| d.name.as_str()));
@@ -264,8 +271,25 @@ impl App {
         self.selected = Some(self.documents.len() - 1);
     }
 
+    /// A document without data yet, to type or paste in.
+    fn new_document(&mut self) {
+        let name = unique_name("Untitled", self.documents.iter().map(|d| d.name.as_str()));
+        self.log(false, format!("{name} created"));
+        let table = Table { columns: vec![], rows: vec![], short_rows: vec![] };
+        self.documents.push(Document::new(name, None, None, Content::Data(table), false));
+        self.selected = Some(self.documents.len() - 1);
+    }
+
+    /// Keeps what is being typed in the grid before the data are used.
+    fn settle(&mut self, index: usize) {
+        if let Some(text) = self.documents[index].settle() {
+            self.log(false, text);
+        }
+    }
+
     /// Closes at once what is saved; asks about the rest.
     fn close(&mut self, indices: Vec<usize>) {
+        indices.iter().for_each(|&i| self.settle(i));
         let unsaved: Vec<usize> = indices.iter().copied().filter(|&i| self.documents[i].modified).collect();
         if unsaved.is_empty() {
             self.discard(indices);
@@ -333,6 +357,9 @@ impl App {
 
     /// The dialog of a module on the selected data document.
     fn ask(&mut self, analysis: Analysis, focus: Focus, nondetects: bool) {
+        if let Some(i) = self.selected {
+            self.settle(i);
+        }
         let data = self.selected.and_then(|i| self.documents[i].table().map(|t| (i, t)));
         let Some((index, table)) = data else {
             let text = match self.selected {
@@ -347,7 +374,11 @@ impl App {
         let name = &self.documents[index].name;
         let dialog = ModuleDialog::new(index, name, table, nondetects, analysis, focus);
         if !dialog.has_variables() {
-            let text = format!("{} has no column of numbers to compute.", self.documents[index].name);
+            let missing = match analysis {
+                Analysis::Ros(_) => "has no nondetects to impute (no D_ columns, no values written with <).",
+                _ => "has no column of numbers to compute.",
+            };
+            let text = format!("{} {missing}", self.documents[index].name);
             return self.fail("No variables", text);
         }
         self.dialog = Some(Dialog::Module(Box::new(dialog)));
@@ -366,16 +397,15 @@ impl App {
         };
         // The file's own hash when the data are the file; otherwise the hash of the table.
         let file = document.path.as_ref().filter(|_| !document.modified);
-        let label = match &document.sheet {
-            Some(sheet) => format!(
-                "{} [{sheet}]",
-                document.path.as_ref().map_or(document.name.clone(), |p| p.display().to_string())
-            ),
-            None => document
-                .path
-                .as_ref()
-                .map_or_else(|| format!("{} (not saved)", document.name), |p| p.display().to_string()),
-        };
+        let mut label = document.path.as_ref().map_or(document.name.clone(), |p| p.display().to_string());
+        if let Some(sheet) = &document.sheet {
+            label += &format!(" [{sheet}]");
+        }
+        match (&document.path, document.modified) {
+            (None, _) => label += " (not saved)",
+            (Some(_), true) => label += " (changed in OpenUCL, not saved)",
+            (Some(_), false) => {}
+        }
         let source = file
             .and_then(|path| Source::new(path).ok())
             .filter(|_| document.sheet.is_none())
@@ -388,12 +418,31 @@ impl App {
             Analysis::OneSample { .. } => self.one_sample = Some(choices.analysis),
             Analysis::TwoSample { .. } => self.two_sample = Some(choices.analysis),
             Analysis::Trend { .. } => self.trend = Some(choices.analysis),
-            Analysis::Stats { .. } | Analysis::Anova { .. } => {}
+            Analysis::Stats { .. } | Analysis::Anova { .. } | Analysis::Ros(_) => {}
         }
         let name = dialog.document_name();
         self.log(false, format!("Computing {name}: {}", count(series.len())));
         let digits = if self.full_precision { openucl_report::FULL_PRECISION } else { 6 };
         self.job = Some(analysis::start(name, series, source, &choices, digits, ctx.clone()));
+    }
+
+    /// Adds the columns of imputed nondetects to the data they come from.
+    fn add_columns(&mut self, index: usize, columns: Vec<(String, Imputed)>) {
+        let document = &mut self.documents[index];
+        let count = columns.len();
+        let added = document.change(|table| {
+            let add = |(name, imputed): (String, Imputed)| {
+                let count = imputed.count;
+                let name = table.add_column(&name, imputed.cells);
+                format!("{name} added, with {count} imputed nondetect{}", if count == 1 { "" } else { "s" })
+            };
+            Ok(columns.into_iter().map(add).collect::<Vec<_>>())
+        });
+        document.select_last_columns(count);
+        let name = document.name.clone();
+        for text in added.unwrap_or_default() {
+            self.log(false, format!("{name}: {text}"));
+        }
     }
 
     /// Takes the results of a finished computation.
@@ -458,12 +507,16 @@ impl App {
         let pressed =
             |modifiers, key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modifiers, key)));
         let open = pressed(Modifiers::COMMAND, Key::O);
+        let new = pressed(Modifiers::COMMAND, Key::N);
         // Before Ctrl+S, which would take it.
         let save_as = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
         let save = pressed(Modifiers::COMMAND, Key::S);
         let close = pressed(Modifiers::COMMAND, Key::W);
         if open {
             self.choose_and_open();
+        }
+        if new {
+            self.new_document();
         }
         if let Some(i) = self.selected {
             if save_as {
@@ -489,6 +542,9 @@ impl App {
         let selected = self.selected;
         MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
+                if ui.add(Button::new("New").shortcut_text("Ctrl+N")).clicked() {
+                    self.new_document();
+                }
                 if ui.add(Button::new("Open…").shortcut_text("Ctrl+O")).clicked() {
                     self.choose_and_open();
                 }
@@ -514,7 +570,19 @@ impl App {
                 }
             });
             ui.menu_button("Edit", |ui| {
-                ui.add_enabled(false, Button::new("Editing the grid comes in stage G5"));
+                let data = selected.filter(|&i| self.documents[i].table().is_some());
+                match data {
+                    Some(i) => {
+                        if let Some(command) = grid::menu(ui, &self.documents[i])
+                            && let Some(text) = self.documents[i].run(command, ui.ctx())
+                        {
+                            self.log(false, text);
+                        }
+                    }
+                    None => {
+                        ui.weak("Select a data document to edit it.");
+                    }
+                }
                 ui.separator();
                 ui.menu_button("Configure Display", |ui| {
                     ui.weak("Theme");
@@ -548,7 +616,17 @@ impl App {
                         });
                     }
                 });
-                later(ui, "Imputed NDs using ROS Methods");
+                ui.menu_button("Imputed NDs using ROS Methods", |ui| {
+                    for (name, model) in [
+                        ("Normal ROS…", Model::Normal),
+                        ("Gamma ROS…", Model::Gamma),
+                        ("Lognormal ROS…", Model::Lognormal),
+                    ] {
+                        if ui.button(name).clicked() {
+                            self.ask(Analysis::Ros(model), Focus::All, true);
+                        }
+                    }
+                });
                 later(ui, "DQOs");
             });
             ui.menu_button("Graphs", |ui| {
@@ -803,6 +881,10 @@ impl App {
                         keep = false;
                         self.compute(module, *choices, ctx);
                     }
+                    Some(Answer::AddColumns(columns)) => {
+                        keep = false;
+                        self.add_columns(module.document, columns);
+                    }
                     Some(Answer::Cancel) => keep = false,
                     None => {}
                 },
@@ -949,125 +1031,6 @@ fn size(table: &Table) -> String {
     format!("{} × {}", plural(table.rows.len(), "row"), plural(table.columns.len(), "column"))
 }
 
-/// Background and border of a grid cell.
-fn cell_frame(ui: &mut Ui, head: bool, mark: Option<Color32>) {
-    let rect = ui.max_rect().expand2(vec2(4.0, 2.0));
-    let fill = if let Some(mark) = mark {
-        mark
-    } else if head {
-        shade(ui, [0xee, 0xf2, 0xf0], [0x2c, 0x33, 0x30])
-    } else {
-        shade(ui, [0xff; 3], [0x1e, 0x22, 0x20])
-    };
-    let line = shade(ui, [0xdd, 0xe3, 0xe0], [0x3c, 0x44, 0x41]);
-    ui.painter().rect(rect, 0.0, fill, Stroke::new(1.0, line), StrokeKind::Middle);
-}
-
-/// What the check of the data found, above the grid; nothing when the data are clean.
-fn data_check(ui: &mut Ui, name: &str, check: &DataCheck) {
-    if !check.notes.is_empty() {
-        Frame::new().fill(pale_amber(ui)).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
-            let title = RichText::new(check.title()).strong().color(amber(ui));
-            CollapsingHeader::new(title).id_salt(("check", name)).default_open(true).show(ui, |ui| {
-                ScrollArea::vertical().max_height(160.0).auto_shrink([false, true]).show(ui, |ui| {
-                    for note in &check.notes {
-                        ui.add(Label::new(RichText::new(note).color(amber(ui))).wrap());
-                    }
-                });
-            });
-        });
-        ui.add_space(4.0);
-    }
-    if check.nondetects || check.left_out > 0 {
-        ui.horizontal(|ui| {
-            let shown = [
-                (check.nondetects, pale_blue(ui), blue(ui), "nondetect"),
-                (check.left_out > 0, pale_amber(ui), amber(ui), "left out"),
-            ];
-            for (_, fill, line, text) in shown.into_iter().filter(|s| s.0) {
-                let (rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                ui.painter().rect(rect, 2.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
-                ui.weak(text);
-                ui.add_space(8.0);
-            }
-            ui.weak("·  the reason shows on hover");
-        });
-        ui.add_space(2.0);
-    }
-}
-
-fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table, check: &DataCheck) {
-    let source = path.map_or_else(|| "not saved yet".to_string(), |p| p.display().to_string());
-    title(ui, name);
-    ui.weak(format!("{}   ·   {source}", size(table)));
-    ui.add_space(4.0);
-    data_check(ui, name, check);
-    // Wide enough for the header and the first rows; truncated text shows whole on hover.
-    let width = |column: usize| {
-        let cells =
-            table.rows.iter().take(100).filter_map(|row| row.get(column)).map(|c| display(c).chars().count());
-        let chars = cells.chain([table.columns[column].chars().count()]).max().unwrap_or(0);
-        (chars as f32 * 7.5 + 24.0).clamp(60.0, 360.0)
-    };
-    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    ScrollArea::horizontal().show(ui, |ui| {
-        let mut builder = TableBuilder::new(ui).striped(false).resizable(true).column(Column::exact(48.0));
-        for column in 0..table.columns.len() {
-            builder = builder.column(Column::initial(width(column)).at_least(40.0).clip(true));
-        }
-        builder
-            .header(24.0, |mut header| {
-                header.col(|ui| cell_frame(ui, true, None));
-                for name in &table.columns {
-                    header.col(|ui| {
-                        cell_frame(ui, true, None);
-                        ui.add(Label::new(RichText::new(name).strong()).truncate());
-                    });
-                }
-            })
-            .body(|body| {
-                body.rows(22.0, table.rows.len(), |mut row| {
-                    let index = row.index();
-                    let cells = &table.rows[index];
-                    row.col(|ui| {
-                        cell_frame(ui, true, None);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add_space(6.0);
-                            ui.weak((index + 1).to_string());
-                        });
-                    });
-                    for column in 0..table.columns.len() {
-                        let cell = cells.get(column).unwrap_or(&Cell::Empty);
-                        let mark = check.mark(table, index, column);
-                        let (_, response) = row.col(|ui| {
-                            let color = mark.as_ref().map(|(mark, _)| match mark {
-                                Mark::Nondetect => (pale_blue(ui), blue(ui)),
-                                Mark::LeftOut => (pale_amber(ui), amber(ui)),
-                            });
-                            cell_frame(ui, false, color.map(|(fill, _)| fill));
-                            let mut text = RichText::new(display(cell));
-                            if let Some((_, color)) = color {
-                                text = text.color(color);
-                            }
-                            let align = if matches!(cell, Cell::Number(_)) { Align::Max } else { Align::Min };
-                            ui.with_layout(
-                                Layout::left_to_right(Align::Center)
-                                    .with_main_align(align)
-                                    .with_main_justify(true),
-                                |ui| {
-                                    ui.add(Label::new(text).truncate());
-                                },
-                            );
-                        });
-                        if let Some((_, reason)) = mark {
-                            response.on_hover_text(reason);
-                        }
-                    }
-                });
-            });
-    });
-}
-
 impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string(FULL_PRECISION_KEY, self.full_precision.to_string());
@@ -1076,6 +1039,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.viewport().close_requested()) && !self.exiting {
+            (0..self.documents.len()).for_each(|i| self.settle(i));
             let unsaved: Vec<usize> =
                 (0..self.documents.len()).filter(|&i| self.documents[i].modified).collect();
             if !unsaved.is_empty() {
@@ -1096,16 +1060,21 @@ impl eframe::App for App {
         Panel::left("documents").resizable(true).default_size(220.0).show(ui, |ui| self.documents_panel(ui));
         CentralPanel::default().show(ui, |ui| {
             self.progress(ui);
+            let active = self.dialog.is_none();
             match self.selected.and_then(|i| self.documents.get_mut(i)) {
-                Some(Document { content, name, path, check, .. }) => match content {
-                    Content::Data(table) => grid(ui, name, path.as_deref(), table, check),
-                    Content::Results(results) => {
-                        let saved = path.as_ref().map(|p| format!("Saved as {}", p.display()));
-                        results::show(ui, name, saved.as_deref(), results);
+                Some(Document { content: Content::Results(results), name, path, .. }) => {
+                    let saved = path.as_ref().map(|p| format!("Saved as {}", p.display()));
+                    results::show(ui, name, saved.as_deref(), results);
+                }
+                Some(document) => {
+                    for text in grid::show(ui, document, active) {
+                        self.log(false, text);
                     }
-                },
+                }
                 None => {
-                    ui.centered_and_justified(|ui| ui.weak("No document open."));
+                    let text =
+                        "No document open. File → Open reads a file; File → New starts an empty table.";
+                    ui.centered_and_justified(|ui| ui.weak(text));
                 }
             }
         });
@@ -1169,30 +1138,4 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
-}
-
-#[cfg(test)]
-#[test]
-fn the_reason_of_a_mark_shows_on_hover() {
-    let row = |text: &str| vec![Cell::Text(text.into())];
-    let table = Table { columns: vec!["Zn".into()], rows: vec![row("1"), row("3.2 J")], short_rows: vec![] };
-    let check = DataCheck::new(&table);
-    let ctx = Context::default();
-    let frame = |time: f64, events: Vec<Event>| {
-        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0)));
-        let input = RawInput { screen_rect, time: Some(time), events, ..Default::default() };
-        let output = ctx.run_ui(input, |ui| grid(ui, "a.csv", None, &table, &check));
-        let texts = output.shapes.into_iter().filter_map(|s| match s.shape {
-            Shape::Text(t) => Some((t.galley.text().to_string(), t.pos)),
-            _ => None,
-        });
-        texts.collect::<Vec<_>>()
-    };
-    frame(0.0, vec![]);
-    let shown = frame(1.0, vec![]);
-    let cell = shown.iter().find(|(text, _)| text == "3.2 J").expect("in the grid").1 + vec2(3.0, 3.0);
-    frame(3.0, vec![Event::PointerMoved(cell)]);
-    frame(4.0, vec![]);
-    let shown = frame(5.0, vec![]);
-    assert!(shown.iter().any(|(text, _)| text == "Left out: not a number"), "{shown:?}");
 }

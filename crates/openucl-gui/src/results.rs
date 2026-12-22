@@ -36,7 +36,7 @@ pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results)
         });
     });
     CentralPanel::default().show(ui, |ui| {
-        ScrollArea::vertical().id_salt(("result", results.shown)).auto_shrink([false, false]).show(
+        ScrollArea::vertical().id_salt(("result", name, results.shown)).auto_shrink([false, false]).show(
             ui,
             |ui| {
                 let Some(item) = results.items.get(results.shown) else { return };

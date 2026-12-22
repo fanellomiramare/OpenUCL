@@ -11,7 +11,7 @@ use eframe::egui::*;
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
-use openucl_data::{Reading, Selection, Series, Table};
+use openucl_data::{Imputed, Model, Reading, Selection, Series, Table};
 use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::ucl::{self, UclOptions};
 use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend};
@@ -56,6 +56,8 @@ pub enum Analysis {
         test: Pick,
         alpha: f64,
     },
+    /// Imputed nondetects: new columns of the data, not a result.
+    Ros(Model),
 }
 
 /// What one result is computed from.
@@ -161,6 +163,9 @@ impl Analysis {
             Analysis::TwoSample { test, .. } => format!("Two samples · {}", test_name(test)),
             Analysis::Anova { test } => format!("One-way ANOVA · {}", test_name(test)),
             Analysis::Trend { test, .. } => format!("Trend · {}", test_name(test)),
+            Analysis::Ros(model) => {
+                format!("Imputed nondetects · {} ROS", format!("{model:?}").to_lowercase())
+            }
         }
     }
 
@@ -200,6 +205,7 @@ impl Analysis {
             Analysis::Anova { .. } => "ANOVA",
             Analysis::Trend { test: Pick::TheilSen, .. } => "Trend · T-S",
             Analysis::Trend { .. } => "Trend · M-K",
+            Analysis::Ros(_) => "ROS",
         }
     }
 
@@ -267,6 +273,7 @@ impl Analysis {
                     "0.505 to 0.995; ProUCL uses 0.95",
                 )]
             }
+            Analysis::Ros(_) => vec![],
         }
     }
 
@@ -292,6 +299,13 @@ impl Analysis {
                 "No options, as ProUCL: the sheet gives the p-values, with the conclusion at alpha 0.05.",
             ),
             Analysis::Trend { .. } => None,
+            Analysis::Ros(Model::Normal) => Some(
+                "Not for strongly skewed data or data with outliers (ProUCL User Guide 2.2). Normal ROS can \
+                 give negative values: ProUCL no longer uses it for UCLs and BTVs.",
+            ),
+            Analysis::Ros(_) => {
+                Some("Not for strongly skewed data or data with outliers (ProUCL User Guide 2.2).")
+            }
         }
     }
 
@@ -363,7 +377,7 @@ impl Analysis {
                 }
                 None => Err(vec![None, Some("Choose a confidence level.")]),
             },
-            Analysis::Anova { .. } => Ok(self),
+            Analysis::Anova { .. } | Analysis::Ros(_) => Ok(self),
             Analysis::Trend { test, .. } => match number(&texts[0]).filter(|c| (0.505..=0.995).contains(c)) {
                 Some(cc) => Ok(Analysis::Trend { test, alpha: alpha_of(cc) }),
                 None => Err(vec![Some("Write a number from 0.505 to 0.995, such as 0.95.")]),
@@ -405,7 +419,7 @@ impl Analysis {
                 ("null hypothesis", form_label(&FORMS_SAMPLES, alternative)),
                 ("confidence", percent(1.0 - alpha)),
             ],
-            Analysis::Anova { .. } => vec![],
+            Analysis::Anova { .. } | Analysis::Ros(_) => vec![],
             Analysis::Trend { alpha, .. } => vec![("confidence", percent(1.0 - alpha))],
         }
     }
@@ -421,6 +435,7 @@ impl Analysis {
             Analysis::TwoSample { .. } => &hypothesis::TWO_SAMPLE_HEADER,
             Analysis::Anova { .. } => &hypothesis::ANOVA_HEADER,
             Analysis::Trend { .. } => &trend::HEADER,
+            Analysis::Ros(_) => &[],
         }
     }
 
@@ -598,9 +613,8 @@ fn group_columns(table: &Table) -> Vec<GroupColumn> {
     let mut found: Vec<GroupColumn> = columns
         .map(|column| {
             let mut groups: Vec<String> = Vec::new();
-            for row in 0..table.rows.len() {
-                let text = table.text(row, column);
-                let text = if text.is_empty() { "(missing group)".into() } else { text.into_owned() };
+            for row in (0..table.rows.len()).filter(|row| !table.is_blank(*row)) {
+                let text = table.group_of(row, column);
                 if !groups.contains(&text) {
                     groups.push(text);
                 }
@@ -667,6 +681,61 @@ pub struct ModuleDialog {
     time: Option<usize>,
     /// D_ columns not used, and why.
     unused_flags: Vec<String>,
+    /// Imputed nondetects: computed while the user chooses, so that the dialog shows what
+    /// they are before adding them.
+    ros: Option<Ros>,
+}
+
+struct Ros {
+    model: Model,
+    table: Table,
+    /// The variables and the group column the columns were computed from.
+    chosen: (Vec<String>, Option<String>),
+    /// The name of each new column with its values, or why there are none.
+    columns: Vec<Result<(String, Imputed), String>>,
+}
+
+impl Ros {
+    fn update(&mut self, chosen: (Vec<String>, Option<String>)) {
+        if self.chosen == chosen {
+            return;
+        }
+        let impute = |variable: &String| {
+            let imputed = self.table.impute(variable, chosen.1.as_deref(), self.model).map_err(|e| e.0)?;
+            Ok((self.table.free_name(&format!("{}{}", self.model.prefix(), variable.trim())), imputed))
+        };
+        self.columns = chosen.0.iter().map(impute).collect();
+        self.chosen = chosen;
+    }
+
+    fn ready(&self) -> Vec<(String, Imputed)> {
+        self.columns.iter().flatten().cloned().collect()
+    }
+
+    /// What Add will do, in words.
+    fn plan(&self) -> String {
+        let ready: Vec<String> =
+            self.columns.iter().flatten().map(|(name, i)| format!("{name} ({} imputed)", i.count)).collect();
+        match ready.len() {
+            0 if self.chosen.0.is_empty() => "Tick at least one variable.".into(),
+            0 => "Nothing to add.".into(),
+            n => format!(
+                "Adds {n} column{} to the data: {}. Every value stays in its own row and, in later \
+                 computations, the imputed ones count as detected. Undo takes it back.",
+                plural(n),
+                ready.join(", ")
+            ),
+        }
+    }
+
+    /// What needs attention, in words.
+    fn notes(&self) -> Vec<&str> {
+        let notes = self.columns.iter().flat_map(|c| match c {
+            Ok((_, imputed)) => imputed.notes.iter().map(String::as_str).collect(),
+            Err(problem) => vec![problem.as_str()],
+        });
+        notes.collect()
+    }
 }
 
 struct Problems {
@@ -679,6 +748,8 @@ struct Problems {
 
 pub enum Answer {
     Compute(Box<Choices>),
+    /// Imputed nondetects: the name of each new column and its values.
+    AddColumns(Vec<(String, Imputed)>),
     Cancel,
 }
 
@@ -711,7 +782,14 @@ impl ModuleDialog {
         analysis: Analysis,
         focus: Focus,
     ) -> Self {
-        let variables = variables(table);
+        let mut variables = variables(table);
+        let ros = match analysis {
+            Analysis::Ros(model) => {
+                variables.retain(|v| v.below > 0 || v.flagged.as_ref().is_some_and(|(_, n)| *n > 0));
+                Some(Ros { model, table: table.clone(), chosen: Default::default(), columns: vec![] })
+            }
+            _ => None,
+        };
         Self {
             document,
             file: file.to_string(),
@@ -734,6 +812,7 @@ impl ModuleDialog {
             two: TwoSamples::default(),
             time: None,
             unused_flags: table.unused_flags(),
+            ros,
         }
     }
 
@@ -1043,8 +1122,15 @@ impl ModuleDialog {
             self.group = None;
         }
         ui.add_space(6.0);
-        let (two, anova) = (self.analysis.is_two_sample(), self.analysis.is_anova());
-        step(ui, if two { "2 · Nondetects" } else { "2 · Groups and nondetects" });
+        let (two, anova, ros) = (self.analysis.is_two_sample(), self.analysis.is_anova(), self.ros.is_some());
+        step(
+            ui,
+            match () {
+                _ if two => "2 · Nondetects",
+                _ if ros => "2 · Groups",
+                _ => "2 · Groups and nondetects",
+            },
+        );
         if two && !self.any_nondetects() && self.unused_flags.is_empty() {
             ui.weak(self.no_nondetects());
         }
@@ -1059,12 +1145,19 @@ impl ModuleDialog {
         ui.horizontal(|ui| {
             if !two {
                 ui.vertical(|ui| {
-                    ui.weak(if anova { "Group column (required)" } else { "Split by group" });
-                    let text = self
-                        .group
-                        .map_or("No groups: one result per variable", |g| &self.groups[g].description);
+                    ui.weak(match () {
+                        _ if anova => "Group column (required)",
+                        _ if ros => "Impute each group on its own",
+                        _ => "Split by group",
+                    });
+                    let none = if ros {
+                        "No groups: all the values together"
+                    } else {
+                        "No groups: one result per variable"
+                    };
+                    let text = self.group.map_or(none, |g| &self.groups[g].description);
                     ComboBox::from_id_salt("group").width(280.0).selected_text(text).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.group, None, "No groups: one result per variable");
+                        ui.selectable_value(&mut self.group, None, none);
                         let mut numbers_shown = false;
                         for (i, group) in self.groups.iter().enumerate() {
                             // A variable being computed cannot split itself.
@@ -1084,7 +1177,7 @@ impl ModuleDialog {
                     problem(ui, self.problems.group);
                 });
             }
-            if self.any_nondetects() {
+            if self.any_nondetects() && !ros {
                 ui.vertical(|ui| {
                     ui.weak("Nondetects");
                     let text = |on: bool| {
@@ -1128,7 +1221,9 @@ impl ModuleDialog {
         }
 
         ui.add_space(6.0);
-        step(ui, "3 · Options");
+        if !ros {
+            step(ui, "3 · Options");
+        }
         let specs = self.analysis.fields();
         if !specs.is_empty() {
             ui.columns(3, |columns| {
@@ -1143,18 +1238,49 @@ impl ModuleDialog {
         }
 
         ui.add_space(8.0);
+        let chosen = self.selected().into_iter().map(String::from).collect();
+        let group = self.group.map(|g| self.groups[g].name.clone());
+        let plan = match &mut self.ros {
+            Some(ros) => {
+                ros.update((chosen, group));
+                ros.plan()
+            }
+            None => self.plan(),
+        };
         Frame::new().fill(crate::pale_blue(ui)).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(self.plan()).color(crate::blue(ui)));
+            ui.label(RichText::new(plan).color(crate::blue(ui)));
         });
+        let notes = self.ros.as_ref().map(Ros::notes).unwrap_or_default();
+        if !notes.is_empty() {
+            ui.add_space(4.0);
+            ScrollArea::vertical().id_salt("notes").max_height(110.0).auto_shrink([false, true]).show(
+                ui,
+                |ui| {
+                    for note in notes {
+                        ui.add(Label::new(RichText::new(note).color(crate::amber(ui))).wrap());
+                    }
+                },
+            );
+        }
         ui.add_space(8.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            let compute =
-                Button::new(RichText::new("Compute").strong()).fill(crate::blue(ui).gamma_multiply(0.25));
-            if ui.add(compute).clicked()
-                && let Some(choices) = self.check()
-            {
-                answer = Some(Answer::Compute(Box::new(choices)));
+            let columns = self.ros.as_ref().map(Ros::ready);
+            let text = match &columns {
+                Some(columns) if columns.len() > 1 => "Add columns",
+                Some(_) => "Add column",
+                None => "Compute",
+            };
+            let go = Button::new(RichText::new(text).strong()).fill(crate::blue(ui).gamma_multiply(0.25));
+            let clicked = ui.add(go).clicked();
+            match columns {
+                Some(columns) if clicked && !columns.is_empty() => {
+                    answer = Some(Answer::AddColumns(columns));
+                }
+                _ => {
+                    let choices = if clicked { self.check() } else { None };
+                    answer = choices.filter(|_| !ros).map(|c| Answer::Compute(Box::new(c)));
+                }
             }
             if ui.button("Cancel").clicked() {
                 answer = Some(Answer::Cancel);
@@ -1365,6 +1491,55 @@ mod tests {
         assert_eq!(found[0].nondetects().as_deref(), Some("3, from column D_Zn"));
         assert_eq!(found[1].nondetects(), None);
         assert!(DataCheck::new(&table()).notes.is_empty());
+    }
+
+    #[test]
+    fn the_ros_dialog_shows_the_columns_before_adding_them() {
+        let table = table();
+        let analysis = Analysis::Ros(Model::Lognormal);
+        let mut dialog = ModuleDialog::new(0, "a.csv", &table, true, analysis, Focus::All);
+        let names: Vec<&str> = dialog.variables.iter().map(|v| v.name.as_str()).collect();
+        assert_eq!(names, ["Zn"], "only the variables with nondetects");
+        let ctx = Context::default();
+        let mut time = 0.0;
+        let mut frame = |dialog: &mut ModuleDialog, events: Vec<Event>| {
+            time += 0.1;
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 800.0)));
+            let input = RawInput { screen_rect, time: Some(time), events, ..Default::default() };
+            let mut answer = None;
+            let output = ctx.run_ui(input, |ui| answer = dialog.show(ui));
+            let texts = output.shapes.into_iter().filter_map(|s| match s.shape {
+                Shape::Text(t) => Some((t.galley.text().to_string(), t.pos)),
+                _ => None,
+            });
+            (answer, texts.collect::<Vec<_>>())
+        };
+        let press = |pos, pressed| {
+            let modifiers = Modifiers::NONE;
+            let button = PointerButton::Primary;
+            vec![Event::PointerMoved(pos), Event::PointerButton { pos, button, pressed, modifiers }]
+        };
+        frame(&mut dialog, vec![]);
+        let (_, texts) = frame(&mut dialog, vec![]);
+        let add = texts.iter().find(|(t, _)| t == "Add column").expect("the button").1 + vec2(4.0, 4.0);
+        // Nothing ticked: the dialog stays and says why.
+        frame(&mut dialog, press(add, true));
+        assert!(frame(&mut dialog, press(add, false)).0.is_none());
+        assert_eq!(dialog.problems.variables, Some("Tick at least one variable."));
+
+        dialog.chosen[0] = true;
+        dialog.group = dialog.groups.iter().position(|g| g.name == "Zone");
+        frame(&mut dialog, vec![]);
+        let (_, texts) = frame(&mut dialog, vec![]);
+        let plan = "Adds 1 column to the data: LnROS_Zn (3 imputed).";
+        assert!(texts.iter().any(|(t, _)| t.starts_with(plan)), "{texts:?}");
+        let add = texts.iter().find(|(t, _)| t == "Add column").expect("the button").1 + vec2(4.0, 4.0);
+        frame(&mut dialog, press(add, true));
+        let Some(Answer::AddColumns(columns)) = frame(&mut dialog, press(add, false)).0 else {
+            panic!("the columns are the answer");
+        };
+        let expected = table.impute("Zn", Some("Zone"), Model::Lognormal).unwrap();
+        assert_eq!(columns, [("LnROS_Zn".to_string(), expected)]);
     }
 
     #[test]

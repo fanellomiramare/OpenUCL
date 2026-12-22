@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use openucl_core::Observation;
 use openucl_data::packed::{self, PackedOptions};
-use openucl_data::{Cell, Reading, Selection, Series, Table, TableOptions};
+use openucl_data::{Cell, Model, Reading, Selection, Series, Table, TableOptions};
 
 fn file(name: &str, content: &[u8]) -> PathBuf {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -156,4 +156,99 @@ fn unusable_flags_short_rows_and_repeated_names_are_reported() {
     assert!(flags[0].starts_with("D_Zn is not used: it holds values other than 0 and 1, such as \"2\"."));
     assert_eq!(flags[1], "D_Cu is not used: there is no column Cu.");
     assert!(flags[2].starts_with("D_Pb is not used: it is empty."));
+}
+
+/// Zn of Basin Trough in ProUCL's Zn-Cu-two-zones-NDs.xls; ProUCL 5.2 imputed the four
+/// nondetects (lognormal ROS) as 3.48713, 4.98477, 1.87133 and 6.36391.
+const BASIN: &str = "20;10;60;20;12;8;<10;14;<10;17;<3;11;5;12;4;3;6;3;15;13;4;20;20;70;60;40;30;40;17;10;20;20;5;10;50;30;25;<10;10;40;20;10;20;20;30;20;30;50;90;20";
+
+#[test]
+fn imputed_nondetects_are_the_ones_of_proucl_each_in_its_own_row() {
+    // Another group first, with a blank cell: ProUCL gives it no column and shifts the rest.
+    let mut csv = String::from("Zn,Zone\n10,A\n,A\n<5,A\n20,A\n7,C\n<3,E\n");
+    BASIN.split(';').for_each(|v| csv += &format!("{v},B\n"));
+    let mut t = table("ros.csv", &csv);
+    let imputed = t.impute("Zn", Some("Zone"), Model::Lognormal).unwrap();
+    let value = |row: usize| match imputed.cells[row] {
+        Cell::Number(v) => Some((v * 1e5).round() / 1e5),
+        _ => None,
+    };
+    for (row, expected) in [(7, 3.48713), (9, 4.98477), (11, 1.87133), (38, 6.36391)] {
+        assert_eq!(value(5 + row), Some(expected), "row {row} of the group");
+    }
+    for (row, token) in BASIN.split(';').enumerate().filter(|(_, v)| !v.starts_with('<')) {
+        assert_eq!(value(6 + row), Some(token.parse().unwrap()));
+    }
+    assert_eq!([0, 1, 3, 4, 5].map(value), [Some(10.0), None, Some(20.0), Some(7.0), None]);
+    assert!(value(2).is_some_and(|v| v > 0.0 && v < 10.0));
+    assert_eq!(imputed.count, 5);
+    assert_eq!(imputed.notes.len(), 1, "{:?}", imputed.notes);
+    assert!(imputed.notes[0].starts_with("Zn · E: not imputed, left blank."), "{:?}", imputed.notes);
+
+    let gamma = t.impute("Zn", Some("Zone"), Model::Gamma).unwrap();
+    assert!(
+        gamma
+            .notes
+            .iter()
+            .any(|n| n == "Zn · B: 2 of the 4 imputed values are raised to the minimum of 0.01.")
+    );
+    assert_eq!(t.add_column("LnROS_Zn", imputed.cells.clone()), "LnROS_Zn");
+    assert_eq!(t.add_column("LnROS_Zn", imputed.cells), "LnROS_Zn (2)");
+    assert_eq!(t.number(12, 2), t.number(12, 3));
+}
+
+#[test]
+fn normal_ros_is_lognormal_ros_on_the_logarithms_and_warns() {
+    let t = table(
+        "nros.csv",
+        "X,LnX\n1,0\n7.38905609893065,2\n20.085536923187668,3\n<2.718281828459045,<1\n<0.5,<-0.6931471805599453\n",
+    );
+    let normal = t.impute("LnX", None, Model::Normal).unwrap();
+    let lognormal = t.impute("X", None, Model::Lognormal).unwrap();
+    for (n, l) in normal.cells.iter().zip(&lognormal.cells) {
+        let (Cell::Number(n), Cell::Number(l)) = (n, l) else { panic!("{n:?} {l:?}") };
+        assert!((n.exp() - l).abs() < 1e-9 * l, "{n} {l}");
+    }
+    assert_eq!(normal.notes, ["LnX: 2 of the 2 imputed values are zero or negative."]);
+    let mostly = table("most.csv", "X\n<1\n<2\n<3\n4\n5\n").impute("X", None, Model::Lognormal).unwrap();
+    assert!(mostly.notes[0].starts_with("X: 60% of the values are nondetects."), "{:?}", mostly.notes);
+}
+
+#[test]
+fn a_table_can_be_edited_and_stays_rectangular() {
+    let mut t = table("edit.csv", "Zn,D_Zn,Zone\n1,1,a\n2,0\n3,1,b\n");
+    let flags = |t: &Table| t.status_column("Zinc").map(String::from);
+    // The status column follows the variable; one name belongs to one column.
+    assert_eq!(t.rename(0, " Zinc "), Ok(Some("D_Zinc".into())));
+    assert_eq!(flags(&t).as_deref(), Some("D_Zinc"));
+    assert!(t.rename(0, "zone").unwrap_err().0.contains("already named"));
+    assert!(t.rename(0, " ").is_err());
+    assert_eq!(t.rename(0, "ZINC"), Ok(Some("D_ZINC".into())));
+
+    // The incomplete row 2 moves with its row, and is complete once written.
+    t.insert_row(0);
+    assert_eq!(t.short_rows, [3]);
+    t.remove_rows(0..1);
+    assert_eq!(t.short_rows, [2]);
+    t.set(1, 2, "b");
+    assert!(t.short_rows.is_empty());
+
+    // Beyond the end the table grows; decimal commas and "<" are read as from a file.
+    t.set(4, 4, "0,5");
+    assert_eq!((t.rows.len(), &t.columns[3..]), (5, &["V4".to_string(), "V5".to_string()][..]));
+    assert_eq!((t.number(4, 4), t.is_blank(3)), (Some(0.5), true));
+    let block = [vec!["<0,2".to_string(), "x".into()], vec!["7".into()]];
+    t.paste(4, 4, &block, Some(&["zone".into(), "Cu".into()]));
+    assert_eq!(t.reading(4, 4), Reading::Below(0.2));
+    assert_eq!(&t.columns[4..], ["zone (2)", "Cu"]);
+    t.insert_column(1);
+    t.remove_columns(2..4);
+    assert_eq!(t.columns, ["ZINC", "V2", "V4", "zone (2)", "Cu"]);
+    assert!(t.rows.iter().all(|r| r.len() == t.columns.len()));
+
+    // A blank row is not a missing value.
+    let zinc = Selection { value_columns: vec!["ZINC".into()], ..Default::default() };
+    assert_eq!((t.series(&zinc).unwrap()[0].observations.len(), t.series(&zinc).unwrap()[0].missing), (3, 2));
+    t.remove_columns(0..5);
+    assert_eq!((t.columns.len(), t.rows.len()), (0, 0));
 }

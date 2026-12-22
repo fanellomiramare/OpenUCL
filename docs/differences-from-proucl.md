@@ -203,6 +203,40 @@ A CSV row shorter than the header is reported as well, and a workbook with data 
 worksheets warns the command line's user that only the first is read, unless `--sheet`
 names another.
 
+## Differences in editing the data
+
+The grid of the window changes the data in place, as ProUCL's does, with these differences:
+
+- **Undo and redo** take back every change, the imputed columns included. ProUCL's Edit menu
+  has Cut, Copy, Paste and Header Name only.
+- **A renamed variable keeps its nondetects.** The status column is tied to the variable by
+  its name (`Zn`, `D_Zn`): renaming `Zn` to `Zinc` renames `D_Zn` to `D_Zinc` in the same step.
+  Otherwise its nondetects would count as detected.
+- **The check follows the changes**: nondetects and cells left out are marked again after
+  every change, so a mistyped number shows at once.
+- **Copied numbers** carry the decimal separator of the system on Windows. With a decimal
+  comma, a spreadsheet would read "8.5" as a date. A paste accepts both.
+- **Save never replaces a workbook made by another program.** OpenUCL writes the open sheet
+  only, without the other sheets, formulas and formats of the original: the first Save asks
+  for a name.
+- **Results say what they come from**: computed on data changed and not saved, they are marked
+  "changed in OpenUCL, not saved" and carry the hash of the changed data.
+
+### Imputed nondetects (ROS)
+
+Stats/Sample Sizes → Imputed NDs using ROS Methods adds a column per variable: `LnROS_`,
+`GROS_` or `NROS_` and its name.
+
+- **Every value stays in its own row**, and the groups are imputed each on its own into the
+  same column. ProUCL adds a column per group, filled from row 1 down, beside the rows of
+  another group; one missing value stops the whole group
+  ([details](#errors-in-the-proucl-program)). The imputed values are the same: the four of Zn
+  in Basin Trough (Zn-Cu-two-zones-NDs, lognormal ROS) are 3.48713, 4.98477, 1.87133 and
+  6.36391 in both programs. The gamma and normal columns were not compared with ProUCL.
+- **The dialog says when to be careful**, before adding anything: more than 50% of
+  nondetects, against the advice of the User Guide (2.2); gamma values raised to 0.01 (all
+  16 nondetects of Zn in Alluvial Fan); normal values of zero or less.
+
 ## Where the Technical Guide and the ProUCL program disagree
 
 OpenUCL follows the program in these cases:

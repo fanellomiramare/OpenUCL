@@ -1,11 +1,14 @@
 //! Readers of the OpenUCL input files: long tables, one observation per row, as ProUCL
-//! uses them ([`Table`]); packed files, one series per row ([`packed`]).
+//! uses them ([`Table`]), with the changes the window makes to them; packed files, one
+//! series per row ([`packed`]).
 
 use openucl_core::Observation;
 
+mod edit;
 pub mod packed;
 mod table;
 
+pub use edit::{Imputed, Model};
 pub use table::{Cell, Reading, Selection, Table, TableOptions};
 
 /// A file that cannot be read, or a selection that does not fit it.
