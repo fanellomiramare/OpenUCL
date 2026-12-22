@@ -420,10 +420,11 @@ pub(crate) fn fit_fact(focus: Focus, fits: Option<&Fits>, alpha: f64) -> (Fact, 
 /// "97 detected, 20 ND (17%)"
 pub(crate) fn values_fact(s: &Series) -> Fact {
     let (n, nd) = (s.observations.len(), nondetects(s));
+    let left_out = if s.left_out > 0 { format!("; {} left out", s.left_out) } else { String::new() };
     let values = if nd == 0 {
-        "all detected".to_string()
+        format!("all detected{left_out}")
     } else {
-        format!("{} detected, {nd} ND ({}%)", n - nd, nondetect_percent(s))
+        format!("{} detected, {nd} ND ({}%){left_out}", n - nd, nondetect_percent(s))
     };
     Fact::new("Values", n.to_string(), values, Tone::Plain)
 }

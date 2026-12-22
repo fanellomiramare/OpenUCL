@@ -5,16 +5,16 @@
 
 mod analysis;
 mod document;
+mod grid;
 mod results;
 
 use std::path::{Path, PathBuf};
 
 use eframe::egui::*;
-use egui_extras::{Column, TableBuilder};
-use openucl_data::{Cell, Table, TableOptions};
+use openucl_data::{Imputed, Model, Table, packed};
 
 use analysis::{Analysis, Answer, Job, ModuleDialog};
-use document::{Content, Document, base_name, display, unique_name};
+use document::{Content, Document, base_name, unique_name};
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_report::ucl::UclOptions;
@@ -150,7 +150,7 @@ impl App {
             }
         };
         if names.is_empty() {
-            return match Table::read(&path, &TableOptions::default()) {
+            return match packed::read_table(&path) {
                 Ok(table) => self.add(&path, None, table),
                 Err(e) => self.fail("Cannot open the file", e.0),
             };
@@ -185,22 +185,24 @@ impl App {
         if table.rows.is_empty() {
             self.fail("No data", format!("{name} has no rows of data under the header."));
         }
-        self.log(false, format!("{name} opened: {}, from {}", size(&table), path.display()));
-        for note in analysis::unused_flags(&table) {
-            self.log(true, format!("{name}: {note}"));
-        }
+        let opened = format!("{name} opened: {}, from {}", size(&table), path.display());
         let content = Content::Data(table);
-        self.documents.push(Document {
-            name,
-            path: Some(path.to_path_buf()),
-            sheet,
-            content,
-            modified: false,
-        });
+        let document = Document::new(name, Some(path.to_path_buf()), sheet, content, false);
+        let layout = document.check.packed.as_ref();
+        self.log(
+            false,
+            opened + &layout.map_or(String::new(), |p| format!(", read as one series per row ({p})")),
+        );
+        if !document.check.notes.is_empty() {
+            let text = format!("{}: {}, listed above the data", document.name, document.check.title());
+            self.log(true, text);
+        }
+        self.documents.push(document);
         self.selected = Some(self.documents.len() - 1);
     }
 
     fn save(&mut self, index: usize) {
+        self.settle(index);
         let document = &self.documents[index];
         match &document.path {
             Some(path) if document.can_save_in_place() => {
@@ -212,11 +214,19 @@ impl App {
     }
 
     fn save_as(&mut self, index: usize) {
+        self.settle(index);
         let document = &self.documents[index];
         let stem = match &document.content {
             Content::Data(_) => {
                 let stem = document.name.split(" [").next().unwrap_or(&document.name);
-                Path::new(stem).file_stem().map_or_else(|| stem.to_string(), |s| s.to_string_lossy().into())
+                let stem: String = Path::new(stem)
+                    .file_stem()
+                    .map_or_else(|| stem.to_string(), |s| s.to_string_lossy().into());
+                // One sheet of a workbook: a name that does not replace the workbook.
+                match &document.sheet {
+                    Some(sheet) => format!("{stem} - {sheet}"),
+                    None => stem,
+                }
             }
             // "UCL · Zn · data.xls" → "UCL - Zn - data"
             Content::Results(_) => {
@@ -250,26 +260,41 @@ impl App {
         let others = self.documents.iter().enumerate().filter(|(i, _)| *i != index);
         let name = unique_name(&base_name(&path, None), others.map(|(_, d)| d.name.as_str()));
         let document = &mut self.documents[index];
-        document.name = name;
-        document.path = Some(path.clone());
-        document.sheet = None;
-        document.modified = false;
+        document.saved(name, path.clone());
         self.log(false, format!("Saved {}", path.display()));
     }
 
     fn duplicate(&mut self, index: usize) {
+        self.settle(index);
         let source = &self.documents[index];
         let wanted = format!("{} copy", source.name);
         let name = unique_name(&wanted, self.documents.iter().map(|d| d.name.as_str()));
         let content = source.content.clone();
         let sheet = source.sheet.clone();
         self.log(false, format!("{name} created (not saved yet)"));
-        self.documents.push(Document { name, path: None, sheet, content, modified: true });
+        self.documents.push(Document::new(name, None, sheet, content, true));
         self.selected = Some(self.documents.len() - 1);
+    }
+
+    /// A document without data yet, to type or paste in.
+    fn new_document(&mut self) {
+        let name = unique_name("Untitled", self.documents.iter().map(|d| d.name.as_str()));
+        self.log(false, format!("{name} created"));
+        let table = Table { columns: vec![], rows: vec![], short_rows: vec![] };
+        self.documents.push(Document::new(name, None, None, Content::Data(table), false));
+        self.selected = Some(self.documents.len() - 1);
+    }
+
+    /// Keeps what is being typed in the grid before the data are used.
+    fn settle(&mut self, index: usize) {
+        if let Some(text) = self.documents[index].settle() {
+            self.log(false, text);
+        }
     }
 
     /// Closes at once what is saved; asks about the rest.
     fn close(&mut self, indices: Vec<usize>) {
+        indices.iter().for_each(|&i| self.settle(i));
         let unsaved: Vec<usize> = indices.iter().copied().filter(|&i| self.documents[i].modified).collect();
         if unsaved.is_empty() {
             self.discard(indices);
@@ -337,6 +362,9 @@ impl App {
 
     /// The dialog of a module on the selected data document.
     fn ask(&mut self, analysis: Analysis, focus: Focus, nondetects: bool) {
+        if let Some(i) = self.selected {
+            self.settle(i);
+        }
         let data = self.selected.and_then(|i| self.documents[i].table().map(|t| (i, t)));
         let Some((index, table)) = data else {
             let text = match self.selected {
@@ -349,9 +377,22 @@ impl App {
             return self.fail("No data selected", text);
         };
         let name = &self.documents[index].name;
-        let dialog = ModuleDialog::new(index, name, table, nondetects, analysis, focus);
+        let packed = self.documents[index].packed;
+        if packed && matches!(analysis, Analysis::Ros(_)) {
+            let text = format!(
+                "{name} holds one series per row. Imputed nondetects are written beside each value, so they need \
+                 a table with one observation per row."
+            );
+            return self.fail("Not for this layout", text);
+        }
+        let dialog = ModuleDialog::new(index, name, table, packed, nondetects, analysis, focus);
         if !dialog.has_variables() {
-            let text = format!("{} has no column of numbers to compute.", self.documents[index].name);
+            let missing = match analysis {
+                _ if packed => "has no series that can be read: see Data check above the data.",
+                Analysis::Ros(_) => "has no nondetects to impute (no D_ columns, no values written with <).",
+                _ => "has no column of numbers to compute.",
+            };
+            let text = format!("{} {missing}", self.documents[index].name);
             return self.fail("No variables", text);
         }
         self.dialog = Some(Dialog::Module(Box::new(dialog)));
@@ -370,16 +411,15 @@ impl App {
         };
         // The file's own hash when the data are the file; otherwise the hash of the table.
         let file = document.path.as_ref().filter(|_| !document.modified);
-        let label = match &document.sheet {
-            Some(sheet) => format!(
-                "{} [{sheet}]",
-                document.path.as_ref().map_or(document.name.clone(), |p| p.display().to_string())
-            ),
-            None => document
-                .path
-                .as_ref()
-                .map_or_else(|| format!("{} (not saved)", document.name), |p| p.display().to_string()),
-        };
+        let mut label = document.path.as_ref().map_or(document.name.clone(), |p| p.display().to_string());
+        if let Some(sheet) = &document.sheet {
+            label += &format!(" [{sheet}]");
+        }
+        match (&document.path, document.modified) {
+            (None, _) => label += " (not saved)",
+            (Some(_), true) => label += " (changed in OpenUCL, not saved)",
+            (Some(_), false) => {}
+        }
         let source = file
             .and_then(|path| Source::new(path).ok())
             .filter(|_| document.sheet.is_none())
@@ -392,12 +432,31 @@ impl App {
             Analysis::OneSample { .. } => self.one_sample = Some(choices.analysis),
             Analysis::TwoSample { .. } => self.two_sample = Some(choices.analysis),
             Analysis::Trend { .. } => self.trend = Some(choices.analysis),
-            Analysis::Stats { .. } | Analysis::Anova { .. } => {}
+            Analysis::Stats { .. } | Analysis::Anova { .. } | Analysis::Ros(_) => {}
         }
         let name = dialog.document_name();
         self.log(false, format!("Computing {name}: {}", count(series.len())));
         let digits = if self.full_precision { openucl_report::FULL_PRECISION } else { 6 };
         self.job = Some(analysis::start(name, series, source, &choices, digits, ctx.clone()));
+    }
+
+    /// Adds the columns of imputed nondetects to the data they come from.
+    fn add_columns(&mut self, index: usize, columns: Vec<(String, Imputed)>) {
+        let document = &mut self.documents[index];
+        let count = columns.len();
+        let added = document.change(|table| {
+            let add = |(name, imputed): (String, Imputed)| {
+                let count = imputed.count;
+                let name = table.add_column(&name, imputed.cells);
+                format!("{name} added, with {count} imputed nondetect{}", if count == 1 { "" } else { "s" })
+            };
+            Ok(columns.into_iter().map(add).collect::<Vec<_>>())
+        });
+        document.select_last_columns(count);
+        let name = document.name.clone();
+        for text in added.unwrap_or_default() {
+            self.log(false, format!("{name}: {text}"));
+        }
     }
 
     /// Takes the results of a finished computation.
@@ -416,7 +475,7 @@ impl App {
         }
         self.log(failed > 0, text);
         let content = Content::Results(results);
-        self.documents.push(Document { name, path: None, sheet: None, content, modified: true });
+        self.documents.push(Document::new(name, None, None, content, true));
         self.selected = Some(self.documents.len() - 1);
     }
 
@@ -462,12 +521,16 @@ impl App {
         let pressed =
             |modifiers, key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modifiers, key)));
         let open = pressed(Modifiers::COMMAND, Key::O);
+        let new = pressed(Modifiers::COMMAND, Key::N);
         // Before Ctrl+S, which would take it.
         let save_as = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
         let save = pressed(Modifiers::COMMAND, Key::S);
         let close = pressed(Modifiers::COMMAND, Key::W);
         if open {
             self.choose_and_open();
+        }
+        if new {
+            self.new_document();
         }
         if let Some(i) = self.selected {
             if save_as {
@@ -493,6 +556,9 @@ impl App {
         let selected = self.selected;
         MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
+                if ui.add(Button::new("New").shortcut_text("Ctrl+N")).clicked() {
+                    self.new_document();
+                }
                 if ui.add(Button::new("Open…").shortcut_text("Ctrl+O")).clicked() {
                     self.choose_and_open();
                 }
@@ -518,7 +584,19 @@ impl App {
                 }
             });
             ui.menu_button("Edit", |ui| {
-                ui.add_enabled(false, Button::new("Editing the grid comes in stage G5"));
+                let data = selected.filter(|&i| self.documents[i].table().is_some());
+                match data {
+                    Some(i) => {
+                        if let Some(command) = grid::menu(ui, &self.documents[i])
+                            && let Some(text) = self.documents[i].run(command, ui.ctx())
+                        {
+                            self.log(false, text);
+                        }
+                    }
+                    None => {
+                        ui.weak("Select a data document to edit it.");
+                    }
+                }
                 ui.separator();
                 ui.menu_button("Configure Display", |ui| {
                     ui.weak("Theme");
@@ -552,7 +630,17 @@ impl App {
                         });
                     }
                 });
-                later(ui, "Imputed NDs using ROS Methods");
+                ui.menu_button("Imputed NDs using ROS Methods", |ui| {
+                    for (name, model) in [
+                        ("Normal ROS…", Model::Normal),
+                        ("Gamma ROS…", Model::Gamma),
+                        ("Lognormal ROS…", Model::Lognormal),
+                    ] {
+                        if ui.button(name).clicked() {
+                            self.ask(Analysis::Ros(model), Focus::All, true);
+                        }
+                    }
+                });
                 later(ui, "DQOs");
             });
             ui.menu_button("Graphs", |ui| {
@@ -807,6 +895,10 @@ impl App {
                         keep = false;
                         self.compute(module, *choices, ctx);
                     }
+                    Some(Answer::AddColumns(columns)) => {
+                        keep = false;
+                        self.add_columns(module.document, columns);
+                    }
                     Some(Answer::Cancel) => keep = false,
                     None => {}
                 },
@@ -953,85 +1045,21 @@ fn size(table: &Table) -> String {
     format!("{} × {}", plural(table.rows.len(), "row"), plural(table.columns.len(), "column"))
 }
 
-/// Background and border of a grid cell.
-fn cell_frame(ui: &mut Ui, head: bool) {
-    let rect = ui.max_rect().expand2(vec2(4.0, 2.0));
-    let fill = if head {
-        shade(ui, [0xee, 0xf2, 0xf0], [0x2c, 0x33, 0x30])
-    } else {
-        shade(ui, [0xff; 3], [0x1e, 0x22, 0x20])
-    };
-    let line = shade(ui, [0xdd, 0xe3, 0xe0], [0x3c, 0x44, 0x41]);
-    ui.painter().rect(rect, 0.0, fill, Stroke::new(1.0, line), StrokeKind::Middle);
-}
-
-fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table) {
-    let source = path.map_or_else(|| "not saved yet".to_string(), |p| p.display().to_string());
-    title(ui, name);
-    ui.weak(format!("{}   ·   {source}", size(table)));
-    ui.add_space(4.0);
-    // Wide enough for the header and the first rows; truncated text shows whole on hover.
-    let width = |column: usize| {
-        let cells =
-            table.rows.iter().take(100).filter_map(|row| row.get(column)).map(|c| display(c).chars().count());
-        let chars = cells.chain([table.columns[column].chars().count()]).max().unwrap_or(0);
-        (chars as f32 * 7.5 + 24.0).clamp(60.0, 360.0)
-    };
-    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    ScrollArea::horizontal().show(ui, |ui| {
-        let mut builder = TableBuilder::new(ui).striped(false).resizable(true).column(Column::exact(48.0));
-        for column in 0..table.columns.len() {
-            builder = builder.column(Column::initial(width(column)).at_least(40.0).clip(true));
-        }
-        builder
-            .header(24.0, |mut header| {
-                header.col(|ui| cell_frame(ui, true));
-                for name in &table.columns {
-                    header.col(|ui| {
-                        cell_frame(ui, true);
-                        ui.add(Label::new(RichText::new(name).strong()).truncate());
-                    });
-                }
-            })
-            .body(|body| {
-                body.rows(22.0, table.rows.len(), |mut row| {
-                    let index = row.index();
-                    let cells = &table.rows[index];
-                    row.col(|ui| {
-                        cell_frame(ui, true);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add_space(6.0);
-                            ui.weak((index + 1).to_string());
-                        });
-                    });
-                    for column in 0..table.columns.len() {
-                        let cell = cells.get(column).unwrap_or(&Cell::Empty);
-                        row.col(|ui| {
-                            cell_frame(ui, false);
-                            let align = if matches!(cell, Cell::Number(_)) { Align::Max } else { Align::Min };
-                            ui.with_layout(
-                                Layout::left_to_right(Align::Center)
-                                    .with_main_align(align)
-                                    .with_main_justify(true),
-                                |ui| {
-                                    ui.add(Label::new(display(cell)).truncate());
-                                },
-                            );
-                        });
-                    }
-                });
-            });
-    });
-}
-
 impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string(FULL_PRECISION_KEY, self.full_precision.to_string());
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+impl App {
+    fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.viewport().close_requested()) && !self.exiting {
+            (0..self.documents.len()).for_each(|i| self.settle(i));
             let unsaved: Vec<usize> =
                 (0..self.documents.len()).filter(|&i| self.documents[i].modified).collect();
             if !unsaved.is_empty() {
@@ -1052,16 +1080,21 @@ impl eframe::App for App {
         Panel::left("documents").resizable(true).default_size(220.0).show(ui, |ui| self.documents_panel(ui));
         CentralPanel::default().show(ui, |ui| {
             self.progress(ui);
+            let active = self.dialog.is_none();
             match self.selected.and_then(|i| self.documents.get_mut(i)) {
-                Some(document) => match &mut document.content {
-                    Content::Data(table) => grid(ui, &document.name, document.path.as_deref(), table),
-                    Content::Results(results) => {
-                        let saved = document.path.as_ref().map(|p| format!("Saved as {}", p.display()));
-                        results::show(ui, &document.name, saved.as_deref(), results);
+                Some(Document { content: Content::Results(results), name, path, .. }) => {
+                    let saved = path.as_ref().map(|p| format!("Saved as {}", p.display()));
+                    results::show(ui, name, saved.as_deref(), results);
+                }
+                Some(document) => {
+                    for text in grid::show(ui, document, active) {
+                        self.log(false, text);
                     }
-                },
+                }
                 None => {
-                    ui.centered_and_justified(|ui| ui.weak("No document open."));
+                    let text =
+                        "No document open. File → Open reads a file; File → New starts an empty table.";
+                    ui.centered_and_justified(|ui| ui.weak(text));
                 }
             }
         });
@@ -1125,4 +1158,256 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openucl_data::Cell;
+
+    /// The whole program without a window.
+    struct Screen {
+        ctx: Context,
+        time: f64,
+        app: App,
+    }
+
+    impl Screen {
+        fn frame(&mut self, events: Vec<Event>) -> Vec<(String, Pos2)> {
+            self.time += 0.1;
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 780.0)));
+            let input = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
+            let output = self.ctx.run_ui(input, |ui| self.app.draw(ui));
+            let texts = output.shapes.into_iter().filter_map(|s| match s.shape {
+                Shape::Text(t) => Some((t.galley.text().to_string(), t.pos)),
+                _ => None,
+            });
+            texts.collect()
+        }
+
+        /// Clicks the last text drawn that is, or at least starts, so: the one on top.
+        fn click(&mut self, text: &str) {
+            // A second apart, or two clicks would be a double click.
+            self.time += 1.0;
+            let shown = self.frame(vec![]);
+            let exact = shown.iter().rev().find(|(t, _)| t == text);
+            let found = exact.or_else(|| shown.iter().rev().find(|(t, _)| t.starts_with(text)));
+            let pos = found.unwrap_or_else(|| panic!("no {text} in {shown:?}")).1 + vec2(4.0, 5.0);
+            let event = |pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![Event::PointerMoved(pos)]);
+            self.frame(vec![event(true)]);
+            self.frame(vec![event(false)]);
+            self.frame(vec![]);
+        }
+    }
+
+    #[test]
+    fn from_the_menu_to_the_imputed_column_and_back() {
+        let row = |zn: &str, zone: &str| vec![Cell::parse(zn), Cell::parse(zone)];
+        let rows = ["<5", "8", "12", "20", "<3", "7", "9", "11"];
+        let rows = rows.iter().enumerate().map(|(i, zn)| row(zn, if i < 4 { "A" } else { "B" })).collect();
+        let table = Table { columns: vec!["Zn".into(), "Zone".into()], rows, short_rows: vec![] };
+        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        let document = Document::new("a.csv".into(), None, None, Content::Data(table.clone()), false);
+        screen.app.documents.push(document);
+        screen.app.selected = Some(0);
+        screen.frame(vec![]);
+        for text in [
+            "Stats/Sample Sizes",
+            "Imputed NDs using ROS Methods",
+            "Lognormal ROS",
+            "Zn",
+            "No groups",
+            "Zone: 2",
+        ] {
+            screen.click(text);
+        }
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t.starts_with("Adds 1 column to the data: LnROS_Zn (2 imputed)")));
+        screen.click("Add column");
+        assert!(screen.app.dialog.is_none());
+        let added = screen.app.documents[0].table().unwrap();
+        assert_eq!(added.columns, ["Zn", "Zone", "LnROS_Zn"]);
+        assert_eq!((added.number(1, 2), added.number(7, 2)), (Some(8.0), Some(11.0)));
+        assert!(added.number(0, 2).is_some_and(|v| v < 8.0));
+        assert_eq!(screen.app.log.last().unwrap().text, "a.csv: LnROS_Zn added, with 2 imputed nondetects");
+        screen.click("Undo");
+        assert_eq!(screen.app.documents[0].table(), Some(&table));
+        assert!(!screen.app.documents[0].modified);
+    }
+
+    /// Three wells, two parameters, and one row to correct.
+    const PACKED: &str = "point;parameter;values\n\
+        1.10;TCE;\"0.5;1.2;0.8;<0.5;2.1;3.3;1.9;2.4\"\n\
+        1.1;TCE;\"<0.5;0.9;1.4;2.2;1.1;0.7;1.8\"\n\
+        W3;TCE;\"3.1;2.5;4.8;6.2 J;1.7;2.9;3.8;5.1\"\n\
+        1.10;PCE;\"4.0;4.5;5.1;4.2;3.8;4.9\"\n\
+        1.1;PCE;\"<0.7;0.9;1.4;1.1;0.8;1.6\"\n\
+        W3;PCE;\"12.0;15.5\"\n";
+
+    fn open_packed(file: &str) -> Screen {
+        let path = std::env::temp_dir().join(format!("openucl-{}-{file}", std::process::id()));
+        std::fs::write(&path, PACKED).unwrap();
+        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        screen.app.open(path.clone());
+        std::fs::remove_file(path).unwrap();
+        screen.frame(vec![]);
+        screen
+    }
+
+    fn wait(screen: &mut Screen, documents: usize) {
+        for _ in 0..500 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            screen.frame(vec![]);
+            if screen.app.documents.len() == documents {
+                return;
+            }
+        }
+        panic!("no result: {:?}", screen.app.log.last().map(|l| &l.text));
+    }
+
+    #[test]
+    fn a_packed_file_is_computed_and_summarised() {
+        let mut screen = open_packed("batch.csv");
+        let document = &screen.app.documents[0];
+        assert!(document.packed);
+        assert_eq!(document.check.packed.as_deref(), Some("5 series: 3 points, 2 parameters"));
+        assert_eq!(document.check.title(), "Data check: 1 row left out");
+        assert!(document.check.notes[0].contains("Row 3 left out: '6.2 J' is not a valid number"));
+
+        // Every parameter is ticked; the row left out does not stop the others.
+        for text in ["UCLs/EPCs", "With NDs", "All..."] {
+            screen.click(text.trim_end_matches('.'));
+        }
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t.starts_with("Computes 5 results: 2 parameters")), "{shown:?}");
+        assert!(!shown.iter().any(|(t, _)| t == "Nonparametric…"), "the menu is closed: {shown:?}");
+        screen.click("Compute");
+        wait(&mut screen, 2);
+        let names = |screen: &Screen| {
+            let Content::Results(r) = &screen.app.documents[1].content else { panic!("results") };
+            (r.shown, r.items.iter().map(|i| (i.name.clone(), i.outcome.is_ok())).collect::<Vec<_>>())
+        };
+        let (open, items) = names(&screen);
+        assert_eq!(open, None, "opens on the summary");
+        let Content::Results(r) = &screen.app.documents[1].content else { panic!("results") };
+        let left_out = ("rows left out", "1 of 6, not readable: row 3".to_string());
+        assert!(r.info.contains(&left_out), "{:?}", r.info);
+        // Two wells that a number would make one, and a series too short reported in its row.
+        let expected = [
+            ("TCE · 1.10", true),
+            ("TCE · 1.1", true),
+            ("PCE · 1.10", true),
+            ("PCE · 1.1", true),
+            ("PCE · W3", false),
+        ];
+        assert_eq!(items, expected.map(|(n, ok)| (n.to_string(), ok)));
+        let first = |screen: &mut Screen| {
+            let shown = screen.frame(vec![]);
+            let head = shown.iter().find(|(t, _)| t.starts_with("recommended ucl")).expect("the column").1;
+            let below = shown.iter().filter(|(_, p)| p.x > head.x - 4.0 && p.y > head.y + 10.0);
+            let cell = below.filter(|(t, _)| t.parse::<f64>().is_ok());
+            cell.min_by(|a, b| a.1.y.total_cmp(&b.1.y).then(a.1.x.total_cmp(&b.1.x)))
+                .expect("a cell")
+                .0
+                .clone()
+        };
+        assert_eq!(first(&mut screen), "2.26855");
+        screen.click("recommended ucl");
+        assert_eq!(first(&mut screen), "1.38097", "from the smallest");
+        screen.click("recommended ucl");
+        assert_eq!(first(&mut screen), "4.83747", "from the largest");
+        screen.click("No result 1");
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t.starts_with("no result: ")), "{shown:?}");
+        screen.click("All 5");
+        screen.click("4.83747");
+        assert_eq!(names(&screen).0, Some(2), "a click on a row opens its sheet");
+        screen.click("Summary");
+        assert_eq!(names(&screen).0, None);
+
+        // Read as ordinary columns there is nothing to compute, and back.
+        screen.app.selected = Some(0);
+        screen.click("Ordinary columns");
+        assert!(!screen.app.documents[0].packed);
+        screen.click("One series per row");
+        assert!(screen.app.documents[0].packed && !screen.app.documents[0].modified);
+
+        // The row corrected in the grid joins the others.
+        let document = &mut screen.app.documents[0];
+        let corrected = document.change(|table| {
+            table.set(2, 2, "3.1;2.5;4.8;6.2;1.7;2.9;3.8;5.1");
+            Ok(())
+        });
+        assert_eq!(corrected, Ok(()));
+        assert_eq!(document.check.packed.as_deref(), Some("6 series: 3 points, 2 parameters"));
+        assert!(document.check.notes.is_empty());
+    }
+
+    #[test]
+    fn the_points_of_a_packed_file_are_compared() {
+        let mut screen = open_packed("compare.csv");
+        for text in ["Statistical Tests", "Oneway ANOVA", "Classical…"] {
+            screen.click(text);
+        }
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t == "ANOVA compares the 3 points"), "{shown:?}");
+        screen.click("Compute");
+        wait(&mut screen, 2);
+        let Content::Results(r) = &screen.app.documents[1].content else { panic!("results") };
+        assert_eq!(r.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["TCE", "PCE"]);
+        assert!(r.items.iter().all(|i| i.outcome.is_ok()));
+        // Columns of imputed values have no place beside a list of values.
+        screen.app.selected = Some(0);
+        for text in ["Stats/Sample Sizes", "Imputed NDs using ROS Methods", "Lognormal ROS"] {
+            screen.click(text);
+        }
+        assert!(
+            matches!(&screen.app.dialog, Some(Dialog::Error { title, .. }) if title == "Not for this layout")
+        );
+    }
+
+    #[test]
+    fn a_new_document_is_typed_and_computed() {
+        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        screen.frame(vec![]);
+        screen.click("File");
+        screen.click("New");
+        assert_eq!(screen.app.documents[0].name, "Untitled");
+        let text = "Zn\n1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+        screen.frame(vec![Event::Paste(text.into())]);
+        assert_eq!(screen.app.documents[0].table().unwrap().rows.len(), 9);
+        // Asking for a module keeps what is being typed.
+        screen.frame(vec![Event::Text("4".into())]);
+        screen.frame(vec![]);
+        for text in ["UCLs/EPCs", "Full (w/o NDs)", "All"] {
+            screen.click(text);
+        }
+        assert_eq!(screen.app.documents[0].table().unwrap().number(0, 0), Some(4.0));
+        screen.click("Zn");
+        screen.click("Compute");
+        for _ in 0..200 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            screen.frame(vec![]);
+            if screen.app.documents.len() > 1 {
+                break;
+            }
+        }
+        let Content::Results(results) = &screen.app.documents[1].content else { panic!("results") };
+        assert!(results.items[0].outcome.is_ok());
+        assert!(results.info[0].1.contains("Untitled (not saved)"), "{:?}", results.info);
+        let top = |shown: Vec<(String, Pos2)>| {
+            shown.iter().find(|(t, _)| t.starts_with("Suggested")).map(|(_, p)| p.y)
+        };
+        let tops: Vec<_> = (0..12).map(|_| top(screen.frame(vec![]))).collect();
+        assert!(
+            tops.iter().all(|y| *y == tops[0] && y.is_some_and(|y| y > 100.0)),
+            "opens at the top: {tops:?}"
+        );
+    }
 }

@@ -1,12 +1,15 @@
 //! Readers of the OpenUCL input files: long tables, one observation per row, as ProUCL
-//! uses them ([`Table`]); packed files, one series per row ([`packed`]).
+//! uses them ([`Table`]), with the changes the window makes to them; packed files, one
+//! series per row ([`packed`]).
 
 use openucl_core::Observation;
 
+mod edit;
 pub mod packed;
 mod table;
 
-pub use table::{Cell, Selection, Table, TableOptions};
+pub use edit::{Imputed, Model};
+pub use table::{Cell, Reading, Selection, Table, TableOptions};
 
 /// A file that cannot be read, or a selection that does not fit it.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +33,8 @@ pub struct Series {
     pub observations: Vec<Observation>,
     /// Cells or tokens skipped because no value is there.
     pub missing: usize,
+    /// How many of the missing ones held something: a text, 1E31 and over, a value without time.
+    pub left_out: usize,
     /// The time of each observation, from a time column; empty without one.
     pub times: Vec<f64>,
 }
@@ -40,6 +45,9 @@ impl Series {
         self.observations.iter().filter(|o| !o.nondetect).map(|o| o.value).collect()
     }
 }
+
+/// ProUCL's code of a missing value, with everything above it (User Guide 1.2.4).
+pub(crate) const MISSING_CODE: f64 = 1e31;
 
 /// A finite number with '.' or ',' as decimal separator. "NaN", "Infinity" and
 /// overflowing tokens such as "1e999" are not numbers.

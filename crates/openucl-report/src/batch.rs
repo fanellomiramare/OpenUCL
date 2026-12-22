@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use rust_xlsxwriter::{Format, Workbook, XlsxError};
 
 use crate::sheet::Sheet;
+use crate::workbook::{self, Entry};
+use crate::{Report, VERSION};
 
 /// UTF-8 mark: without it Excel misreads the accents of a CSV file.
 const BOM: &str = "\u{feff}";
@@ -81,14 +83,36 @@ impl Batch {
         fs::write(self.sheets.join(name + ".txt"), format!("{BOM}{text}"))
     }
 
-    /// Writes the summaries and gives the path of the CSV.
-    pub fn finish(self, arguments: &str, series: usize) -> io::Result<PathBuf> {
-        let info = [
+    fn info(&self, arguments: &str, series: usize) -> [(&'static str, String); 4] {
+        [
             ("command", self.command.to_string()),
             ("arguments", arguments.to_string()),
             ("generated", crate::utc_now()),
             ("series", series.to_string()),
-        ];
+        ]
+    }
+
+    /// The workbook of the window: a summary that links to one worksheet per result.
+    pub fn write_workbook(
+        &self,
+        arguments: &str,
+        header: &[&str],
+        results: &[(String, Result<Report, String>)],
+    ) -> io::Result<PathBuf> {
+        let entries: Vec<Entry> = results
+            .iter()
+            .map(|(name, outcome)| Entry { name, outcome: outcome.as_ref().map_err(String::as_str) })
+            .collect();
+        let path = self.dir.join(format!("{}.xlsx", self.summary.replace("_summary", "_results")));
+        let title = format!("openucl {VERSION}: {}", self.command);
+        let info = self.info(arguments, results.len());
+        workbook::write(&path, &title, &info, header, &entries).map_err(io::Error::other)?;
+        Ok(path)
+    }
+
+    /// Writes the summaries and gives the path of the CSV.
+    pub fn finish(self, arguments: &str, series: usize) -> io::Result<PathBuf> {
+        let info = self.info(arguments, series);
         let mut csv = String::from(BOM);
         for (key, value) in &info {
             csv += &format!("# {key}: {value}\n");

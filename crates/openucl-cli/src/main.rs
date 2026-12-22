@@ -19,7 +19,7 @@ use openucl_report::{
 
 mod options;
 
-use options::Options;
+use options::{Options, left_out};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -56,16 +56,19 @@ fn run(out: &mut dyn Write) -> Result<ExitCode> {
         "summary" => job.summary(&options(&["--out"])?)?,
         "gof" => job.gof(&options(&["--alpha", "--lognormal", "--gamma", "--out"])?)?,
         "ndstats" => job.nondetect_estimates(&options(&["--out"])?)?,
-        "ucl" => job.ucl(&options(&["--alpha", "--boot", "--seed", "--out", "--bundle"])?)?,
-        "btv" => job.btv(&options(&["--alpha", "--coverage", "--k", "--out", "--bundle"])?)?,
-        "outlier" => job.outliers(&options(&["--max-outliers", "--out", "--bundle"])?)?,
-        "test1" => job.one_sample(&options(&["--cs", "--alpha", "--lower", "--out", "--bundle"])?)?,
+        "ucl" => job.ucl(&options(&["--alpha", "--boot", "--seed", "--out", "--bundle", "--workbook"])?)?,
+        "btv" => job.btv(&options(&["--alpha", "--coverage", "--k", "--out", "--bundle", "--workbook"])?)?,
+        "outlier" => job.outliers(&options(&["--max-outliers", "--out", "--bundle", "--workbook"])?)?,
+        "test1" => {
+            job.one_sample(&options(&["--cs", "--alpha", "--lower", "--out", "--bundle", "--workbook"])?)?
+        }
         "test2" => {
-            let accepted = ["--group-a", "--group-b", "--alpha", "--lower", "--out", "--bundle"];
+            let accepted =
+                ["--group-a", "--group-b", "--alpha", "--lower", "--out", "--bundle", "--workbook"];
             job.two_sample(&options(&accepted)?)?;
         }
-        "anova" => job.anova(&options(&["--alpha", "--out", "--bundle"])?)?,
-        "trend" => job.trend(&options(&["--alpha", "--time-col", "--out", "--bundle"])?)?,
+        "anova" => job.anova(&options(&["--alpha", "--out", "--bundle", "--workbook"])?)?,
+        "trend" => job.trend(&options(&["--alpha", "--time-col", "--out", "--bundle", "--workbook"])?)?,
         "dump" => job.dump(&options(&[])?)?,
         _ => {
             eprintln!("error: unknown command '{command}' (see openucl --help)");
@@ -82,6 +85,8 @@ struct Item {
     /// Cells of the summary when there is no report.
     identification: Vec<String>,
     report: std::result::Result<Report, String>,
+    /// Values of the series that are not blank but missing.
+    left_out: usize,
 }
 
 struct Job<'a> {
@@ -185,7 +190,7 @@ impl Job<'_> {
         let columns = o.all("--value-col");
         let mut headers = Vec::new();
         for file in &o.files {
-            headers.push(("input", source_text(file)?));
+            headers.push(("input", o.source(file)?.to_string()));
         }
         let [first, second] = match (o.files.as_slice(), groups) {
             ([a, b], (None, None)) => {
@@ -227,6 +232,7 @@ impl Job<'_> {
             parameter: format!("{} vs {}", first.name, second.name),
             identification: vec![],
             report: Ok(report),
+            left_out: 0,
         };
         self.write(o, "test2", &hypothesis::TWO_SAMPLE_HEADER, [item].into_iter())
     }
@@ -234,7 +240,7 @@ impl Job<'_> {
     fn anova(&mut self, o: &Options) -> Result<()> {
         let alpha = level(o)?;
         let file = o.file()?;
-        let source = Source::new(file)?;
+        let source = o.source(file)?;
         let series = o.series(file)?;
         let mut parameters: Vec<&str> = Vec::new();
         for s in &series {
@@ -251,6 +257,7 @@ impl Job<'_> {
                     parameter: parameter.into(),
                     identification: vec![parameter.into()],
                     report: hypothesis::anova(&groups, &source, alpha, Pick::All),
+                    left_out: groups.iter().map(|s| s.left_out).sum(),
                 }
             })
             .collect();
@@ -292,13 +299,14 @@ impl Job<'_> {
         report: impl Fn(&Series, &Source) -> std::result::Result<Report, String>,
     ) -> Result<()> {
         let file = o.file()?;
-        let source = Source::new(file)?;
+        let source = o.source(file)?;
         let series = o.series(file)?;
         let items = series.iter().map(|s| Item {
             point: s.point.clone(),
             parameter: s.parameter.clone(),
             identification: identification(s),
             report: report(s, &source),
+            left_out: s.left_out,
         });
         self.write(o, command, header, items)
     }
@@ -313,9 +321,11 @@ impl Job<'_> {
         items: impl Iterator<Item = Item>,
     ) -> Result<()> {
         let mut batch = self.batch(o, command, header)?;
+        let mut kept: Vec<(String, std::result::Result<Report, String>)> = Vec::new();
         let (mut done, mut skipped) = (0, 0);
         for item in items {
-            let (cells, warnings) = match item.report {
+            let workbook = o.has("--workbook").then(|| item.report.clone());
+            let (cells, mut warnings) = match item.report {
                 Ok(report) => {
                     match &mut batch {
                         Some(b) => b.write_sheet(&item.point, &item.parameter, &report.sheet)?,
@@ -331,15 +341,32 @@ impl Job<'_> {
             };
             warn(&item.point, &item.parameter, &warnings);
             if let Some(b) = &mut batch {
+                // Already on the terminal, from the reading of the file.
+                warnings.extend((item.left_out > 0).then(|| left_out(item.left_out)));
                 b.row(cells, &warnings);
+            }
+            if let Some(mut report) = workbook {
+                if let Ok(report) = &mut report {
+                    report.warnings = warnings;
+                }
+                // As the window names them: the parameter first.
+                let single = item.point.is_empty() || item.point == command;
+                let name =
+                    if single { item.parameter } else { format!("{} · {}", item.parameter, item.point) };
+                kept.push((name, report));
             }
         }
         let skipped = if skipped > 0 { format!(", {skipped} skipped") } else { String::new() };
         let files = match batch {
             Some(b) => {
                 let sheets = b.sheets_dir().display().to_string();
+                let mut workbook = String::new();
+                if o.has("--workbook") {
+                    let path = b.write_workbook(&self.arguments, header, &kept)?;
+                    workbook = format!("; workbook: {}", path.display());
+                }
                 let summary = b.finish(&self.arguments, done)?;
-                format!("; sheets: {sheets}; summary: {}", summary.display())
+                format!("; sheets: {sheets}; summary: {}{workbook}", summary.display())
             }
             None => String::new(),
         };
@@ -358,14 +385,15 @@ impl Job<'_> {
         line: impl Fn(&Series) -> Line,
     ) -> Result<()> {
         let file = o.file()?;
-        let mut sheet = Sheet::new(title, vec![("input", source_text(file)?)]);
+        let mut sheet = Sheet::new(title, vec![("input", o.source(file)?.to_string())]);
         let series = o.series(file)?;
         let mut batch = self.batch(o, command, header)?;
         let section = sheet.section(format!("{} series", series.len()), header);
         for s in &series {
-            let (mut cells, warnings) = line(s);
+            let (mut cells, mut warnings) = line(s);
             warn(&s.point, &s.parameter, &warnings);
             if let Some(b) = &mut batch {
+                warnings.extend((s.left_out > 0).then(|| left_out(s.left_out)));
                 b.row(cells.clone(), &warnings);
             }
             cells.resize(header.len(), String::new());
@@ -390,10 +418,6 @@ fn warn(point: &str, parameter: &str, warnings: &[String]) {
     for warning in warnings {
         eprintln!("warning: {}: {warning}", series_name(point, parameter));
     }
-}
-
-fn source_text(file: &Path) -> Result<String> {
-    Ok(Source::new(file)?.to_string())
 }
 
 /// --alpha, in the range where every method is defined.

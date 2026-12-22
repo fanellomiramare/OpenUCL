@@ -7,6 +7,10 @@ use openucl_data::{Cell, Table};
 use openucl_report::Report;
 use openucl_report::workbook::{self, Entry};
 
+use crate::analysis::DataCheck;
+use crate::grid::GridState;
+use crate::results::View;
+
 #[derive(Clone)]
 pub enum Content {
     Data(Table),
@@ -23,14 +27,17 @@ pub struct Results {
     /// Names of the summary cells of each report.
     pub header: &'static [&'static str],
     pub items: Vec<Item>,
-    /// The item shown in the window.
-    pub shown: usize,
+    /// The item shown in the window; None: the summary.
+    pub shown: Option<usize>,
+    pub view: View,
 }
 
 #[derive(Clone)]
 pub struct Item {
     /// Such as "Zn · Alluvial Fan".
     pub name: String,
+    /// The first cells of the summary when there is no report.
+    pub identification: Vec<String>,
     /// The report, or why there is none.
     pub outcome: Result<Report, String>,
 }
@@ -45,17 +52,109 @@ pub struct Document {
     pub content: Content,
     /// Changes not saved yet.
     pub modified: bool,
+    /// Of the data; empty for results.
+    pub check: DataCheck,
+    /// The data hold one series per row.
+    pub packed: bool,
+    pub grid: GridState,
+    /// The data before each change, and after each undone one, with their `modified`.
+    undo: Vec<(Table, bool)>,
+    redo: Vec<(Table, bool)>,
+    /// OpenUCL wrote the file: writing it again loses nothing.
+    written: bool,
 }
 
+/// Cells kept for Undo, all copies together: about 200 MB at most.
+// shortcut: whole copies of the table; keep the changes only, if large tables need more steps.
+const UNDO_CELLS: usize = 6_000_000;
+
 impl Document {
+    pub fn new(
+        name: String,
+        path: Option<PathBuf>,
+        sheet: Option<String>,
+        content: Content,
+        modified: bool,
+    ) -> Self {
+        let packed = matches!(&content, Content::Data(table) if table.is_packed());
+        let check = match &content {
+            Content::Data(table) => DataCheck::new(table, packed),
+            Content::Results(_) => DataCheck::default(),
+        };
+        let (grid, undo, redo) = (GridState::default(), Vec::new(), Vec::new());
+        Self { name, path, sheet, content, modified, check, packed, grid, undo, redo, written: false }
+    }
+
+    /// Changes the data so that Undo can take them back; nothing changes on an error.
+    pub fn change<T>(&mut self, f: impl FnOnce(&mut Table) -> Result<T, String>) -> Result<T, String> {
+        let Content::Data(table) = &mut self.content else { return Err("results do not change".into()) };
+        let mut changed = table.clone();
+        let out = f(&mut changed)?;
+        if changed != *table {
+            if table.rows.is_empty() {
+                self.packed = changed.is_packed();
+            }
+            self.check = DataCheck::new(&changed, self.packed);
+            self.undo.push((std::mem::replace(table, changed), self.modified));
+            self.redo.clear();
+            self.modified = true;
+            let cells = |(t, _): &(Table, bool)| t.rows.len() * t.columns.len();
+            while self.undo.len() > 1 && self.undo.iter().map(cells).sum::<usize>() > UNDO_CELLS {
+                self.undo.remove(0);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Reads the data as one series per row, or as ordinary columns; the data do not change.
+    pub fn read_as(&mut self, packed: bool) {
+        let Content::Data(table) = &self.content else { return };
+        (self.check, self.packed) = (DataCheck::new(table, packed), packed);
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn undo(&mut self) {
+        let Some(before) = self.undo.pop() else { return };
+        let after = self.restore(before);
+        self.redo.extend(after);
+    }
+
+    pub fn redo(&mut self) {
+        let Some(after) = self.redo.pop() else { return };
+        let before = self.restore(after);
+        self.undo.extend(before);
+    }
+
+    fn restore(&mut self, (saved, modified): (Table, bool)) -> Option<(Table, bool)> {
+        let Content::Data(table) = &mut self.content else { return None };
+        self.check = DataCheck::new(&saved, self.packed);
+        Some((std::mem::replace(table, saved), std::mem::replace(&mut self.modified, modified)))
+    }
+
+    /// The content is now what the file holds; the other steps of Undo and Redo are not.
+    pub fn saved(&mut self, name: String, path: PathBuf) {
+        (self.name, self.path, self.sheet) = (name, Some(path), None);
+        (self.modified, self.written) = (false, true);
+        self.undo.iter_mut().chain(&mut self.redo).for_each(|(_, modified)| *modified = true);
+    }
+
     /// Same file and same sheet: opening it again selects it instead.
     pub fn is_source(&self, path: &Path, sheet: Option<&str>) -> bool {
         self.path.as_deref() == Some(path) && self.sheet.as_deref() == sheet
     }
 
-    /// Save writes back only to the formats OpenUCL writes; a .xls file needs Save As.
+    /// Save writes back only to the formats OpenUCL writes; a .xls file needs Save As. So does
+    /// a workbook written by others: it would lose its other sheets, formulas and formats.
     pub fn can_save_in_place(&self) -> bool {
-        self.path.as_deref().and_then(Format::of).is_some_and(|f| f.fits(&self.content))
+        let format = self.path.as_deref().and_then(Format::of).filter(|f| f.fits(&self.content));
+        format.is_some_and(|f| f != Format::Xlsx || self.written)
     }
 
     pub fn table(&self) -> Option<&Table> {
@@ -206,6 +305,7 @@ pub fn csv(table: &Table) -> String {
 pub fn display(cell: &Cell) -> String {
     match cell {
         Cell::Empty => String::new(),
+        Cell::Number(v) if v.abs() >= 1e15 => format!("{v:E}"),
         Cell::Number(v) => v.to_string(),
         Cell::Text(t) => t.clone(),
     }
@@ -223,15 +323,29 @@ mod tests {
                 vec![Cell::Number(0.0030725), Cell::Text("Basin \"Trough\"".into())],
                 vec![Cell::Empty, Cell::Text("A".into())],
             ],
+            short_rows: vec![],
         }
     }
 
     #[test]
     fn names_are_unique_and_say_the_sheet() {
+        assert_eq!([1e31, 0.0030725].map(|v| display(&Cell::Number(v))), ["1E31", "0.0030725"]);
         let taken = ["a.xls", "a.xls (2)"];
         assert_eq!(unique_name("a.xls", taken.iter().copied()), "a.xls (3)");
         assert_eq!(unique_name("b.xls", taken.iter().copied()), "b.xls");
         assert_eq!(base_name(Path::new("dir/T1.xlsx"), Some("Trend")), "T1.xlsx [Trend]");
+    }
+
+    #[test]
+    fn save_asks_before_replacing_a_workbook_of_others() {
+        let document =
+            |path: &str| Document::new("a".into(), Some(path.into()), None, Content::Data(table()), false);
+        assert!(document("a.csv").can_save_in_place());
+        assert!(!document("a.xls").can_save_in_place());
+        let mut workbook = document("a.xlsx");
+        assert!(!workbook.can_save_in_place());
+        workbook.saved("b.xlsx".into(), "b.xlsx".into());
+        assert!(workbook.can_save_in_place());
     }
 
     #[test]

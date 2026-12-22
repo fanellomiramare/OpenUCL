@@ -32,6 +32,7 @@ pub fn report(s: &Series, source: &Source, max_outliers: usize, half_dl: bool) -
         (_, true) => format!("{nd} NDs at DL/2"),
         (_, false) => format!("detects only, {nd} NDs left out"),
     };
+    let tested = if s.left_out > 0 { format!("{tested}; {} cells left out", s.left_out) } else { tested };
     sheet.key.push(Fact::new("Values tested", detects.len().to_string(), tested, Tone::Plain));
     let section = sheet.section("notes", &[]);
     if half_dl && nd > 0 {

@@ -7,7 +7,9 @@ use std::path::Path;
 
 use openucl_core::Observation;
 
-use crate::{DataError, Result, Series, detect_separator, parse_number, split_line};
+use crate::{
+    DataError, MISSING_CODE, Result, Series, Table, TableOptions, detect_separator, parse_number, split_line,
+};
 
 #[derive(Debug, Clone)]
 pub struct PackedOptions {
@@ -60,6 +62,65 @@ pub fn read(path: &Path, options: PackedOptions) -> Result<impl Iterator<Item = 
     }))
 }
 
+/// Reads a CSV file as a table to show and correct, whatever its layout. In a packed file the
+/// names stay as written, and a first line that already holds values is not a header.
+pub fn read_table(path: &Path) -> Result<Table> {
+    let table = Table::read(path, &TableOptions::default())?;
+    if !table.is_packed() {
+        return Ok(table);
+    }
+    let has_header = !table.columns.get(2).is_some_and(|name| is_list(name));
+    Table::read(path, &TableOptions { has_header, name_columns: 2, ..Default::default() })
+}
+
+impl Table {
+    /// Most rows are series: a point, a parameter and a list of values.
+    pub fn is_packed(&self) -> bool {
+        let rows = (0..self.rows.len()).filter(|row| !self.is_blank(*row));
+        let (lists, others): (Vec<_>, Vec<_>) = rows.partition(|row| self.holds_list(*row));
+        !lists.is_empty() && lists.len() >= others.len()
+    }
+
+    /// At least one row could be a series.
+    pub fn may_be_packed(&self) -> bool {
+        (0..self.rows.len()).any(|row| self.holds_list(row))
+    }
+
+    fn holds_list(&self, row: usize) -> bool {
+        self.columns.len() >= 3 && is_list(&self.text(row, 2))
+    }
+
+    /// The table read as a packed file: for each row, but the blank ones, its series or why it
+    /// has none.
+    pub fn packed_rows(&self) -> Vec<(usize, std::result::Result<Series, String>)> {
+        let rows = (0..self.rows.len()).filter(|row| !self.is_blank(*row));
+        let fields = |row| -> Vec<String> {
+            (0..self.columns.len().min(3)).map(|c| self.text(row, c).into_owned()).collect()
+        };
+        rows.map(|row| (row, parse_row(&fields(row), None))).collect()
+    }
+}
+
+/// The nondetects of a list of values, as the byte ranges of their tokens.
+pub fn nondetect_ranges(values: &str) -> Vec<std::ops::Range<usize>> {
+    let mut start = 0;
+    let mut found = Vec::new();
+    for token in values.split(detect_value_separator(values)) {
+        if matches!(parse_token(token), Ok(Some(o)) if o.nondetect) {
+            found.push(start..start + token.len());
+        }
+        start += token.len() + 1;
+    }
+    found
+}
+
+/// Two or more values, most of them readable.
+fn is_list(cell: &str) -> bool {
+    let tokens: Vec<&str> = cell.split(detect_value_separator(cell)).collect();
+    let read = tokens.iter().filter(|token| matches!(parse_token(token), Ok(Some(_)))).count();
+    read >= 2 && read * 2 >= tokens.len()
+}
+
 fn parse_row(fields: &[String], value_separator: Option<char>) -> std::result::Result<Series, String> {
     let [point, parameter, values, ..] = fields else {
         return Err(format!("expected at least 3 columns, found {}", fields.len()));
@@ -73,17 +134,21 @@ fn parse_row(fields: &[String], value_separator: Option<char>) -> std::result::R
     }
     let separator = value_separator.unwrap_or_else(|| detect_value_separator(values));
     let mut observations = Vec::new();
-    let mut missing = 0;
+    let (mut missing, mut left_out) = (0, 0);
     for token in values.split(separator) {
         match parse_token(token)? {
             Some(o) => observations.push(o),
-            None => missing += 1,
+            None => {
+                missing += 1;
+                left_out += usize::from(!token.trim().is_empty());
+            }
         }
     }
-    Ok(Series { point: point.into(), parameter: parameter.into(), observations, missing, times: Vec::new() })
+    let times = Vec::new();
+    Ok(Series { point: point.into(), parameter: parameter.into(), observations, missing, left_out, times })
 }
 
-/// `<DL` is a nondetect; an empty token, NA, ND or NaN is a missing value (None).
+/// `<DL` is a nondetect; an empty token, NA, ND, NaN or 1E31 and over is a missing value (None).
 fn parse_token(token: &str) -> std::result::Result<Option<Observation>, String> {
     let token = token.trim().trim_matches('"').trim();
     if token.is_empty() || ["NA", "ND", "NaN"].iter().any(|m| token.eq_ignore_ascii_case(m)) {
@@ -94,6 +159,7 @@ fn parse_token(token: &str) -> std::result::Result<Option<Observation>, String> 
         None => (token, false),
     };
     match parse_number(number) {
+        Some(value) if value >= MISSING_CODE => Ok(None),
         Some(value) => Ok(Some(Observation { value, nondetect })),
         None => Err(format!("'{number}' is not a valid number")),
     }

@@ -26,13 +26,14 @@ command runs.
   like the column separator of the file (`;`, `,` or tab; `--col-sep` to force it).
 - **Nondetects** are written with a leading `<` followed by the detection/reporting limit:
   `<0.68`. This is equivalent to ProUCL's separate "ND flag" + "detection limit" columns.
-  The long layout has no `<`: its nondetects are in a flag column, see
+  The long layout reads `<` too, besides its flag column, see
   [below](#nondetects-in-the-long-layout).
-- **Missing values**: empty slots (`;;`), `NA`, `ND` or `NaN` are skipped. In the results,
+- **Missing values**: empty slots (`;;`), `NA`, `ND`, `NaN` or `1E31` and over (ProUCL's code
+  of a missing value) are skipped; those not empty are reported as warnings. In the results,
   `n` counts the observations kept, nondetects included, and `nd` the nondetects.
 - Non-finite numbers (`Infinity`, or an overflow such as `1e999`) are not data: in the packed
   format they stop the read with an error naming the token; in long-format files the cell is
-  skipped as missing.
+  left out and reported.
 - Decimal separator: `.` by default; `,` accepted when the value separator is not `,`.
   The auto-detection handles decimal commas (`1,2;0,8;2,1` → three values); only a
   single value such as `1,5` is ambiguous (read as two values) — set `--value-sep`
@@ -56,11 +57,16 @@ openucl anova data.xls --group-col Zone --value-col Zn --value-col Cu --nd-flag-
   for `--nd-flag-value`.
 - The value column holds the detection limit of a nondetect, as in ProUCL. If the limits
   are in a column of their own, name it with `--dl-col`.
+- A value written `<0.5` is a nondetect with detection limit 0.5, whatever the flags say.
+- A blank cell of a `D_` column beside a value marks a nondetect, as in ProUCL.
+- Any other text among the values, and `1E31` and over, is left out: a warning gives the text
+  and the row, counted from 1 under the header, as `openucl dump` shows them.
 - If a variable has a `D_` column with nondetects and the command does not use it, a
   warning says so: without it, the detection limits count as detected values.
 
 A CSV file is read in the long layout with `--long`, or when one of the options above is
-given; `.xls` and `.xlsx` files always are.
+given; `.xls` and `.xlsx` files always are. `--sheet <name>` selects a worksheet, by name or
+number; without it the first is read, with a warning when others hold data.
 
 ## Example (semicolon-separated CSV, packed)
 
@@ -99,7 +105,10 @@ With `--out <dir>` (short form `-o <dir>`) the results go to files:
   `<dir>/<command>/`, named `point__parameter.txt`. Characters not allowed in file names
   are replaced, and names that would coincide get `(2)`, `(3)`... `anova` writes one sheet
   per parameter. With `--bundle` all the sheets go into one
-  `<input>_<command>_bundle.txt`.
+  `<input>_<command>_bundle.txt`;
+- with `--workbook`, for the same commands, also one Excel workbook,
+  `<input>_<command>_results.xlsx`: a summary with a link per result, then one worksheet each,
+  as the window saves it.
 
 A series that cannot be analysed gets a row with the reason, and the batch goes on. A row
 of the input that cannot be read stops the command before any result.
@@ -112,6 +121,26 @@ Technical Guide's Example 2-2, to check the program against the published values
 On long files, `--group-col <column>` gives one series per group, and the batch works in
 the same way. `test2` also accepts one long file with exactly two `--value-col`, and
 compares the first column with the second.
+
+## In the window
+
+A file is taken as packed when most of its rows have a list of values in the third column.
+Above the grid, "Read as" tells which layout was chosen and changes it with one click; the
+data stay as they are.
+
+- The parameters take the place of the variables, all ticked at first, and the points that of
+  the groups: one result per point, or all the points together. Two-sample tests compare two
+  parameters or two points; ANOVA compares the points.
+- Trends take the values in the order they are written. Imputed nondetects are written beside
+  each value, so they need the long layout.
+- A row that cannot be read is listed in "Data check", with its cell in amber, and stays out
+  until it is corrected there; the others are computed. The command line stops instead, so that
+  a script never takes partial results for complete ones.
+- Names stay as written: the points `1.1` and `1.10` are two points. In an `.xlsx` file this
+  holds for cells stored as text.
+- Two rows with the same point and parameter give two results, and the check says so.
+- Several results open on a summary: click the head of a column to sort, filter by name, by
+  warnings or by missing result, and click a row to open its sheet.
 
 ## A complete batch example
 

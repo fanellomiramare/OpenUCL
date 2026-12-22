@@ -172,6 +172,83 @@ on every sheet, so its own results can be reproduced.
 - **GROS**: both programs raise imputed values below 0.01 to 0.01. OpenUCL never raises
   one above the detection limit of that nondetect.
 
+## Differences in reading the data
+
+What each cell counts as, in a table with one observation per row. ProUCL's rules are those
+of its User Guide, section 1.2.4.
+
+| Cell | ProUCL 5.2 | OpenUCL |
+|---|---|---|
+| `<0.5` among the values | text: discarded as a missing value | nondetect with detection limit 0.5, with or without a `D_` column |
+| other text (`ND`, `3.2 J`, `three`) | discarded as a missing value | left out too, and reported: text, row and reason |
+| `1E31` and over | missing | the same, and reported |
+| blank `D_` cell beside a value | nondetect | the same, and reported |
+| `D_` column with values other than 0 and 1, or without its variable | not checked here | not used, and reported |
+
+**Why `<0.5` matters.** Laboratories report nondetects this way, and they are the lowest
+values: discarding them raises the mean and its UCL. With the 13 nondetects of ProUCL's
+Oahu arsenic data (n = 24) written as `<`, OpenUCL suggests the same 95% UCL as with the
+`D_` column, 1.23 (KM t). On the 11 detected values alone the suggestion is 1.76
+(Student's t), 43% higher.
+
+**Nothing is left out in silence.** ProUCL prints how many values are missing. OpenUCL also
+says which ones and why: the window colors the cells, with the reason on hover, and lists
+the first texts and rows above the data ("Data check"); its dialogs count them beside each
+variable; the command line prints the same list as warnings; the key results of a single
+series give their number. Two of ProUCL's 28 example files hold such cells
+(Theil-Sen-with missing-vals, Time-series-by-groups). Laboratory qualifiers such as `J` are not interpreted, because their meaning changes
+from one laboratory to another.
+
+A CSV row shorter than the header is reported as well, and a workbook with data on several
+worksheets warns the command line's user that only the first is read, unless `--sheet`
+names another.
+
+## Differences with many results
+
+- **Packed files.** ProUCL reads one series per column, or one column split by a group. OpenUCL
+  also reads one series per row, thousands in a file, in the window too
+  ([format](format-packed.md)).
+- **A summary first.** ProUCL writes the results of several variables and groups one under the
+  other in a single sheet. OpenUCL opens them on a summary with a row per result, which sorts
+  and filters; each row leads to its sheet, and the saved workbook has the same summary with
+  links.
+- **A result that fails does not hide.** It keeps its row in the summary, with the reason, and
+  can be listed on its own.
+
+## Differences in editing the data
+
+The grid of the window changes the data in place, as ProUCL's does, with these differences:
+
+- **Undo and redo** take back every change, the imputed columns included. ProUCL's Edit menu
+  has Cut, Copy, Paste and Header Name only.
+- **A renamed variable keeps its nondetects.** The status column is tied to the variable by
+  its name (`Zn`, `D_Zn`): renaming `Zn` to `Zinc` renames `D_Zn` to `D_Zinc` in the same step.
+  Otherwise its nondetects would count as detected.
+- **The check follows the changes**: nondetects and cells left out are marked again after
+  every change, so a mistyped number shows at once.
+- **Copied numbers** carry the decimal separator of the system on Windows. With a decimal
+  comma, a spreadsheet would read "8.5" as a date. A paste accepts both.
+- **Save never replaces a workbook made by another program.** OpenUCL writes the open sheet
+  only, without the other sheets, formulas and formats of the original: the first Save asks
+  for a name.
+- **Results say what they come from**: computed on data changed and not saved, they are marked
+  "changed in OpenUCL, not saved" and carry the hash of the changed data.
+
+### Imputed nondetects (ROS)
+
+Stats/Sample Sizes → Imputed NDs using ROS Methods adds a column per variable: `LnROS_`,
+`GROS_` or `NROS_` and its name.
+
+- **Every value stays in its own row**, and the groups are imputed each on its own into the
+  same column. ProUCL adds a column per group, filled from row 1 down, beside the rows of
+  another group; one missing value stops the whole group
+  ([details](#errors-in-the-proucl-program)). The imputed values are the same: the four of Zn
+  in Basin Trough (Zn-Cu-two-zones-NDs, lognormal ROS) are 3.48713, 4.98477, 1.87133 and
+  6.36391 in both programs. The gamma and normal columns were not compared with ProUCL.
+- **The dialog says when to be careful**, before adding anything: more than 50% of
+  nondetects, against the advice of the User Guide (2.2); gamma values raised to 0.01 (all
+  16 nondetects of Zn in Alluvial Fan); normal values of zero or less.
+
 ## Where the Technical Guide and the ProUCL program disagree
 
 OpenUCL follows the program in these cases:
