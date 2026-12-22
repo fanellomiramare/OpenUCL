@@ -1037,6 +1037,12 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+impl App {
+    fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.viewport().close_requested()) && !self.exiting {
             (0..self.documents.len()).for_each(|i| self.settle(i));
@@ -1138,4 +1144,124 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openucl_data::Cell;
+
+    /// The whole program without a window.
+    struct Screen {
+        ctx: Context,
+        time: f64,
+        app: App,
+    }
+
+    impl Screen {
+        fn frame(&mut self, events: Vec<Event>) -> Vec<(String, Pos2)> {
+            self.time += 0.1;
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 780.0)));
+            let input = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
+            let output = self.ctx.run_ui(input, |ui| self.app.draw(ui));
+            let texts = output.shapes.into_iter().filter_map(|s| match s.shape {
+                Shape::Text(t) => Some((t.galley.text().to_string(), t.pos)),
+                _ => None,
+            });
+            texts.collect()
+        }
+
+        /// Clicks the last text drawn that starts so: the one on top.
+        fn click(&mut self, text: &str) {
+            // A second apart, or two clicks would be a double click.
+            self.time += 1.0;
+            let shown = self.frame(vec![]);
+            let found = shown.iter().rev().find(|(t, _)| t.starts_with(text));
+            let pos = found.unwrap_or_else(|| panic!("no {text} in {shown:?}")).1 + vec2(4.0, 5.0);
+            let event = |pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![Event::PointerMoved(pos)]);
+            self.frame(vec![event(true)]);
+            self.frame(vec![event(false)]);
+            self.frame(vec![]);
+        }
+    }
+
+    #[test]
+    fn from_the_menu_to_the_imputed_column_and_back() {
+        let row = |zn: &str, zone: &str| vec![Cell::parse(zn), Cell::parse(zone)];
+        let rows = ["<5", "8", "12", "20", "<3", "7", "9", "11"];
+        let rows = rows.iter().enumerate().map(|(i, zn)| row(zn, if i < 4 { "A" } else { "B" })).collect();
+        let table = Table { columns: vec!["Zn".into(), "Zone".into()], rows, short_rows: vec![] };
+        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        let document = Document::new("a.csv".into(), None, None, Content::Data(table.clone()), false);
+        screen.app.documents.push(document);
+        screen.app.selected = Some(0);
+        screen.frame(vec![]);
+        for text in [
+            "Stats/Sample Sizes",
+            "Imputed NDs using ROS Methods",
+            "Lognormal ROS",
+            "Zn",
+            "No groups",
+            "Zone: 2",
+        ] {
+            screen.click(text);
+        }
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t.starts_with("Adds 1 column to the data: LnROS_Zn (2 imputed)")));
+        screen.click("Add column");
+        assert!(screen.app.dialog.is_none());
+        let added = screen.app.documents[0].table().unwrap();
+        assert_eq!(added.columns, ["Zn", "Zone", "LnROS_Zn"]);
+        assert_eq!((added.number(1, 2), added.number(7, 2)), (Some(8.0), Some(11.0)));
+        assert!(added.number(0, 2).is_some_and(|v| v < 8.0));
+        assert_eq!(screen.app.log.last().unwrap().text, "a.csv: LnROS_Zn added, with 2 imputed nondetects");
+        screen.click("Undo");
+        assert_eq!(screen.app.documents[0].table(), Some(&table));
+        assert!(!screen.app.documents[0].modified);
+    }
+
+    #[test]
+    fn a_new_document_is_typed_and_computed() {
+        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        screen.frame(vec![]);
+        screen.click("File");
+        screen.click("New");
+        assert_eq!(screen.app.documents[0].name, "Untitled");
+        let text = "Zn\n1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+        screen.frame(vec![Event::Paste(text.into())]);
+        assert_eq!(screen.app.documents[0].table().unwrap().rows.len(), 9);
+        // Asking for a module keeps what is being typed.
+        screen.frame(vec![Event::Text("4".into())]);
+        screen.frame(vec![]);
+        for text in ["UCLs/EPCs", "Full (w/o NDs)", "All"] {
+            screen.click(text);
+        }
+        assert_eq!(screen.app.documents[0].table().unwrap().number(0, 0), Some(4.0));
+        screen.click("Zn");
+        screen.click("Compute");
+        for _ in 0..200 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            screen.frame(vec![]);
+            if screen.app.documents.len() > 1 {
+                break;
+            }
+        }
+        let Content::Results(results) = &screen.app.documents[1].content else { panic!("results") };
+        assert!(results.items[0].outcome.is_ok());
+        assert!(results.info[0].1.contains("Untitled (not saved)"), "{:?}", results.info);
+        let top = |shown: Vec<(String, Pos2)>| {
+            shown.iter().find(|(t, _)| t.starts_with("Suggested")).map(|(_, p)| p.y)
+        };
+        let tops: Vec<_> = (0..12).map(|_| top(screen.frame(vec![]))).collect();
+        assert!(
+            tops.iter().all(|y| *y == tops[0] && y.is_some_and(|y| y > 100.0)),
+            "opens at the top: {tops:?}"
+        );
+    }
 }

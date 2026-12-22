@@ -58,7 +58,9 @@ struct Editing {
 /// The selection and the cell being typed; (row, column), also beyond the end of the data.
 #[derive(Default)]
 pub struct GridState {
+    /// Where the selection starts: the outlined cell, the one that typing changes.
     anchor: (usize, usize),
+    /// Where it ends.
     cursor: (usize, usize),
     whole: Whole,
     editing: Option<Editing>,
@@ -108,7 +110,8 @@ impl GridState {
 
     fn step(&mut self, (rows, columns): (usize, usize), down: isize, right: isize, extend: bool) {
         let go = |at: usize, by: isize, end: usize| at.saturating_add_signed(by).min(end - 1);
-        let to = (go(self.cursor.0, down, rows), go(self.cursor.1, right, columns));
+        let from = if extend { self.cursor } else { self.anchor };
+        let to = (go(from.0, down, rows), go(from.1, right, columns));
         self.select(if extend { self.anchor } else { to }, to, Whole::Cells);
     }
 }
@@ -191,7 +194,7 @@ impl Document {
                 });
             }
             Command::Rename => {
-                let column = self.grid.cursor.1;
+                let column = self.grid.anchor.1;
                 let text = present(table, None, column);
                 self.grid.select((0, column), (0, column), Whole::Columns);
                 self.grid.edit(None, column, text, ctx);
@@ -271,6 +274,8 @@ impl Document {
         });
         self.grid.problem = None;
         self.grid.select((row, column), (row + size.0.max(1) - 1, column + size.1 - 1), Whole::Cells);
+        // The first cell stays in view.
+        self.grid.scroll = false;
         let of = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
         let mut text = format!("{}: pasted {} × {}", self.name, of(size.0, "row"), of(size.1, "column"));
         if let Some(names) = names {
@@ -401,7 +406,7 @@ pub fn menu(ui: &mut Ui, document: &Document) -> Option<Command> {
 fn menu_for(ui: &mut Ui, table: &Table, state: &GridState, undo: bool, redo: bool) -> Option<Command> {
     let (rows, columns) = state.data(table);
     let some = !columns.is_empty() && (!rows.is_empty() || state.whole == Whole::Columns);
-    let inside = state.cursor.1 < table.columns.len();
+    let inside = state.anchor.1 < table.columns.len();
     let of =
         |n: usize, what: &str| if n > 1 { format!("Delete {n} {what}s") } else { format!("Delete {what}") };
     let mut chosen = None;
@@ -421,12 +426,24 @@ fn menu_for(ui: &mut Ui, table: &Table, state: &GridState, undo: bool, redo: boo
         item(ui, some, "Clear", "Delete", Command::Clear);
     }
     ui.separator();
-    item(ui, inside, "Rename column", "", Command::Rename);
-    item(ui, !rows.is_empty(), "Insert row above", "", Command::InsertRow);
-    item(ui, inside, "Insert column before", "", Command::InsertColumn);
+    // Whole rows get no command on columns, and the other way round.
+    let (rows_too, columns_too) = (state.whole != Whole::Columns, state.whole != Whole::Rows);
     let key = |whole| if state.whole == whole { "Delete" } else { "" };
-    item(ui, !rows.is_empty(), &of(rows.len(), "row"), key(Whole::Rows), Command::DeleteRows);
-    item(ui, inside, &of(columns.len(), "column"), key(Whole::Columns), Command::DeleteColumns);
+    if columns_too {
+        item(ui, inside, "Rename column", "", Command::Rename);
+    }
+    if rows_too {
+        item(ui, !rows.is_empty(), "Insert row above", "", Command::InsertRow);
+    }
+    if columns_too {
+        item(ui, inside, "Insert column before", "", Command::InsertColumn);
+    }
+    if rows_too {
+        item(ui, !rows.is_empty(), &of(rows.len(), "row"), key(Whole::Rows), Command::DeleteRows);
+    }
+    if columns_too {
+        item(ui, inside, &of(columns.len(), "column"), key(Whole::Columns), Command::DeleteColumns);
+    }
     chosen
 }
 
@@ -449,7 +466,7 @@ fn keys(ui: &Ui, table: &Table, state: &mut GridState) -> Vec<Act> {
                 state.editing.iter_mut().for_each(|e| e.text += &text);
             }
             Event::Text(text) if !text.trim().is_empty() => {
-                let (row, column) = state.cursor;
+                let (row, column) = state.anchor;
                 let row = (state.whole != Whole::Columns).then_some(row);
                 state.edit(row, column, text, ui.ctx());
             }
@@ -494,7 +511,7 @@ fn keys(ui: &Ui, table: &Table, state: &mut GridState) -> Vec<Act> {
                     Key::Y if command => acts.push(Act::Run(Command::Redo)),
                     Key::Delete | Key::Backspace => acts.push(Act::Run(Command::Clear)),
                     Key::F2 => {
-                        let (row, column) = state.cursor;
+                        let (row, column) = state.anchor;
                         let row = (state.whole != Whole::Columns).then_some(row);
                         state.edit(row, column, present(table, row, column), ui.ctx());
                     }
@@ -666,6 +683,8 @@ fn hint(ui: &mut Ui, table: &Table, state: &GridState) {
 /// what to log.
 pub fn show(ui: &mut Ui, document: &mut Document, active: bool) -> Vec<String> {
     let id = Id::unique(("grid", &document.name));
+    // An open menu has the keyboard: Delete must not reach the cells under it.
+    let active = active && !Popup::is_any_open(ui.ctx());
     ui.interact(ui.max_rect(), id, Sense::focusable_noninteractive());
     ui.memory_mut(|m| match (active, m.focused()) {
         (true, None) => m.request_focus(id),
@@ -756,15 +775,18 @@ fn cells(
         }
         // What a press, a drag or a click on a cell does; `at` is the cell, or its row or column.
         let mut pointer = |response: &Response, at: (usize, usize), whole: Whole, state: &mut GridState| {
-            let (pressed, shift) = response.ctx.input(|i| (i.pointer.primary_pressed(), i.modifiers.shift));
+            let (pressed, down, shift) = response
+                .ctx
+                .input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.modifiers.shift));
             let inside = || {
                 let (rows, columns) = state.area(table);
                 rows.contains(&at.0) && columns.contains(&at.1)
             };
-            if pressed && response.is_pointer_button_down_on() {
+            // A fast click is pressed and released within one frame.
+            if pressed && (response.is_pointer_button_down_on() || response.clicked()) {
                 let from = if shift && state.whole == whole { state.anchor } else { at };
                 (state.anchor, state.cursor, state.whole) = (from, at, whole);
-                (state.dragging, state.problem) = (true, None);
+                (state.dragging, state.problem) = (down, None);
                 // Typing ends at the press: a long one, or a drag, is not a click for egui.
                 if let Some(editing) = &state.editing {
                     response.ctx.memory_mut(|m| m.surrender_focus(editing.id));
@@ -790,13 +812,16 @@ fn cells(
                     let typing = editing.is_some();
                     let (_, response) = header.col(|ui| {
                         cell_frame(ui, true, selected_columns.contains(&column), None);
-                        match (editing, table.columns.get(column)) {
-                            (Some(editing), _) => edit_field(ui, editing),
-                            (None, Some(name)) => {
-                                ui.add(Label::new(RichText::new(name).strong()).truncate().selectable(false));
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            match (editing, table.columns.get(column)) {
+                                (Some(editing), _) => edit_field(ui, editing),
+                                (None, Some(name)) => {
+                                    let name = RichText::new(name).strong();
+                                    ui.add(Label::new(name).truncate().selectable(false));
+                                }
+                                (None, None) => {}
                             }
-                            (None, None) => {}
-                        }
+                        });
                     });
                     if scroll && column == state.cursor.1 {
                         response.scroll_to_me(None);
@@ -824,7 +849,7 @@ fn cells(
                         let cell = table.rows.get(index).and_then(|r| r.get(column)).unwrap_or(&Cell::Empty);
                         let mark = if beyond { None } else { check.mark(table, index, column) };
                         let selected = selected_rows.contains(&index) && selected_columns.contains(&column);
-                        let cursor = state.cursor == (index, column) && state.whole == Whole::Cells;
+                        let cursor = state.anchor == (index, column) && state.whole == Whole::Cells;
                         let editing =
                             state.editing.as_mut().filter(|e| e.row == Some(index) && e.column == column);
                         let typing = editing.is_some();
@@ -879,6 +904,8 @@ mod tests {
     struct Screen {
         ctx: Context,
         time: f64,
+        /// Between frames; over 0.8 s a press and a release are no click.
+        step: f64,
         document: Document,
         log: Vec<String>,
     }
@@ -889,7 +916,7 @@ mod tests {
             let columns = columns.iter().map(|c| c.to_string()).collect();
             let content = Content::Data(Table { columns, rows, short_rows: vec![] });
             let document = Document::new("a.csv".into(), None, None, content, false);
-            let mut screen = Self { ctx: Context::default(), time: 0.0, document, log: vec![] };
+            let mut screen = Self { ctx: Context::default(), time: 0.0, step: 1.0, document, log: vec![] };
             screen.frame(vec![]);
             screen.frame(vec![]);
             screen
@@ -897,7 +924,7 @@ mod tests {
 
         fn frame_with(&mut self, mut events: Vec<Event>, modifiers: Modifiers) -> Vec<(String, Pos2)> {
             events.insert(0, Event::ModifiersChanged(modifiers));
-            self.time += 1.0;
+            self.time += self.step;
             let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0)));
             let input = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
             let (document, log) = (&mut self.document, &mut self.log);
@@ -1010,9 +1037,15 @@ mod tests {
         assert_eq!(screen.document.grid.area(screen.table()), (0..2, 0..2));
         screen.key(Key::Delete, Modifiers::NONE);
         assert_eq!([0, 1, 2].map(|r| screen.row(r)), ["  a", "  b", "31 32 c"]);
-        // By the row number and by the name.
-        let number = screen.at("2");
-        screen.click(number, Modifiers::NONE);
+        // By the row number, with press and release in one frame, and by the name.
+        let pos = screen.at("2");
+        let event = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        screen.frame(vec![Event::PointerMoved(pos), event(true), event(false)]);
         screen.key(Key::Delete, Modifiers::NONE);
         assert_eq!((screen.table().rows.len(), screen.row(1)), (2, "31 32 c".into()));
         let name = screen.at("D_Zn");
@@ -1020,6 +1053,43 @@ mod tests {
         screen.key(Key::Delete, Modifiers::NONE);
         assert_eq!(screen.table().columns, ["Zn", "Zone"]);
         assert_eq!(screen.log, ["a.csv: Row 2 deleted", "a.csv: Deleted: D_Zn"]);
+    }
+
+    #[test]
+    fn a_right_click_selects_and_offers_what_fits() {
+        for one_frame in [false, true] {
+            let mut screen = Screen::new(&["Zn", "Zone"], &[&["11", "a"], &["21", "b"]]);
+            screen.step = 0.1;
+            let mut right_click = |text: &str| {
+                let pos = screen.at(text);
+                let event = |pressed| Event::PointerButton {
+                    pos,
+                    button: PointerButton::Secondary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                };
+                if one_frame {
+                    screen.frame(vec![Event::PointerMoved(pos), event(true), event(false)]);
+                } else {
+                    screen.frame(vec![Event::PointerMoved(pos), event(true)]);
+                    screen.frame(vec![event(false)]);
+                }
+                screen.frame(vec![]);
+                let shown = screen.frame(vec![]).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+                screen.key(Key::Delete, Modifiers::NONE);
+                assert!(!screen.document.modified, "the open menu has the keyboard");
+                screen.key(Key::Escape, Modifiers::NONE);
+                (shown, screen.document.grid.cursor)
+            };
+            let has = |shown: &[String], text: &str| shown.iter().any(|t| t == text);
+            let (cell, cursor) = right_click("b");
+            assert_eq!(cursor, (1, 1));
+            assert!(has(&cell, "Delete row") && has(&cell, "Delete column"), "{one_frame} {cell:?}");
+            let (row, _) = right_click("2");
+            assert!(has(&row, "Delete row") && !has(&row, "Delete 2 columns"), "{one_frame} {row:?}");
+            let (column, _) = right_click("Zone");
+            assert!(has(&column, "Rename column") && !has(&column, "Insert row above"), "{column:?}");
+        }
     }
 
     #[test]
