@@ -30,7 +30,7 @@ goodness of fit, outlier tests, hypothesis tests, ANOVA, trend and minimum sampl
 | System | Command line | Window (preview) | Notes |
 |---|---|---|---|
 | **Windows** | [cli-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-win-x64.zip) | [gui-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-win-x64.zip) | Windows 10 or later (x64). Unzip and run. |
-| **macOS** | [cli-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip) | [gui-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-osx-universal.zip) | Intel and Apple Silicon. Install with the commands below to avoid the Gatekeeper warning. |
+| **macOS** | [cli-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest) | [gui-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest) | Intel and Apple Silicon. Its files join a release later than the others, when GitHub has a free Mac to test them: if they are not there yet, take them from the [previous one](https://github.com/fanellomiramare/OpenUCL/releases). Install with the commands below to avoid the Gatekeeper warning. |
 | **Linux** | [cli-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-arm64.zip) | [gui-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-arm64.zip) | Command line: any distribution. Window: glibc with X11 or Wayland. Unzip, `chmod +x`, run. |
 
 > [!IMPORTANT]
@@ -47,7 +47,7 @@ goodness of fit, outlier tests, hypothesis tests, ANOVA, trend and minimum sampl
 
 > [!NOTE]
 > **macOS:** browser downloads are quarantined by Gatekeeper, downloads made with `curl`
-> are not.
+> are not. A 404 error means that the macOS files of the latest release are not ready yet.
 > ```sh
 > curl -fLO https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip
 > unzip cli-osx-universal.zip && chmod +x openucl
