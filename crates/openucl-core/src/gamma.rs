@@ -4,7 +4,7 @@
 use crate::gamma_gof_tables::{AD001, AD005, AD010, K_COLUMNS, KS001, KS005, KS010, N_ROWS, Table};
 use crate::gof::{Conclusion, ks_distance};
 use crate::sample::{mean, sorted};
-use crate::special::{digamma, gamma_p, trigamma};
+use crate::special::{digamma, gamma_p, ln_gamma, trigamma};
 use crate::student_t::bisect;
 use crate::{Result, err};
 
@@ -58,6 +58,14 @@ pub(crate) fn bias_corrected_shape(k: f64, n: usize) -> f64 {
 
 pub fn cdf(x: f64, k: f64, theta: f64) -> f64 {
     if x <= 0.0 { 0.0 } else { gamma_p(k, x / theta) }
+}
+
+/// Density; 0 for x <= 0.
+pub fn density(x: f64, k: f64, theta: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    ((k - 1.0) * (x / theta).ln() - x / theta - ln_gamma(k)).exp() / theta
 }
 
 /// Quantile by bisection; NaN unless 0 < p < 1, k > 0 and θ > 0.

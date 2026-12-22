@@ -5,6 +5,7 @@
 pub mod anova;
 pub mod btv;
 pub mod censored;
+pub mod date;
 pub mod decision;
 pub mod format;
 pub mod gamma;
@@ -16,6 +17,7 @@ pub mod noncentral_t;
 pub mod normal;
 pub mod one_sample;
 pub mod outliers;
+pub mod qq;
 pub mod rng;
 pub mod sample;
 pub mod special;

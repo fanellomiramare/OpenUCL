@@ -131,7 +131,7 @@ data stay as they are.
 - The parameters take the place of the variables, all ticked at first, and the points that of
   the groups: one result per point, or all the points together. Two-sample tests compare two
   parameters or two points; ANOVA compares the points.
-- Trends take the values in the order they are written. Imputed nondetects are written beside
+- Trends take the values in the order they are written, as events numbered from 1. Imputed nondetects are written beside
   each value, so they need the long layout.
 - A row that cannot be read is listed in "Data check", with its cell in amber, and stays out
   until it is corrected there; the others are computed. The command line stops instead, so that

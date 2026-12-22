@@ -8,13 +8,17 @@ use openucl_report::Report;
 use openucl_report::workbook::{self, Entry};
 
 use crate::analysis::DataCheck;
+use crate::fit::Fit;
+use crate::graphs::Graphs;
 use crate::grid::GridState;
 use crate::results::View;
+use crate::trend::Trends;
 
 #[derive(Clone)]
 pub enum Content {
     Data(Table),
     Results(Results),
+    Graphs(Box<Graphs>),
 }
 
 /// What a module computed: one item per variable and group, in the order of the index.
@@ -30,6 +34,23 @@ pub struct Results {
     /// The item shown in the window; None: the summary.
     pub shown: Option<usize>,
     pub view: View,
+    /// Goodness of fit and trends: their graphs and choices.
+    pub plots: Option<Box<Plots>>,
+}
+
+#[derive(Clone)]
+pub enum Plots {
+    Fit(Fit),
+    Trend(Trends),
+}
+
+impl Plots {
+    pub fn graphs(&self) -> &Graphs {
+        match self {
+            Plots::Fit(fit) => &fit.graphs,
+            Plots::Trend(trends) => &trends.graphs,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -79,7 +100,7 @@ impl Document {
         let packed = matches!(&content, Content::Data(table) if table.is_packed());
         let check = match &content {
             Content::Data(table) => DataCheck::new(table, packed),
-            Content::Results(_) => DataCheck::default(),
+            Content::Results(_) | Content::Graphs(_) => DataCheck::default(),
         };
         let (grid, undo, redo) = (GridState::default(), Vec::new(), Vec::new());
         Self { name, path, sheet, content, modified, check, packed, grid, undo, redo, written: false }
@@ -87,7 +108,7 @@ impl Document {
 
     /// Changes the data so that Undo can take them back; nothing changes on an error.
     pub fn change<T>(&mut self, f: impl FnOnce(&mut Table) -> Result<T, String>) -> Result<T, String> {
-        let Content::Data(table) = &mut self.content else { return Err("results do not change".into()) };
+        let Content::Data(table) = &mut self.content else { return Err("only data change".into()) };
         let mut changed = table.clone();
         let out = f(&mut changed)?;
         if changed != *table {
@@ -157,10 +178,19 @@ impl Document {
         format.is_some_and(|f| f != Format::Xlsx || self.written)
     }
 
+    /// What Export writes: the graphs, or the plots of the goodness of fit and of the trends.
+    pub fn graphs(&self) -> Option<&Graphs> {
+        match &self.content {
+            Content::Graphs(graphs) => Some(graphs),
+            Content::Results(results) => results.plots.as_ref().map(|plots| plots.graphs()),
+            Content::Data(_) => None,
+        }
+    }
+
     pub fn table(&self) -> Option<&Table> {
         match &self.content {
             Content::Data(table) => Some(table),
-            Content::Results(_) => None,
+            Content::Results(_) | Content::Graphs(_) => None,
         }
     }
 }
@@ -189,6 +219,8 @@ pub enum Format {
     Xlsx,
     Csv,
     Text,
+    Png,
+    Svg,
 }
 
 impl Format {
@@ -198,15 +230,19 @@ impl Format {
             "xlsx" => Some(Self::Xlsx),
             "csv" => Some(Self::Csv),
             "txt" => Some(Self::Text),
+            "png" => Some(Self::Png),
+            "svg" => Some(Self::Svg),
             _ => None,
         }
     }
 
-    /// Data are saved as a workbook or CSV, results as a workbook or text.
+    /// Data are saved as a workbook or CSV, results as a workbook or text, graphs as pictures.
     fn fits(self, content: &Content) -> bool {
         matches!(
             (self, content),
-            (Self::Xlsx, _) | (Self::Csv, Content::Data(_)) | (Self::Text, Content::Results(_))
+            (Self::Xlsx | Self::Csv, Content::Data(_))
+                | (Self::Xlsx | Self::Text, Content::Results(_))
+                | (Self::Png | Self::Svg, Content::Graphs(_))
         )
     }
 }
@@ -217,6 +253,7 @@ pub fn save(content: &Content, sheet: Option<&str>, path: &Path) -> Result<(), S
     let allowed = match content {
         Content::Data(_) => "OpenUCL saves data as .xlsx or .csv files: choose one of the two.",
         Content::Results(_) => "OpenUCL saves results as .xlsx or .txt files: choose one of the two.",
+        Content::Graphs(_) => "OpenUCL saves graphs as .png or .svg files: choose one of the two.",
     };
     let format = Format::of(path).filter(|f| f.fits(content)).ok_or(allowed)?;
     let partial = path.with_extension("openucl-partial");
@@ -238,7 +275,10 @@ pub fn save(content: &Content, sheet: Option<&str>, path: &Path) -> Result<(), S
                 .map_err(|e| e.to_string())
         }
         (_, Content::Results(results)) => std::fs::write(&partial, text(results)).map_err(|e| e.to_string()),
-        (Format::Text, Content::Data(_)) => unreachable!("refused above"),
+        (format, Content::Graphs(graphs)) => {
+            graphs.file(format).and_then(|bytes| std::fs::write(&partial, bytes).map_err(|e| e.to_string()))
+        }
+        (_, Content::Data(_)) => unreachable!("refused above"),
     };
     let result = written.and_then(|()| std::fs::rename(&partial, path).map_err(|e| e.to_string()));
     if result.is_err() {

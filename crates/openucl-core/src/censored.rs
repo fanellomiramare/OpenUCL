@@ -17,7 +17,7 @@ pub struct KaplanMeier {
 }
 
 /// Ascending by value, nondetects before detects at ties.
-fn sort_observations(observations: &[Observation]) -> Vec<Observation> {
+pub(crate) fn sort_observations(observations: &[Observation]) -> Vec<Observation> {
     let mut x = observations.to_vec();
     x.sort_by(|a, b| a.value.total_cmp(&b.value).then(b.nondetect.cmp(&a.nondetect)));
     x
@@ -184,7 +184,7 @@ impl Line {
 
 /// Plotting positions of the ordered observations (TG §4.5). One DL below every detect:
 /// Blom's (normal scores) or (i-1/2)/n (gamma). Otherwise Helsel-Cohn, as in NADA's ros.
-fn plotting_positions(x: &[Observation], gamma: bool) -> Result<Vec<f64>> {
+pub(crate) fn plotting_positions(x: &[Observation], gamma: bool) -> Result<Vec<f64>> {
     let n = x.len();
     let mut limits: Vec<f64> = x.iter().filter(|o| o.nondetect).map(|o| o.value).collect();
     limits.dedup();

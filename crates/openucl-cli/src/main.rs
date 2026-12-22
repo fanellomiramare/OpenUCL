@@ -289,7 +289,7 @@ impl Job<'_> {
 
     fn trend(&mut self, o: &Options) -> Result<usize> {
         let alpha = level(o)?;
-        self.reports(o, "trend", &trend::HEADER, |s, source| trend::report(s, source, alpha, Pick::All))
+        self.reports(o, "trend", &trend::HEADER, |s, source| trend::report(s, source, alpha, false))
     }
 
     fn dump(&mut self, o: &Options) -> Result<usize> {

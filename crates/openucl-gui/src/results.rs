@@ -3,7 +3,7 @@
 
 use eframe::egui::*;
 use egui_extras::{Column, TableBuilder};
-use openucl_report::sheet::{Section, Sheet, Tone};
+use openucl_report::sheet::{Fact, Section, Sheet, Tone};
 
 use crate::document::{Item, Results};
 use crate::{amber, blue, green, pale_amber, pale_blue, pale_green, pale_red, red, title};
@@ -86,12 +86,17 @@ impl View {
     }
 }
 
-pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results) {
+/// The name of the document, what it was computed from and where it is saved.
+pub fn head(ui: &mut Ui, name: &str, saved: Option<&str>, results: &Results) {
     title(ui, name);
     let trace: Vec<String> = results.info.iter().map(|(key, value)| format!("{key}: {value}")).collect();
     ui.weak(trace.join("   ·   "));
     ui.weak(saved.unwrap_or("Not saved yet: File → Save As writes .xlsx or .txt"));
     ui.add_space(4.0);
+}
+
+pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results) {
+    head(ui, name, saved, results);
     let Results { items, header, shown, view, .. } = results;
     Panel::left("results index").resizable(true).default_size(190.0).show(ui, |ui| {
         ui.weak("Results");
@@ -125,7 +130,7 @@ pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results)
     });
     CentralPanel::default().show(ui, |ui| {
         let Some(shown) = *shown else {
-            *shown = summary(ui, name, items, header, view);
+            *shown = summary(ui, name, items, header, view, None);
             return;
         };
         ScrollArea::vertical().id_salt(("result", name, shown)).auto_shrink([false, false]).show(ui, |ui| {
@@ -146,8 +151,33 @@ pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results)
     });
 }
 
-/// One row per result, to filter and sort; gives the one to open.
-fn summary(ui: &mut Ui, name: &str, items: &[Item], header: &[&str], view: &mut View) -> Option<usize> {
+/// Draws the small graph of an item.
+pub type Draw<'a> = dyn Fn(&mut Ui, usize) + 'a;
+
+/// What the summary shows after the names: these columns, before the counts, and a small graph
+/// with its title.
+pub struct Extra<'a> {
+    /// With a title of their own, or the one of the workbook.
+    pub columns: Vec<(usize, Option<&'a str>)>,
+    pub graph: Option<(&'a str, &'a Draw<'a>)>,
+}
+
+#[derive(Clone, Copy)]
+enum Shown<'a> {
+    Cell(usize),
+    Graph(&'a str, &'a Draw<'a>),
+    Notes,
+}
+
+/// One row per result, to filter and sort; gives the one to open. `extra`: None for all the columns.
+pub fn summary(
+    ui: &mut Ui,
+    name: &str,
+    items: &[Item],
+    header: &[&str],
+    view: &mut View,
+    extra: Option<Extra>,
+) -> Option<usize> {
     let mut open = None;
     let before = (view.filter.clone(), view.only, view.sort);
     ui.horizontal(|ui| {
@@ -164,10 +194,22 @@ fn summary(ui: &mut Ui, name: &str, items: &[Item], header: &[&str], view: &mut 
     ui.weak("Click a row to open its sheet, or the head of a column to sort by it.");
     ui.add_space(4.0);
     // None: the warnings, in sight beside the main columns, when there are any.
-    let notes = items.iter().any(|item| !note(item).is_empty()).then_some(None);
+    let notes = items.iter().any(|item| !note(item).is_empty()).then_some(Shown::Notes);
     let first = FIRST.iter().filter_map(|f| header.iter().position(|h| h == f));
-    let others = (0..header.len()).filter(|&c| !FIRST.contains(&header[c]));
-    let columns: Vec<Option<usize>> = first.map(Some).chain(notes).chain(others.map(Some)).collect();
+    // After the chosen ones the counts, which every header has in the same place.
+    let (only, graph, all) =
+        extra.map_or((vec![], None, 0..header.len()), |extra| (extra.columns, extra.graph, 2..5));
+    let heading = |column: usize| match only.iter().find(|(c, _)| *c == column) {
+        Some((_, Some(title))) => title.to_string(),
+        _ => header[column].replace('_', " "),
+    };
+    let others = all.filter(|c| !FIRST.contains(&header[*c]) && !only.iter().any(|(own, _)| own == c));
+    let graph = graph.map(|(title, draw)| Shown::Graph(title, draw));
+    let columns: Vec<Shown> = (first.map(Shown::Cell).chain(graph))
+        .chain(only.iter().map(|(c, _)| Shown::Cell(*c)))
+        .chain(notes)
+        .chain(others.map(Shown::Cell))
+        .collect();
     let rows = view.rows(items).to_vec();
     let mut sort = view.sort;
     ScrollArea::horizontal().id_salt(("summary", name)).show(ui, |ui| {
@@ -177,25 +219,35 @@ fn summary(ui: &mut Ui, name: &str, items: &[Item], header: &[&str], view: &mut 
             .resizable(true)
             .sense(Sense::click());
         for column in &columns {
-            let Some(column) = *column else {
-                builder = builder.column(Column::initial(220.0).at_least(80.0).clip(true));
-                continue;
+            let column = match *column {
+                Shown::Cell(column) => column,
+                other => {
+                    let width = if let Shown::Notes = other { 220.0 } else { 120.0 };
+                    builder = builder.column(Column::initial(width).at_least(80.0).clip(true));
+                    continue;
+                }
             };
             let cells = items.iter().take(100).map(|item| cell(item, column).chars().count());
-            let chars = cells.chain([header[column].chars().count() + 2]).max().unwrap_or(0);
+            let chars = cells.chain([heading(column).chars().count() + 2]).max().unwrap_or(0);
             let width = (chars as f32 * 7.5 + 16.0).clamp(44.0, 260.0);
             builder = builder.column(Column::initial(width).at_least(36.0).clip(true));
         }
         builder
             .header(24.0, |mut head| {
                 for column in &columns {
-                    let Some(column) = *column else {
-                        head.col(|ui| {
-                            ui.strong("warnings or problem");
-                        });
-                        continue;
+                    let column = match *column {
+                        Shown::Cell(column) => column,
+                        other => {
+                            let text = if let Shown::Graph(title, _) = other {
+                                title
+                            } else {
+                                "warnings or problem"
+                            };
+                            head.col(|ui| drop(ui.strong(text)));
+                            continue;
+                        }
                     };
-                    let mut text = header[column].replace('_', " ");
+                    let mut text = heading(column);
                     match sort {
                         Some((c, false)) if c == column => text += " ↑",
                         Some((c, true)) if c == column => text += " ↓",
@@ -219,7 +271,11 @@ fn summary(ui: &mut Ui, name: &str, items: &[Item], header: &[&str], view: &mut 
                     let index = rows[row.index()];
                     let item = &items[index];
                     for column in &columns {
-                        let Some(column) = *column else {
+                        if let Shown::Graph(_, draw) = *column {
+                            row.col(|ui| draw(ui, index));
+                            continue;
+                        }
+                        let Shown::Cell(column) = *column else {
                             row.col(|ui| {
                                 let color = if item.outcome.is_err() { red(ui) } else { amber(ui) };
                                 let note = note(item);
@@ -237,6 +293,14 @@ fn summary(ui: &mut Ui, name: &str, items: &[Item], header: &[&str], view: &mut 
                             if header[column] == "recommended_ucl" {
                                 text = text.color(blue(ui)).strong();
                             }
+                            text = match shown {
+                                "increasing" => RichText::new("▲ increasing").color(red(ui)),
+                                "decreasing" => RichText::new("▼ decreasing").color(green(ui)),
+                                "fits" => text.color(green(ui)),
+                                "approximately" => text.color(amber(ui)),
+                                "does not fit" => text.color(red(ui)),
+                                _ => text,
+                            };
                             // Names stay on the left even when they look like numbers.
                             let name = ["point", "parameter", "comparison"].contains(&header[column]);
                             let align = match shown.parse::<f64>() {
@@ -273,9 +337,50 @@ fn sheet(ui: &mut Ui, sheet: &Sheet, item: (&str, usize)) {
         ui.weak(format!("{key}: {value}"));
     }
     ui.add_space(6.0);
+    facts(ui, &sheet.key);
+    if let Some(warning) = &sheet.warning {
+        ui.add_space(4.0);
+        ui.add(Label::new(RichText::new(warning).color(red(ui))).wrap());
+    }
+    if let Some(notice) = &sheet.notice {
+        ui.add_space(4.0);
+        ui.add(Label::new(RichText::new(notice).color(amber(ui))).wrap());
+    }
+    if let Some(why) = &sheet.why {
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.weak("Why:");
+            ui.label(why);
+        });
+    }
+    ui.add_space(6.0);
+    sections(ui, &sheet.sections, item, |name| name.starts_with("goodness of fit"));
+}
+
+/// The tables, closed but for the ones that `open` names.
+pub fn sections(
+    ui: &mut Ui,
+    all: &[Section],
+    item: impl std::hash::Hash + std::fmt::Debug + Copy,
+    open: impl Fn(&str) -> bool,
+) {
+    for (i, section) in all.iter().enumerate() {
+        let name = capitalized(&section.name);
+        let open = open(&section.name);
+        CollapsingHeader::new(RichText::new(name).strong().color(green(ui)))
+            .id_salt((item, i))
+            .default_open(open)
+            .show(ui, |ui| table(ui, section, (item, i)));
+    }
+}
+
+/// The key results, as cards.
+pub fn facts(ui: &mut Ui, key: &[Fact]) {
     // As many cards per row as fit: a row wider than the panel would also widen the text below.
     let per_row = ((ui.available_width() + 8.0) / (CARD + 28.0)).floor().max(1.0) as usize;
-    for row in sheet.key.chunks(per_row) {
+    // Four in two rows of two, rather than one alone under three.
+    let per_row = if (per_row, key.len()) == (3, 4) { 2 } else { per_row };
+    for row in key.chunks(per_row) {
         ui.horizontal(|ui| {
             for fact in row {
                 let (fill, color) = match fact.tone {
@@ -300,40 +405,19 @@ fn sheet(ui: &mut Ui, sheet: &Sheet, item: (&str, usize)) {
             }
         });
     }
-    if let Some(warning) = &sheet.warning {
-        ui.add_space(4.0);
-        ui.add(Label::new(RichText::new(warning).color(red(ui))).wrap());
-    }
-    if let Some(notice) = &sheet.notice {
-        ui.add_space(4.0);
-        ui.add(Label::new(RichText::new(notice).color(amber(ui))).wrap());
-    }
-    if let Some(why) = &sheet.why {
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.weak("Why:");
-            ui.label(why);
-        });
-    }
-    ui.add_space(6.0);
-    for (i, section) in sheet.sections.iter().enumerate() {
-        let name = capitalized(&section.name);
-        let open = section.name.starts_with("goodness of fit");
-        CollapsingHeader::new(RichText::new(name).strong().color(green(ui)))
-            .id_salt((item, i))
-            .default_open(open)
-            .show(ui, |ui| table(ui, section, (item, i)));
-    }
 }
 
-fn table(ui: &mut Ui, section: &Section, id: impl std::hash::Hash + std::fmt::Debug) {
+/// More rows would slow the window down.
+const MOST_ROWS: usize = 500;
+
+pub fn table(ui: &mut Ui, section: &Section, id: impl std::hash::Hash + std::fmt::Debug) {
     if !section.columns.is_empty() {
         Grid::new(id).striped(true).spacing([20.0, 4.0]).show(ui, |ui| {
             for column in &section.columns {
                 ui.label(RichText::new(*column).strong());
             }
             ui.end_row();
-            for row in &section.rows {
+            for row in section.rows.iter().take(MOST_ROWS) {
                 for (i, cell) in row.cells.iter().enumerate() {
                     let mut text = RichText::new(cell);
                     if row.highlighted {
@@ -353,6 +437,12 @@ fn table(ui: &mut Ui, section: &Section, id: impl std::hash::Hash + std::fmt::De
                 ui.end_row();
             }
         });
+    }
+    if section.rows.len() > MOST_ROWS {
+        ui.label(format!(
+            "The first {MOST_ROWS} of {} rows: the saved file has them all.",
+            section.rows.len()
+        ));
     }
     for note in &section.notes {
         ui.label(RichText::new(format!("Note: {note}")).weak().italics());

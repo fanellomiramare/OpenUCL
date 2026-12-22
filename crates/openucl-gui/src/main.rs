@@ -5,20 +5,27 @@
 
 mod analysis;
 mod document;
+mod fit;
+mod graphs;
 mod grid;
 mod results;
+mod trend;
 
 use std::path::{Path, PathBuf};
 
 use eframe::egui::*;
-use openucl_data::{Imputed, Model, Table, packed};
+use openucl_data::{Imputed, Model, Series, Table, packed};
 
-use analysis::{Analysis, Answer, Job, ModuleDialog};
-use document::{Content, Document, base_name, unique_name};
+use analysis::{Analysis, Answer, Job, ModuleDialog, Work};
+use document::{Content, Document, Format, Plots, base_name, unique_name};
+use fit::Fit;
+use graphs::Graphs;
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
+use openucl_report::graph::{self, Kind, Nondetects};
 use openucl_report::ucl::UclOptions;
 use openucl_report::{Focus, Pick, Source};
+use trend::{First, Trends};
 
 /// The light shade or the dark one, after the theme in use.
 fn shade(ui: &Ui, light: [u8; 3], dark: [u8; 3]) -> Color32 {
@@ -51,6 +58,12 @@ fn pale_amber(ui: &Ui) -> Color32 {
 fn pale_green(ui: &Ui) -> Color32 {
     shade(ui, [0xe6, 0xf4, 0xea], [0x1b, 0x36, 0x2a])
 }
+/// The name of the data on a figure.
+fn data_name(document: &Document) -> String {
+    let changed = if document.modified { " (changed in OpenUCL, not saved)" } else { "" };
+    format!("{}{changed}", document.name)
+}
+
 /// "1 result", "4 results".
 fn count(n: usize) -> String {
     format!("{n} result{}", if n == 1 { "" } else { "s" })
@@ -228,17 +241,18 @@ impl App {
                     None => stem,
                 }
             }
+            Content::Graphs(_) => return self.export(index, Format::Png),
             // "UCL · Zn · data.xls" → "UCL - Zn - data"
             Content::Results(_) => {
                 let name = document.name.replace(" · ", " - ");
                 let name =
                     name.strip_suffix(".xls").or(name.strip_suffix(".xlsx")).unwrap_or(&name).to_string();
-                name.chars().map(|c| if "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect()
+                file_name(&name)
             }
         };
         let other = match &document.content {
             Content::Data(_) => ("CSV, comma-separated (.csv)", "csv"),
-            Content::Results(_) => ("Text, as the command line writes it (.txt)", "txt"),
+            _ => ("Text, as the command line writes it (.txt)", "txt"),
         };
         let mut dialog = rfd::FileDialog::new()
             .add_filter("Excel workbook (.xlsx)", &["xlsx"])
@@ -249,6 +263,34 @@ impl App {
         }
         if let Some(path) = dialog.save_file() {
             self.write(index, path);
+        }
+    }
+
+    /// The graph shown, as a picture. The document holds other graphs, so it keeps its name.
+    fn export(&mut self, index: usize, first: Format) {
+        let Some(graphs) = self.documents[index].graphs() else { return };
+        let graphs = Content::Graphs(Box::new(graphs.clone()));
+        let Content::Graphs(shown) = &graphs else { return };
+        let mut filters = [("PNG picture, 300 dpi (.png)", "png"), ("SVG drawing (.svg)", "svg")];
+        if first == Format::Svg {
+            filters.reverse();
+        }
+        let name = format!("{}.{}", file_name(&shown.file_stem()), filters[0].1);
+        let mut dialog = rfd::FileDialog::new().set_file_name(name);
+        for (text, extension) in filters {
+            dialog = dialog.add_filter(text, &[extension]);
+        }
+        if let Some(path) = dialog.save_file() {
+            match document::save(&graphs, None, &path) {
+                Ok(()) => {
+                    // The numbers of a goodness of fit are still to be saved.
+                    if matches!(self.documents[index].content, Content::Graphs(_)) {
+                        self.documents[index].modified = false;
+                    }
+                    self.log(false, format!("Saved {}", path.display()));
+                }
+                Err(e) => self.fail("Not saved", e),
+            }
         }
     }
 
@@ -325,8 +367,8 @@ impl App {
         Analysis::Btv(self.btv_options)
     }
 
-    fn gof(&self) -> Analysis {
-        Analysis::Gof { alpha: self.gof_alpha.unwrap_or(0.05) }
+    fn gof(&self, nondetects: Nondetects, censored: bool) -> Analysis {
+        Analysis::Gof { alpha: self.gof_alpha.unwrap_or(0.05), nondetects, censored }
     }
 
     /// One suspected outlier, as ProUCL (decision #110).
@@ -353,10 +395,10 @@ impl App {
         }
     }
 
-    fn trend(&self, test: Pick) -> Analysis {
+    fn trend(&self, first: First) -> Analysis {
         match self.trend {
-            Some(Analysis::Trend { alpha, .. }) => Analysis::Trend { test, alpha },
-            _ => Analysis::Trend { test, alpha: 0.05 },
+            Some(Analysis::Trend { alpha, .. }) => Analysis::Trend { first, alpha },
+            _ => Analysis::Trend { first, alpha: 0.05 },
         }
     }
 
@@ -369,7 +411,7 @@ impl App {
         let Some((index, table)) = data else {
             let text = match self.selected {
                 Some(i) => format!(
-                    "{} holds results, not data. Select a data document in the panel on the left.",
+                    "{} does not hold data. Select a data document in the panel on the left.",
                     self.documents[i].name
                 ),
                 None => "Open a data file first (File → Open).".to_string(),
@@ -399,6 +441,9 @@ impl App {
     }
 
     fn compute(&mut self, dialog: &ModuleDialog, choices: analysis::Choices, ctx: &Context) {
+        if let Analysis::Graph(kind) = choices.analysis {
+            return self.draw_graphs(kind, dialog, &choices);
+        }
         if self.job.is_some() {
             let text = "Another computation is running: wait for it, or cancel it, then compute again.";
             return self.fail("Busy", text.into());
@@ -427,17 +472,77 @@ impl App {
         match choices.analysis {
             Analysis::Ucl(o) => self.ucl_options = o,
             Analysis::Btv(o) => self.btv_options = o,
-            Analysis::Gof { alpha } => self.gof_alpha = Some(alpha),
+            Analysis::Gof { alpha, .. } => self.gof_alpha = Some(alpha),
             Analysis::Outliers { max, .. } => self.outlier_max = Some(max),
             Analysis::OneSample { .. } => self.one_sample = Some(choices.analysis),
             Analysis::TwoSample { .. } => self.two_sample = Some(choices.analysis),
             Analysis::Trend { .. } => self.trend = Some(choices.analysis),
-            Analysis::Stats { .. } | Analysis::Anova { .. } | Analysis::Ros(_) => {}
+            Analysis::Stats { .. } | Analysis::Anova { .. } | Analysis::Ros(_) | Analysis::Graph(_) => {}
         }
         let name = dialog.document_name();
+        let kind = match choices.analysis {
+            Analysis::Gof { .. } => Some(Kind::QqPlot),
+            Analysis::Trend { .. } => Some(Kind::Trend),
+            _ => None,
+        };
+        let graphs = kind.map(|kind| {
+            let mut variables: Vec<(String, Vec<Series>)> = Vec::new();
+            for (_, work) in &series {
+                let Work::One(s) = work else { continue };
+                match variables.last_mut().filter(|(name, _)| *name == s.parameter) {
+                    Some((_, groups)) => groups.push(s.clone()),
+                    None => variables.push((s.parameter.clone(), vec![s.clone()])),
+                }
+            }
+            let (by, ignored) = (choices.group.clone(), dialog.ignores_nondetects());
+            let file = data_name(document);
+            Graphs::new(kind, file, by, ignored, self.digits(), variables)
+        });
+        let plots = graphs.map(|mut graphs| match choices.analysis {
+            Analysis::Gof { alpha, nondetects, censored } => {
+                Plots::Fit(Fit::new(graphs, alpha, choices.focus, nondetects, censored))
+            }
+            Analysis::Trend { first, alpha } => {
+                graphs.look.trend = first.look(choices.time.clone(), alpha);
+                graphs.look.trend.panels = graphs.variables[0].1.len() > graph::MOST_LINES;
+                Plots::Trend(Trends { graphs, first })
+            }
+            _ => unreachable!("only these have graphs"),
+        });
         self.log(false, format!("Computing {name}: {}", count(series.len())));
-        let digits = if self.full_precision { openucl_report::FULL_PRECISION } else { 6 };
-        self.job = Some(analysis::start(name, series, source, &choices, digits, ctx.clone()));
+        self.job = Some(analysis::start(
+            name,
+            series,
+            source,
+            &choices,
+            self.digits(),
+            plots.map(Box::new),
+            ctx.clone(),
+        ));
+    }
+
+    /// A new document with the graphs; they take no time, so nothing runs beside the window.
+    fn draw_graphs(&mut self, kind: Kind, dialog: &ModuleDialog, choices: &analysis::Choices) {
+        let document = &self.documents[dialog.document];
+        let Some(table) = document.table() else { return };
+        let series = match analysis::series(table, choices) {
+            Ok(series) => series,
+            Err(e) => return self.fail("Cannot draw", e),
+        };
+        let groups = |(name, work)| if let Work::Groups(all) = work { Some((name, all)) } else { None };
+        let file = data_name(document);
+        let variables = series.into_iter().filter_map(groups).collect();
+        let (by, ignored) = (choices.group.clone(), dialog.ignores_nondetects());
+        let graphs = Graphs::new(kind, file, by, ignored, self.digits(), variables);
+        let name = unique_name(&dialog.document_name(), self.documents.iter().map(|d| d.name.as_str()));
+        let n = graphs.count();
+        self.log(false, format!("{name} drawn: {n} graph{}", if n == 1 { "" } else { "s" }));
+        self.documents.push(Document::new(name, None, None, Content::Graphs(Box::new(graphs)), true));
+        self.selected = Some(self.documents.len() - 1);
+    }
+
+    fn digits(&self) -> usize {
+        if self.full_precision { openucl_report::FULL_PRECISION } else { 6 }
     }
 
     /// Adds the columns of imputed nondetects to the data they come from.
@@ -644,8 +749,19 @@ impl App {
                 later(ui, "DQOs");
             });
             ui.menu_button("Graphs", |ui| {
-                for name in ["Box Plot", "Histogram", "Q-Q Plots"] {
-                    later(ui, name);
+                let kinds = [
+                    ("Box Plot", Kind::BoxPlot),
+                    ("Histogram", Kind::Histogram),
+                    ("Q-Q Plots", Kind::QqPlot),
+                ];
+                for (name, kind) in kinds {
+                    ui.menu_button(name, |ui| {
+                        for (title, nondetects) in both {
+                            if ui.button(format!("{title}…")).clicked() {
+                                self.ask(Analysis::Graph(kind), Focus::All, nondetects);
+                            }
+                        }
+                    });
                 }
             });
             ui.menu_button("Statistical Tests", |ui| {
@@ -668,29 +784,35 @@ impl App {
                     ui.menu_button("Full (w/o NDs)", |ui| {
                         for focus in distributions {
                             if ui.button(format!("{}…", focus.label())).clicked() {
-                                self.ask(self.gof(), focus, false);
+                                self.ask(self.gof(Nondetects::Hidden, false), focus, false);
                             }
                         }
                         ui.separator();
                         if ui.button("GOF Statistics…").clicked() {
-                            self.ask(self.gof(), Focus::All, false);
+                            self.ask(self.gof(Nondetects::Hidden, false), Focus::All, false);
                         }
                     });
                     ui.menu_button("With NDs", |ui| {
-                        ui.menu_button("Exclude NDs", |ui| {
-                            for focus in distributions {
-                                if ui.button(format!("{}…", focus.label())).clicked() {
-                                    self.ask(self.gof(), focus, true);
+                        for (name, nondetects, censored) in [
+                            ("Exclude NDs", Nondetects::Hidden, false),
+                            ("Normal-ROS Estimates", Nondetects::NormalRos, false),
+                            ("Gamma-ROS Estimates", Nondetects::GammaRos, false),
+                            ("Log-ROS Estimates", Nondetects::LognormalRos, false),
+                            ("DL/2 Estimates", Nondetects::HalfLimit, false),
+                            ("Using Censored Plot", Nondetects::Hidden, true),
+                        ] {
+                            ui.menu_button(name, |ui| {
+                                for focus in distributions {
+                                    if ui.button(format!("{}…", focus.label())).clicked() {
+                                        self.ask(self.gof(nondetects, censored), focus, true);
+                                    }
                                 }
-                            }
-                        });
-                        for name in
-                            ["Normal-ROS", "Gamma-ROS", "Log-ROS", "DL/2 Estimates", "Using Censored Plot"]
-                        {
-                            later(ui, name);
+                            });
                         }
                         ui.separator();
-                        later(ui, "GOF Statistics");
+                        if ui.button("GOF Statistics…").clicked() {
+                            self.ask(self.gof(Nondetects::Hidden, false), Focus::All, true);
+                        }
                     });
                 });
                 ui.menu_button("Single Sample Hypothesis", |ui| {
@@ -749,15 +871,19 @@ impl App {
                         }
                     }
                 });
+                if ui.button("OLS Regression…").clicked() {
+                    self.ask(self.trend(First::Ols), Focus::All, false);
+                }
                 ui.menu_button("Trend Analysis", |ui| {
-                    for (name, test) in [("Mann-Kendall…", Pick::MannKendall), ("Theil-Sen…", Pick::TheilSen)]
-                    {
+                    for (name, first) in [
+                        ("Mann-Kendall…", First::MannKendall),
+                        ("Theil-Sen…", First::TheilSen),
+                        ("Time Series Plot…", First::TimeSeries),
+                    ] {
                         if ui.button(name).clicked() {
-                            self.ask(self.trend(test), Focus::All, false);
+                            self.ask(self.trend(first), Focus::All, false);
                         }
                     }
-                    later(ui, "Time Series Plot");
-                    later(ui, "OLS Regression");
                 });
             });
             for (menu, btv) in [("Upper Limits/BTVs", true), ("UCLs/EPCs", false)] {
@@ -836,8 +962,6 @@ impl App {
                         };
                         item(ui, true, "Save", Action::Save(i));
                         item(ui, true, "Save As…", Action::SaveAs(i));
-                        ui.add_enabled(false, Button::new("Export…"))
-                            .on_disabled_hover_text("For sheets and graphs, from stage G2");
                         ui.separator();
                         item(ui, true, "Rename…", Action::Rename(i));
                         item(ui, true, "Duplicate", Action::Duplicate(i));
@@ -1033,6 +1157,11 @@ enum Action {
     Close(Vec<usize>),
 }
 
+/// Without the characters that a file name cannot have.
+fn file_name(text: &str) -> String {
+    text.chars().map(|c| if "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect()
+}
+
 fn title(ui: &mut Ui, text: &str) {
     ui.add_space(4.0);
     ui.label(RichText::new(text).strong().color(green(ui)));
@@ -1081,10 +1210,24 @@ impl App {
         CentralPanel::default().show(ui, |ui| {
             self.progress(ui);
             let active = self.dialog.is_none();
+            let mut graph_action = None;
             match self.selected.and_then(|i| self.documents.get_mut(i)) {
                 Some(Document { content: Content::Results(results), name, path, .. }) => {
                     let saved = path.as_ref().map(|p| format!("Saved as {}", p.display()));
-                    results::show(ui, name, saved.as_deref(), results);
+                    let mut plots = results.plots.take();
+                    match plots.as_deref_mut() {
+                        Some(Plots::Fit(fit)) => {
+                            graph_action = fit::show(ui, name, saved.as_deref(), results, fit);
+                        }
+                        Some(Plots::Trend(trends)) => {
+                            graph_action = trend::show(ui, name, saved.as_deref(), results, trends);
+                        }
+                        None => results::show(ui, name, saved.as_deref(), results),
+                    }
+                    results.plots = plots;
+                }
+                Some(Document { content: Content::Graphs(graphs), name, .. }) => {
+                    graph_action = graphs::show(ui, name, graphs);
                 }
                 Some(document) => {
                     for text in grid::show(ui, document, active) {
@@ -1097,6 +1240,17 @@ impl App {
                     ui.centered_and_justified(|ui| ui.weak(text));
                 }
             }
+            match (graph_action, self.selected) {
+                (Some(graphs::Action::Export(format)), Some(i)) => self.export(i, format),
+                (Some(graphs::Action::Copy), Some(i)) => {
+                    let Some(graphs) = self.documents[i].graphs() else { return };
+                    match graphs::copy(ui.ctx(), graphs) {
+                        Ok(()) => self.log(false, "Graph copied: paste it in a report"),
+                        Err(e) => self.fail("Not copied", e),
+                    }
+                }
+                _ => {}
+            }
         });
         self.dialogs(&ctx);
     }
@@ -1104,13 +1258,43 @@ impl App {
 
 /// Segoe UI where Windows has it; egui's own fonts elsewhere.
 fn fonts(ctx: &Context) {
-    let Ok(bytes) = std::fs::read("C:/Windows/Fonts/segoeui.ttf") else { return };
+    ctx.set_fonts(font_definitions(graphs::font()));
+}
+
+fn font_definitions(ui: Option<Vec<u8>>) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
-    fonts.font_data.insert("ui".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
     if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
-        family.insert(0, "ui".into());
+        // The arrows, which egui's proportional fonts do not have.
+        family.push("Hack".into());
+        if let Some(bytes) = ui {
+            fonts.font_data.insert("ui".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
+            family.insert(0, "ui".into());
+        }
     }
-    ctx.set_fonts(fonts);
+    fonts
+}
+
+/// The letters and the colours of the window.
+fn style(ctx: &Context) {
+    fonts(ctx);
+    ctx.all_styles_mut(|style| {
+        for (kind, text) in &mut style.text_styles {
+            text.size = match kind {
+                TextStyle::Heading => 18.0,
+                TextStyle::Small => 11.5,
+                _ => 13.5,
+            };
+        }
+    });
+    ctx.style_mut_of(Theme::Light, |style| {
+        style.visuals.panel_fill = Color32::from_rgb(0xfa, 0xfb, 0xfa);
+        style.visuals.selection.bg_fill = Color32::from_rgb(0xd3, 0xec, 0xe2);
+        style.visuals.selection.stroke.color = Color32::from_rgb(0x1b, 0x6e, 0x53);
+    });
+    ctx.style_mut_of(Theme::Dark, |style| {
+        style.visuals.selection.bg_fill = Color32::from_rgb(0x1f, 0x4a, 0x3b);
+        style.visuals.selection.stroke.color = Color32::from_rgb(0x5c, 0xcf, 0x9f);
+    });
 }
 
 /// Where the Full Precision choice is kept between sessions.
@@ -1130,25 +1314,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             // The theme is the system's, or the one chosen in Edit → Configure Display last time.
-            fonts(&cc.egui_ctx);
-            cc.egui_ctx.all_styles_mut(|style| {
-                for (kind, text) in &mut style.text_styles {
-                    text.size = match kind {
-                        TextStyle::Heading => 18.0,
-                        TextStyle::Small => 11.5,
-                        _ => 13.5,
-                    };
-                }
-            });
-            cc.egui_ctx.style_mut_of(Theme::Light, |style| {
-                style.visuals.panel_fill = Color32::from_rgb(0xfa, 0xfb, 0xfa);
-                style.visuals.selection.bg_fill = Color32::from_rgb(0xd3, 0xec, 0xe2);
-                style.visuals.selection.stroke.color = Color32::from_rgb(0x1b, 0x6e, 0x53);
-            });
-            cc.egui_ctx.style_mut_of(Theme::Dark, |style| {
-                style.visuals.selection.bg_fill = Color32::from_rgb(0x1f, 0x4a, 0x3b);
-                style.visuals.selection.stroke.color = Color32::from_rgb(0x5c, 0xcf, 0x9f);
-            });
+            style(&cc.egui_ctx);
             let full_precision =
                 cc.storage.and_then(|s| s.get_string(FULL_PRECISION_KEY)).is_some_and(|v| v == "true");
             let mut app = App { full_precision, ..App::default() };
@@ -1170,14 +1336,32 @@ mod tests {
         ctx: Context,
         time: f64,
         app: App,
+        height: f32,
+        letters: ColorImage,
     }
 
     impl Screen {
+        fn new() -> Self {
+            Self {
+                ctx: Context::default(),
+                time: 0.0,
+                app: App::default(),
+                height: 780.0,
+                letters: ColorImage::default(),
+            }
+        }
+
+        fn draw(&mut self, input: RawInput) -> FullOutput {
+            let mut output = self.ctx.run_ui(input, |ui| self.app.draw(ui));
+            graphs::keep_letters(&mut output.textures_delta, &mut self.letters);
+            output
+        }
+
         fn frame(&mut self, events: Vec<Event>) -> Vec<(String, Pos2)> {
             self.time += 0.1;
-            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 780.0)));
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, self.height)));
             let input = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
-            let output = self.ctx.run_ui(input, |ui| self.app.draw(ui));
+            let output = self.draw(input);
             let texts = output.shapes.into_iter().filter_map(|s| match s.shape {
                 Shape::Text(t) => Some((t.galley.text().to_string(), t.pos)),
                 _ => None,
@@ -1204,6 +1388,32 @@ mod tests {
             self.frame(vec![event(false)]);
             self.frame(vec![]);
         }
+
+        /// The window as a picture of the documents.
+        fn save(&mut self, name: &str) {
+            self.frame(vec![Event::PointerGone]);
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, self.height)));
+            // Long after the last click: the animations are over.
+            self.time += 5.0;
+            let input = RawInput { screen_rect, time: Some(self.time), ..Default::default() };
+            let output = self.draw(input);
+            let background = self.ctx.global_style().visuals.panel_fill;
+            let picture = graphs::raster(&self.ctx, output, &self.letters, background);
+            std::fs::write(images().join(name), graphs::png(&picture).unwrap()).unwrap();
+        }
+    }
+
+    /// Also where Segoe UI is missing.
+    #[test]
+    fn the_fonts_have_the_signs_of_the_window() {
+        for own in [None, graphs::font()] {
+            let ctx = Context::default();
+            ctx.set_fonts(font_definitions(own));
+            let _ = ctx.run_ui(RawInput::default(), |_| {});
+            for sign in "▲▼→↑↓≈²·×●…–".chars() {
+                assert!(ctx.fonts_mut(|f| f.has_glyph(&FontId::proportional(12.0), sign)), "{sign}");
+            }
+        }
     }
 
     #[test]
@@ -1212,7 +1422,7 @@ mod tests {
         let rows = ["<5", "8", "12", "20", "<3", "7", "9", "11"];
         let rows = rows.iter().enumerate().map(|(i, zn)| row(zn, if i < 4 { "A" } else { "B" })).collect();
         let table = Table { columns: vec!["Zn".into(), "Zone".into()], rows, short_rows: vec![] };
-        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        let mut screen = Screen::new();
         let document = Document::new("a.csv".into(), None, None, Content::Data(table.clone()), false);
         screen.app.documents.push(document);
         screen.app.selected = Some(0);
@@ -1241,6 +1451,231 @@ mod tests {
         assert!(!screen.app.documents[0].modified);
     }
 
+    /// The titles of the options, each with its own choices under it.
+    const GROUPS: [(&str, &[&str]); 9] = [
+        ("Distribution", &["Normal", "Gamma", "Lognormal"]),
+        ("Scale", &["Linear", "Logarithmic"]),
+        ("Bins", &[]),
+        ("Fitted curve", &["None", "Normal", "Gamma", "Lognormal"]),
+        ("Show", &[]),
+        ("Nondetects", &["At the detection limit", "At half of it (DL/2)", "Not shown"]),
+        ("Reference lines", &["+ Add a line"]),
+        ("Background", &["White", "Dark"]),
+        ("Export", &["PNG…"]),
+    ];
+
+    /// From the menu to the graph and its options, which never leave their title: one column,
+    /// every choice under its own title and before the next one.
+    #[test]
+    fn graphs_are_drawn_and_their_options_stay_together() {
+        for (menu, expected) in [("Box Plot", 6), ("Histogram", 7), ("Q-Q Plots", 6)] {
+            let mut screen = open_packed("graphs.csv");
+            // Tall enough for every option; in a lower window they scroll.
+            screen.height = 1000.0;
+            for text in ["Graphs", menu, "With NDs…"] {
+                screen.click(text);
+            }
+            let shown = screen.frame(vec![]);
+            assert!(
+                shown.iter().any(|(t, _)| t.starts_with("Draws 2 graphs, each with the 3 groups of point")),
+                "{shown:?}"
+            );
+            assert!(!shown.iter().any(|(t, _)| t.starts_with("3 ·")), "the options are beside the graph");
+            screen.click("Draw");
+            assert!(screen.app.job.is_none() && screen.app.documents.len() == 2);
+            screen.frame(vec![]);
+            let shown = screen.frame(vec![]);
+            assert!(shown.iter().any(|(t, _)| t == "TCE · all groups"), "{shown:?}");
+            // The panel is on the right of everything else.
+            let left = shown.iter().find(|(t, _)| t == "Show").expect("the options").1.x;
+            let panel: Vec<&(String, Pos2)> = shown.iter().filter(|(_, p)| p.x >= left - 1.0).collect();
+            let title = |t: &str| GROUPS.iter().find(|(name, _)| *name == t);
+            let mut found = 0;
+            for (i, (text, at)) in panel.iter().enumerate() {
+                let Some((_, choices)) = title(text) else { continue };
+                found += 1;
+                assert!((at.x - left).abs() < 1.0, "{text} is not in the column");
+                let own = panel[i + 1..].iter().take_while(|(t, _)| title(t).is_none());
+                let own: Vec<&&(String, Pos2)> = own.collect();
+                let mut above = at.y;
+                for choice in *choices {
+                    let (_, p) = own.iter().find(|(t, _)| t == choice).expect("under its own title");
+                    assert!(p.y > above && p.x < left + 40.0, "{choice} of {text}");
+                    above = p.y;
+                }
+            }
+            assert_eq!(found, expected, "{menu}: {panel:?}");
+        }
+    }
+
+    #[test]
+    fn a_choice_changes_the_graph_at_once() {
+        let mut screen = open_packed("look.csv");
+        for text in ["Graphs", "Box Plot", "With NDs…", "Draw"] {
+            screen.click(text);
+        }
+        let has = |screen: &mut Screen, text: &str| screen.frame(vec![]).iter().any(|(t, _)| t == text);
+        assert!(has(&mut screen, "nondetects at their detection limit"));
+        screen.click("Not shown");
+        assert!(has(&mut screen, "nondetects not shown"));
+        screen.click("Logarithmic");
+        assert!(has(&mut screen, "TCE (log scale)"));
+        screen.click("PCE · all groups");
+        assert!(has(&mut screen, "PCE (log scale)"));
+        screen.click("+ Add a line");
+        screen.click("Value");
+        screen.frame(vec![Event::Text("5".into())]);
+        assert!(has(&mut screen, "Reference line"));
+        let path = std::env::temp_dir().join(format!("openucl-{}.svg", std::process::id()));
+        let file = |screen: &Screen| {
+            document::save(&screen.app.documents[1].content, None, &path).unwrap();
+            std::fs::read_to_string(&path).unwrap()
+        };
+        assert!(file(&screen).contains("PCE by point"));
+        // The background is a choice of the graph: the theme of the window does not change it.
+        let dark = "fill=\"#191919\"/>";
+        screen.ctx.set_theme(Theme::Dark);
+        screen.frame(vec![]);
+        assert!(!file(&screen).contains(dark));
+        screen.ctx.set_theme(Theme::Light);
+        screen.click("Dark");
+        assert!(file(&screen).contains(dark));
+        std::fs::remove_file(&path).unwrap();
+        assert!(document::save(&screen.app.documents[1].content, None, "a.xlsx".as_ref()).is_err());
+    }
+
+    /// Every entry of the menu opens the same document on its own cell; a cell, a group and the
+    /// summary are one click away, and the numbers of the results do not change.
+    #[test]
+    fn the_goodness_of_fit_is_one_document() {
+        let mut screen = open_packed("fit.csv");
+        screen.height = 1500.0;
+        let has = |screen: &mut Screen, text: &str| {
+            screen.frame(vec![]);
+            let shown = screen.frame(vec![]);
+            let last = &shown[shown.len().saturating_sub(60)..];
+            assert!(shown.iter().any(|(t, _)| t.starts_with(text)), "no {text} in {last:?}");
+        };
+        for text in ["Statistical Tests", "Goodness-of-Fit Tests", "With NDs", "Log-ROS Estimates", "Gamma…"]
+        {
+            screen.click(text);
+        }
+        has(&mut screen, "Goodness of fit · gamma · Log ROS");
+        screen.click("Compute");
+        wait(&mut screen, 2);
+        // The groups together, on the cell asked for.
+        has(&mut screen, "TCE by point: gamma Q-Q plot");
+        has(&mut screen, "nondetects imputed with lognormal ROS");
+        has(&mut screen, "TCE · 1.10 · Gamma · Log ROS: fits");
+        has(&mut screen, "Imputed values follow");
+        // Alone: its table, and the detects with the quantiles that count the nondetects.
+        screen.click("      1.10");
+        has(&mut screen, "PCE · 1.10: gamma Q-Q plot");
+        screen.click("TCE · all groups");
+        let Content::Results(results) = &mut screen.app.documents[1].content else { panic!("results") };
+        let Some(Plots::Fit(fit)) = results.plots.as_deref_mut() else { panic!("goodness of fit") };
+        fit.graphs.shown = fit.graphs.entries.iter().position(|e| e.title == "TCE · 1.10").unwrap();
+        has(&mut screen, "Click a cell");
+        for name in ["Detects only", "Normal ROS", "Gamma ROS", "Log ROS", "DL/2", "DL"] {
+            has(&mut screen, name);
+        }
+        screen.click("Detects only (recommended)");
+        screen.click("Counting the nondetects");
+        has(&mut screen, "detects only, quantiles that count the nondetects");
+        has(&mut screen, "The plot counts the nondetects in the quantiles");
+        // The summary follows the choice of the nondetects.
+        screen.click("Summary");
+        has(&mut screen, "lognormal");
+        screen.click("Normal ROS");
+        has(&mut screen, "normal nros");
+        has(&mut screen, "not defined");
+        // The last row is the one that has too few values.
+        screen.click("PCE");
+        has(&mut screen, "PCE · W3");
+        has(&mut screen, "No result: fewer than 3 detects");
+        let file = std::env::temp_dir().join(format!("openucl-{}-fit.txt", std::process::id()));
+        document::save(&screen.app.documents[1].content, None, &file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(
+            text.contains("GOODNESS OF FIT BY TREATMENT") && text.contains("fewer than 3 detects"),
+            "{text}"
+        );
+        assert!(screen.app.documents[1].graphs().unwrap().file(Format::Svg).unwrap().starts_with(b"<svg"));
+
+        // GOF Statistics opens on the summary; counted as detected, nothing on the nondetects.
+        screen.click("openucl-");
+        for text in
+            ["Statistical Tests", "Goodness-of-Fit Tests", "Full (w/o NDs)", "GOF Statistics…", "Compute"]
+        {
+            screen.click(text);
+        }
+        wait(&mut screen, 3);
+        has(&mut screen, "Click a row to open its sheet");
+        let shown = screen.frame(vec![]);
+        assert!(!shown.iter().any(|(t, _)| t.contains("ROS")), "{shown:?}");
+    }
+
+    /// Every entry opens the same document on its own view; the choices beside the graph change it,
+    /// and the results do not change with them.
+    #[test]
+    fn the_trend_is_one_document() {
+        let mut screen = open_packed("trend.csv");
+        screen.height = 1500.0;
+        let has = |screen: &mut Screen, text: &str| {
+            screen.frame(vec![]);
+            let shown = screen.frame(vec![]);
+            let last = &shown[shown.len().saturating_sub(60)..];
+            assert!(shown.iter().any(|(t, _)| t.starts_with(text)), "no {text} in {last:?}");
+        };
+        let hasnt = |screen: &mut Screen, text: &str| {
+            screen.frame(vec![]);
+            assert!(!screen.frame(vec![]).iter().any(|(t, _)| t.starts_with(text)), "{text}");
+        };
+        for text in ["Statistical Tests", "Trend Analysis", "Time Series Plot…"] {
+            screen.click(text);
+        }
+        has(&mut screen, "Trend · time series plot");
+        has(&mut screen, "Events numbered from");
+        screen.click("Compute");
+        wait(&mut screen, 2);
+        has(&mut screen, "TCE by point");
+        has(&mut screen, "point 1.10: ");
+        has(&mut screen, "Choose a group on the left");
+        hasnt(&mut screen, "S and p");
+        screen.click("One panel each");
+        screen.click("Least squares (OLS)");
+        screen.click("OLS: confidence");
+        has(&mut screen, "95% confidence of the line");
+        // One series: its key results, the tables, the residuals.
+        screen.click("      point 1.10");
+        has(&mut screen, "Theil-Sen slope per event");
+        has(&mut screen, "Mann-Kendall trend test");
+        screen.click("Residuals of the OLS line");
+        has(&mut screen, "Normal Q-Q · Shapiro-Wilk p = ");
+        screen.click("Dark");
+        let svg = screen.app.documents[1].graphs().unwrap().file(Format::Svg).unwrap();
+        assert!(String::from_utf8(svg).unwrap().contains("residuals of the OLS line"));
+        screen.click("Summary");
+        has(&mut screen, "values in time");
+        // Two values: no trend, but still a graph that says why.
+        screen.click("W3");
+        has(&mut screen, "PCE · W3");
+        has(&mut screen, "No graph: W3: no trend: ");
+        let file = std::env::temp_dir().join(format!("openucl-{}-trend.txt", std::process::id()));
+        document::save(&screen.app.documents[1].content, None, &file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(text.contains("VALUES, ESTIMATES AND RESIDUALS"), "{text}");
+        screen.click("openucl-");
+        for text in ["Statistical Tests", "OLS Regression…", "Compute"] {
+            screen.click(text);
+        }
+        wait(&mut screen, 3);
+        has(&mut screen, "95% prediction of a value");
+        hasnt(&mut screen, "Theil-Sen from");
+    }
+
     /// Three wells, two parameters, and one row to correct.
     const PACKED: &str = "point;parameter;values\n\
         1.10;TCE;\"0.5;1.2;0.8;<0.5;2.1;3.3;1.9;2.4\"\n\
@@ -1250,10 +1685,127 @@ mod tests {
         1.1;PCE;\"<0.7;0.9;1.4;1.1;0.8;1.6\"\n\
         W3;PCE;\"12.0;15.5\"\n";
 
+    /// The pictures of the window in docs/graphs.md: the program itself, drawn without a window.
+    /// See `docs_pictures` in graphs.rs, which makes the others.
+    #[test]
+    #[ignore = "writes docs/images from the ProUCL sample files (PROUCL_DATA)"]
+    fn docs_pictures_of_the_window() {
+        let file = "Zn-Cu-two-zones-NDs.xls";
+        let mut screen = with_sample(file);
+        for text in ["Graphs", "Box Plot", "With NDs…", "Select all", "No groups", "Zone: 2"] {
+            screen.click(text);
+        }
+        screen.save("window-dialog.png");
+        screen.click("Draw");
+        screen.click("Zn · all groups");
+        screen.save("window-box-plot.png");
+        screen.click(file);
+        for text in ["Graphs", "Histogram", "With NDs…", "Select all", "No groups", "Zone: 2", "Draw"] {
+            screen.click(text);
+        }
+        for text in ["Zn · all groups", "Lognormal"] {
+            screen.click(text);
+        }
+        screen.save("window-histogram.png");
+        screen.click(file);
+        for text in ["Statistical Tests", "Goodness-of-Fit Tests", "With NDs", "GOF Statistics…"] {
+            screen.click(text);
+        }
+        for text in ["Select all", "No groups", "Zone: 2", "Compute"] {
+            screen.click(text);
+        }
+        wait(&mut screen, 4);
+        screen.save("window-gof-summary.png");
+        screen.click("Zn · all groups");
+        screen.click("Lognormal");
+        screen.height = 1080.0;
+        screen.frame(vec![]);
+        screen.click("Log ROS");
+        screen.save("window-gof-groups.png");
+        screen.click("      Basin Trough");
+        screen.save("window-gof.png");
+        screen.height = 860.0;
+        screen.click("Histogram · Cu");
+        // The theme of the window leaves the graph white.
+        screen.ctx.set_theme(Theme::Dark);
+        screen.save("window-dark.png");
+    }
+
+    /// The pictures of the trends, exported and in the window.
+    #[test]
+    #[ignore = "writes docs/images from the ProUCL sample files (PROUCL_DATA)"]
+    fn docs_pictures_of_the_trends() {
+        let export = |screen: &Screen, name: &str| {
+            let file = screen.app.documents[1].graphs().unwrap().file(Format::Png).unwrap();
+            std::fs::write(images().join(name), file).unwrap();
+        };
+        let mut wells = with_sample("MW-1-8-9.xls");
+        for text in ["Statistical Tests", "Trend Analysis", "Theil-Sen…", "Mn-GW", "No groups", "Well ID: 3"]
+        {
+            wells.click(text);
+        }
+        for text in ["None: the rows in file order", "index"] {
+            wells.click(text);
+        }
+        wells.click("Compute");
+        wait(&mut wells, 2);
+        wells.click("One panel each");
+        export(&wells, "trend-wells.png");
+        wells.click("Summary");
+        wells.save("window-trend-summary.png");
+
+        let mut dates = with_sample("Trend data-with missing.xls");
+        for text in
+            ["Statistical Tests", "OLS Regression…", "U (mg/L)", "None: the rows in file order", "Date"]
+        {
+            dates.click(text);
+        }
+        dates.click("Compute");
+        wait(&mut dates, 2);
+        dates.height = 1000.0;
+        dates.frame(vec![]);
+        dates.click("Theil-Sen");
+        dates.save("window-trend.png");
+
+        let mut well = with_sample("Trend-MW-28-Real-data.xls");
+        for text in ["Statistical Tests", "OLS Regression…", "MW-28", "None: the rows in file order"] {
+            well.click(text);
+        }
+        for text in ["Time (days)-6", "Compute"] {
+            well.click(text);
+        }
+        wait(&mut well, 2);
+        well.click("Theil-Sen");
+        export(&well, "trend.png");
+        well.click("Residuals of the OLS line");
+        export(&well, "trend-residuals.png");
+    }
+
+    fn images() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/images")
+    }
+
+    /// The window as in the pictures, with one of ProUCL's sample files open.
+    fn with_sample(file: &str) -> Screen {
+        let folder = std::env::var("PROUCL_DATA").expect("PROUCL_DATA is the folder of the sample files");
+        let table =
+            Table::read(&Path::new(&folder).join(file), &openucl_data::TableOptions::default()).unwrap();
+        let mut screen = Screen::new();
+        style(&screen.ctx);
+        // As sharp as on a screen at 150%.
+        screen.ctx.set_pixels_per_point(1.5);
+        screen.ctx.set_theme(Theme::Light);
+        screen.height = 860.0;
+        screen.app.documents.push(Document::new(file.into(), None, None, Content::Data(table), false));
+        screen.app.selected = Some(0);
+        screen.frame(vec![]);
+        screen
+    }
+
     fn open_packed(file: &str) -> Screen {
         let path = std::env::temp_dir().join(format!("openucl-{}-{file}", std::process::id()));
         std::fs::write(&path, PACKED).unwrap();
-        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        let mut screen = Screen::new();
         screen.app.open(path.clone());
         std::fs::remove_file(path).unwrap();
         screen.frame(vec![]);
@@ -1374,7 +1926,7 @@ mod tests {
 
     #[test]
     fn a_new_document_is_typed_and_computed() {
-        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        let mut screen = Screen::new();
         screen.frame(vec![]);
         screen.click("File");
         screen.click("New");

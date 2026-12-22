@@ -1,4 +1,4 @@
-//! The modules of the UCLs/EPCs and Upper Limits/BTVs menus: the variables of a table, the
+//! The modules of the menus: the variables of a table, the
 //! dialog that chooses them, and the computation, which runs beside the window so that the
 //! window stays usable.
 
@@ -12,14 +12,16 @@ use eframe::egui::*;
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
-use openucl_data::{Imputed, Model, Reading, Selection, Series, Table};
+use openucl_data::{Clock, Imputed, Model, Reading, Selection, Series, Table};
+use openucl_report::graph::{Kind, MOST_PANELS, Nondetects};
 use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::parallel::in_parallel;
 use openucl_report::ucl::{self, UclOptions};
 use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend};
 
-use crate::document::{Item, Results};
+use crate::document::{Item, Plots, Results};
 use crate::results::View;
+use crate::trend::First;
 
 /// What to compute, with its options.
 #[derive(Debug, Clone, Copy)]
@@ -30,9 +32,12 @@ pub enum Analysis {
     Stats {
         log: bool,
     },
-    /// Goodness of fit at the significance level `alpha`.
+    /// Goodness of fit at the significance level `alpha`; the document has every treatment of the
+    /// nondetects and opens on this one, `censored` for ProUCL's Using Censored Plot.
     Gof {
         alpha: f64,
+        nondetects: Nondetects,
+        censored: bool,
     },
     /// Outlier tests; `half_dl` for ProUCL's DL/2 Estimates.
     Outliers {
@@ -55,18 +60,21 @@ pub enum Analysis {
     Anova {
         test: Pick,
     },
+    /// One document for every entry; it opens on the view of `first`.
     Trend {
-        test: Pick,
+        first: First,
         alpha: f64,
     },
     /// Imputed nondetects: new columns of the data, not a result.
     Ros(Model),
+    /// Graphs: a document of their own.
+    Graph(Kind),
 }
 
 /// What one result is computed from.
 pub enum Work {
     One(Series),
-    /// The groups of one variable, for ANOVA.
+    /// The groups of one variable, for ANOVA and the graphs.
     Groups(Vec<Series>),
     Pair(Sample, Sample),
 }
@@ -88,8 +96,6 @@ fn test_name(test: Pick) -> &'static str {
         Pick::TaroneWare => "Tarone-Ware",
         Pick::Anova => "classical",
         Pick::KruskalWallis => "Kruskal-Wallis",
-        Pick::MannKendall => "Mann-Kendall",
-        Pick::TheilSen => "Theil-Sen",
         Pick::All => "all tests",
     }
 }
@@ -159,13 +165,24 @@ impl Analysis {
             Analysis::Stats { log: false } => "General statistics · raw values".into(),
             Analysis::Stats { log: true } => "General statistics · log-transformed".into(),
             Analysis::Gof { .. } if focus == Focus::All => "Goodness of fit · GOF statistics".into(),
-            Analysis::Gof { .. } => format!("Goodness of fit · {distribution}"),
+            Analysis::Gof { censored: true, .. } => {
+                format!("Goodness of fit · {distribution} · censored plot")
+            }
+            Analysis::Gof { nondetects: Nondetects::Hidden, .. } => {
+                format!("Goodness of fit · {distribution}")
+            }
+            Analysis::Gof { nondetects, .. } => {
+                format!("Goodness of fit · {distribution} · {}", gof::label(nondetects).0)
+            }
             Analysis::Outliers { half_dl: false, .. } => "Outlier tests".into(),
             Analysis::Outliers { half_dl: true, .. } => "Outlier tests · NDs at DL/2".into(),
             Analysis::OneSample { test, .. } => format!("One sample · {}", test_name(test)),
             Analysis::TwoSample { test, .. } => format!("Two samples · {}", test_name(test)),
             Analysis::Anova { test } => format!("One-way ANOVA · {}", test_name(test)),
-            Analysis::Trend { test, .. } => format!("Trend · {}", test_name(test)),
+            Analysis::Trend { first, .. } => format!("Trend · {}", first.label()),
+            Analysis::Graph(kind) => {
+                format!("Graphs · {}", kind.label().to_lowercase().replace("q-q", "Q-Q"))
+            }
             Analysis::Ros(model) => {
                 format!("Imputed nondetects · {} ROS", format!("{model:?}").to_lowercase())
             }
@@ -178,6 +195,10 @@ impl Analysis {
 
     fn is_anova(self) -> bool {
         matches!(self, Analysis::Anova { .. })
+    }
+
+    fn is_graph(self) -> bool {
+        matches!(self, Analysis::Graph(_))
     }
 
     fn is_trend(self) -> bool {
@@ -206,9 +227,9 @@ impl Analysis {
             },
             Analysis::Anova { test: Pick::KruskalWallis } => "ANOVA · K-W",
             Analysis::Anova { .. } => "ANOVA",
-            Analysis::Trend { test: Pick::TheilSen, .. } => "Trend · T-S",
-            Analysis::Trend { .. } => "Trend · M-K",
+            Analysis::Trend { .. } => "Trend",
             Analysis::Ros(_) => "ROS",
+            Analysis::Graph(kind) => kind.label(),
         }
     }
 
@@ -231,7 +252,7 @@ impl Analysis {
                 ),
             ],
             Analysis::Stats { .. } => vec![],
-            Analysis::Gof { alpha } => vec![Field {
+            Analysis::Gof { alpha, .. } => vec![Field {
                 label: "Confidence level",
                 value: format!("{:.2}", 1.0 - alpha),
                 hint: "ProUCL uses 95%",
@@ -276,7 +297,7 @@ impl Analysis {
                     "0.505 to 0.995; ProUCL uses 0.95",
                 )]
             }
-            Analysis::Ros(_) => vec![],
+            Analysis::Ros(_) | Analysis::Graph(_) => vec![],
         }
     }
 
@@ -288,9 +309,10 @@ impl Analysis {
             Analysis::Stats { log: true } => Some(
                 "No options. Logarithms need positive values: a variable with zeros or negatives gets the reason instead.",
             ),
-            Analysis::Gof { .. } => {
-                Some("Both tests of each distribution are on the sheet; the Q-Q graph comes with the graphs.")
-            }
+            Analysis::Gof { .. } => Some(
+                "One document with the tests and the Q-Q plot of the three distributions and, with nondetects, \
+                 of every way to treat them.",
+            ),
             Analysis::Outliers { .. } => Some(
                 "Rosner's test from 25 values; below 25, Dixon's test checks the smallest and the largest \
                  value. Outliers can hide one another: if you fear more than one, ask for more suspects.",
@@ -301,7 +323,10 @@ impl Analysis {
             Analysis::Anova { .. } => Some(
                 "No options, as ProUCL: the sheet gives the p-values, with the conclusion at alpha 0.05.",
             ),
-            Analysis::Trend { .. } => None,
+            Analysis::Trend { .. } => {
+                Some("Lines, bands and scale are beside the graph and change it at once.")
+            }
+            Analysis::Graph(_) => None,
             Analysis::Ros(Model::Normal) => Some(
                 "Not for strongly skewed data or data with outliers (ProUCL User Guide 2.2). Normal ROS can \
                  give negative values: ProUCL no longer uses it for UCLs and BTVs.",
@@ -347,9 +372,12 @@ impl Analysis {
                 }
             }
             Analysis::Stats { .. } => Ok(self),
-            Analysis::Gof { .. } => match confidence {
+            Analysis::Gof { nondetects, censored, .. } => match confidence {
                 // Rounded, so that 0.95 gives alpha 0.05 and not 0.050000000000000044.
-                Some(cc) => Ok(Analysis::Gof { alpha: ((1.0 - cc) * 100.0).round() / 100.0 }),
+                Some(cc) => {
+                    let alpha = ((1.0 - cc) * 100.0).round() / 100.0;
+                    Ok(Analysis::Gof { alpha, nondetects, censored })
+                }
                 None => Err(vec![Some("Choose 90%, 95% or 99%.")]),
             },
             Analysis::Outliers { half_dl, .. } => {
@@ -380,11 +408,13 @@ impl Analysis {
                 }
                 None => Err(vec![None, Some("Choose a confidence level.")]),
             },
-            Analysis::Anova { .. } | Analysis::Ros(_) => Ok(self),
-            Analysis::Trend { test, .. } => match number(&texts[0]).filter(|c| (0.505..=0.995).contains(c)) {
-                Some(cc) => Ok(Analysis::Trend { test, alpha: alpha_of(cc) }),
-                None => Err(vec![Some("Write a number from 0.505 to 0.995, such as 0.95.")]),
-            },
+            Analysis::Anova { .. } | Analysis::Ros(_) | Analysis::Graph(_) => Ok(self),
+            Analysis::Trend { first, .. } => {
+                match number(&texts[0]).filter(|c| (0.505..=0.995).contains(c)) {
+                    Some(cc) => Ok(Analysis::Trend { first, alpha: alpha_of(cc) }),
+                    None => Err(vec![Some("Write a number from 0.505 to 0.995, such as 0.95.")]),
+                }
+            }
         }
     }
 
@@ -402,7 +432,7 @@ impl Analysis {
                 ("future observations", o.future_k.to_string()),
             ],
             Analysis::Stats { log } => vec![("values", if log { "logarithms" } else { "raw" }.to_string())],
-            Analysis::Gof { alpha } => vec![("confidence", percent(1.0 - alpha))],
+            Analysis::Gof { alpha, .. } => vec![("confidence", percent(1.0 - alpha))],
             Analysis::Outliers { max, half_dl } => {
                 let mut info = vec![("Rosner", format!("up to {max} suspected outliers"))];
                 if half_dl {
@@ -422,7 +452,7 @@ impl Analysis {
                 ("null hypothesis", form_label(&FORMS_SAMPLES, alternative)),
                 ("confidence", percent(1.0 - alpha)),
             ],
-            Analysis::Anova { .. } | Analysis::Ros(_) => vec![],
+            Analysis::Anova { .. } | Analysis::Ros(_) | Analysis::Graph(_) => vec![],
             Analysis::Trend { alpha, .. } => vec![("confidence", percent(1.0 - alpha))],
         }
     }
@@ -438,7 +468,7 @@ impl Analysis {
             Analysis::TwoSample { .. } => &hypothesis::TWO_SAMPLE_HEADER,
             Analysis::Anova { .. } => &hypothesis::ANOVA_HEADER,
             Analysis::Trend { .. } => &trend::HEADER,
-            Analysis::Ros(_) => &[],
+            Analysis::Ros(_) | Analysis::Graph(_) => &[],
         }
     }
 
@@ -447,7 +477,7 @@ impl Analysis {
             (Analysis::Ucl(o), Work::One(s)) => ucl::report(s, source, o, focus),
             (Analysis::Btv(o), Work::One(s)) => btv::report(s, source, o, focus),
             (Analysis::Stats { log }, Work::One(s)) => stats::report(s, source, log),
-            (Analysis::Gof { alpha }, Work::One(s)) => gof::report(s, source, alpha, focus),
+            (Analysis::Gof { alpha, .. }, Work::One(s)) => gof::report(s, source, alpha),
             (Analysis::Outliers { max, half_dl }, Work::One(s)) => outliers::report(s, source, max, half_dl),
             (Analysis::OneSample { test, alternative, alpha, cs: Some(cs) }, Work::One(s)) => {
                 hypothesis::one_sample(s, source, cs, TestOptions { alpha, alternative }, test)
@@ -459,7 +489,7 @@ impl Analysis {
             (Analysis::Anova { test }, Work::Groups(groups)) => {
                 hypothesis::anova(&groups.iter().collect::<Vec<_>>(), source, 0.05, test)
             }
-            (Analysis::Trend { test, alpha }, Work::One(s)) => trend::report(s, source, alpha, test),
+            (Analysis::Trend { alpha, .. }, Work::One(s)) => trend::report(s, source, alpha, true),
             _ => Err("internal error: these data do not fit this module, please report it".into()),
         }
     }
@@ -762,6 +792,8 @@ pub struct Choices {
     pub focus: Focus,
     /// Trend: the time column; None for the file order.
     pub time: Option<String>,
+    /// Trend without a time column: the first event and the step to the next.
+    pub events: (f64, f64),
     /// Two-sample tests: the samples.
     pub samples: Option<Samples>,
 }
@@ -800,8 +832,11 @@ pub struct ModuleDialog {
     fields: Vec<String>,
     problems: Problems,
     two: TwoSamples,
-    /// Trend: index in `variables` of the time column.
+    /// Trend: the columns that can be the times, numbers or dates, and the one chosen.
+    times: Vec<String>,
     time: Option<usize>,
+    /// Trend: the first event and the step, as written.
+    events: [String; 2],
     /// D_ columns not used, and why.
     unused_flags: Vec<String>,
     /// Imputed nondetects: computed while the user chooses, so that the dialog shows what
@@ -912,6 +947,13 @@ impl ModuleDialog {
         } else {
             (variables(table), group_columns(table))
         };
+        let is_time = |(i, name): &(usize, &String)| {
+            variables.iter().any(|v| v.name == **name) || table.holds_dates(*i)
+        };
+        let times = match analysis.is_trend() && !packed {
+            true => table.columns.iter().enumerate().filter(is_time).map(|(_, name)| name.clone()).collect(),
+            false => Vec::new(),
+        };
         let ros = match analysis {
             Analysis::Ros(model) => {
                 variables.retain(|v| v.below > 0 || v.flagged.as_ref().is_some_and(|(_, n)| *n > 0));
@@ -942,7 +984,9 @@ impl ModuleDialog {
                 samples: None,
             },
             two: TwoSamples { column: packed.then_some(0), ..TwoSamples::default() },
+            times,
             time: None,
+            events: ["1".into(), "1".into()],
             unused_flags: if packed { Vec::new() } else { table.unused_flags() },
             ros,
         }
@@ -985,6 +1029,22 @@ impl ModuleDialog {
             return self.nothing_ticked().into();
         }
         let (n, what) = (names.len(), self.what());
+        if self.analysis.is_graph() {
+            let mut graphs = format!("Draws {n} graph{}, ", plural(n));
+            graphs += &match self.group.map(|g| &self.groups[g]) {
+                Some(g) => format!(
+                    "{} with the {} groups of {} together; every group also on its own",
+                    if n > 1 { "each" } else { names[0] },
+                    g.groups,
+                    g.name
+                ),
+                None => format!("one per {what}"),
+            };
+            if n > 1 {
+                graphs += &format!(". One more has all the {what}s");
+            }
+            return graphs + ". Scale, lines and the rest are beside the graph and change it at once.";
+        }
         let results = match (self.group.map(|g| &self.groups[g]), self.analysis.is_anova()) {
             (None, true) => return "Choose the group column: ANOVA compares its groups.".into(),
             (Some(g), true) => {
@@ -1005,10 +1065,21 @@ impl ModuleDialog {
                 format!("{n} variable{} × {} groups = {} results", plural(n), g.groups, n * g.groups)
             }
         };
+        let view = match self.analysis {
+            Analysis::Trend { first, .. } => format!(" It opens on {}.", first.view()),
+            _ => String::new(),
+        };
         format!(
-            "Computes {results}, in one new document: \"{}\". The data stay as they are.",
+            "Computes {results}, in one new document: \"{}\".{view} The data stay as they are.",
             self.document_name()
         )
+    }
+
+    /// The first event and the step to the next; None when they are not numbers, or the step is not
+    /// above zero.
+    fn events(&self) -> Option<(f64, f64)> {
+        let [start, step] = &self.events;
+        Some((number(start)?, number(step).filter(|step| *step > 0.0)?))
     }
 
     /// "UCL · Zn, Cu by Zone · data.xls", "BTV · Gamma · Zn · data.xls"
@@ -1031,10 +1102,18 @@ impl ModuleDialog {
         };
         let by = self.group.map(|g| format!(" by {}", self.groups[g].name)).unwrap_or_default();
         let focus = match self.focus {
+            // The same document whichever entry asked for it.
+            _ if matches!(self.analysis, Analysis::Gof { .. }) => String::new(),
             Focus::All => String::new(),
             focus => format!("{} · ", focus.label()),
         };
         format!("{} · {focus}{shown}{by} · {}", self.analysis.short(), self.file)
+    }
+
+    /// The user counts as detected the nondetects of a chosen variable.
+    pub fn ignores_nondetects(&self) -> bool {
+        let mut chosen = self.variables.iter().zip(&self.chosen).filter(|(_, on)| **on);
+        !self.use_nondetects && chosen.any(|(v, _)| v.has_nondetects())
     }
 
     fn check(&mut self) -> Option<Choices> {
@@ -1054,6 +1133,9 @@ impl ModuleDialog {
         {
             return None;
         }
+        let time = self.time.map(|t| self.times[t].clone());
+        // The dialog says it under the fields.
+        let events = if time.is_none() { self.events()? } else { (1.0, 1.0) };
         let variables = match &samples {
             Ok(Samples::Variables(a, b)) if two => vec![a.clone(), b.clone()],
             Ok(Samples::Groups { variable, .. }) if two => vec![variable.clone()],
@@ -1067,7 +1149,8 @@ impl ModuleDialog {
             use_nondetects: self.use_nondetects && self.any_nondetects(),
             analysis: read.ok()?,
             focus: self.focus,
-            time: self.time.filter(|_| self.analysis.is_trend()).map(|t| self.variables[t].name.clone()),
+            time,
+            events,
             samples: samples.ok().filter(|_| two),
         })
     }
@@ -1194,6 +1277,41 @@ impl ModuleDialog {
         problem(ui, self.problems.samples);
     }
 
+    /// The trends: a time column, or how to number the events.
+    fn times_step(&mut self, ui: &mut Ui) {
+        ui.add_space(4.0);
+        if !self.packed {
+            let free: Vec<bool> = {
+                let chosen = self.selected();
+                self.times.iter().map(|time| !chosen.contains(&time.as_str())).collect()
+            };
+            self.time = self.time.filter(|t| free[*t]);
+            ui.weak("Time column");
+            let none = "None: the rows in file order";
+            let text = self.time.map_or(none, |t| self.times[t].as_str());
+            ComboBox::from_id_salt("time").width(280.0).selected_text(text).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.time, None, none);
+                for (i, name) in self.times.iter().enumerate().filter(|(i, _)| free[*i]) {
+                    ui.selectable_value(&mut self.time, Some(i), name);
+                }
+            });
+        }
+        if self.time.is_some() {
+            ui.weak("Numbers or dates. With dates the slopes are per year.");
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.label("Events numbered from");
+            ui.add(TextEdit::singleline(&mut self.events[0]).desired_width(44.0));
+            ui.label("in steps of");
+            ui.add(TextEdit::singleline(&mut self.events[1]).desired_width(44.0));
+        });
+        ui.weak("A missing value keeps its place, so the events after it do not move.");
+        let wrong =
+            self.events().is_none().then_some("Write two numbers, with a step above 0, such as 1 and 1.");
+        problem(ui, wrong);
+    }
+
     pub fn show(&mut self, ui: &mut Ui) -> Option<Answer> {
         let mut answer = None;
         ui.set_width(600.0);
@@ -1303,11 +1421,14 @@ impl ModuleDialog {
         }
         ui.add_space(6.0);
         let (two, anova, ros) = (self.analysis.is_two_sample(), self.analysis.is_anova(), self.ros.is_some());
+        let trend = self.analysis.is_trend();
         step(
             ui,
             match () {
                 _ if two => "2 · Nondetects",
                 _ if ros => "2 · Groups",
+                _ if trend && self.any_nondetects() => "2 · Groups, nondetects and time",
+                _ if trend => "2 · Groups and time",
                 _ if self.packed => "2 · Points and nondetects",
                 _ => "2 · Groups and nondetects",
             },
@@ -1338,6 +1459,8 @@ impl ModuleDialog {
                     });
                     let none = if ros {
                         "No groups: all the values together"
+                    } else if self.analysis.is_graph() && !self.packed {
+                        "No groups: one graph per variable"
                     } else if self.packed {
                         "All the points together"
                     } else {
@@ -1397,29 +1520,13 @@ impl ModuleDialog {
             }
         });
 
-        if self.analysis.is_trend() && self.packed {
-            ui.weak("Times: the values in the order they are written, as ProUCL's index.");
-        } else if self.analysis.is_trend() {
-            if self.time.is_some_and(|t| self.chosen[t]) {
-                self.time = None;
-            }
-            ui.vertical(|ui| {
-                ui.weak("Time column");
-                let none = "None: the rows in file order, as ProUCL's index";
-                let text = self.time.map_or(none, |t| self.variables[t].name.as_str());
-                ComboBox::from_id_salt("time").width(280.0).selected_text(text).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.time, None, none);
-                    for (i, variable) in self.variables.iter().enumerate() {
-                        if !self.chosen[i] {
-                            ui.selectable_value(&mut self.time, Some(i), &variable.name);
-                        }
-                    }
-                });
-            });
+        if self.analysis.is_trend() {
+            self.times_step(ui);
         }
 
         ui.add_space(6.0);
-        if !ros {
+        // The options of a graph are beside it.
+        if !ros && !self.analysis.is_graph() {
             step(ui, "3 · Options");
         }
         let specs = self.analysis.fields();
@@ -1467,6 +1574,7 @@ impl ModuleDialog {
             let text = match &columns {
                 Some(columns) if columns.len() > 1 => "Add columns",
                 Some(_) => "Add column",
+                None if self.analysis.is_graph() => "Draw",
                 None => "Compute",
             };
             let go = Button::new(RichText::new(text).strong()).fill(crate::blue(ui).gamma_multiply(0.25));
@@ -1564,6 +1672,14 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
             // The values written "<0.5" too, as the ones of the D_ columns.
             series.iter_mut().flat_map(|s| &mut s.observations).for_each(|o| o.nondetect = false);
         }
+        let (start, step) = choices.events;
+        for s in series.iter_mut().filter(|s| s.clock == Clock::Events) {
+            s.times.iter_mut().for_each(|t| *t = start + (*t - 1.0) * step);
+            if step != 1.0 {
+                // Such as months: the slopes are per unit of these numbers.
+                s.clock = Clock::Numbers;
+            }
+        }
         Ok::<_, String>(series)
     };
     let sample = |s: Series, name: String| Sample { name, observations: s.observations };
@@ -1593,7 +1709,7 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
     let mut out = Vec::new();
     for variable in &choices.variables {
         let all = read(variable, choices.group.clone())?;
-        if matches!(choices.analysis, Analysis::Anova { .. }) {
+        if choices.analysis.is_anova() || choices.analysis.is_graph() {
             out.push((variable.clone(), Work::Groups(all)));
             continue;
         }
@@ -1612,7 +1728,11 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
 /// All the observations as one series; None without any series.
 fn pooled(series: impl Iterator<Item = Series>, point: &str) -> Option<Series> {
     let mut all = series.reduce(|mut all, s| {
+        // The events of the second go on after the first.
+        let before = if s.clock == Clock::Events { all.observations.len() + all.missing } else { 0 };
+        all.times.extend(s.times.iter().map(|t| t + before as f64));
         all.observations.extend(s.observations);
+        all.rows.extend(s.rows);
         (all.missing, all.left_out) = (all.missing + s.missing, all.left_out + s.left_out);
         all
     })?;
@@ -1636,6 +1756,7 @@ pub fn start(
     source: Source,
     choices: &Choices,
     digits: usize,
+    plots: Option<Box<Plots>>,
     ctx: Context,
 ) -> Job {
     let (sender, finished) = channel();
@@ -1650,6 +1771,21 @@ pub fn start(
     let mut info = vec![("input", source.to_string())];
     info.extend(analysis.info());
     info.push(("nondetects", nondetects.to_string()));
+    if analysis.is_trend() {
+        let clock = series.iter().find_map(|(_, work)| match work {
+            Work::One(s) => Some(s.clock),
+            _ => None,
+        });
+        let time = match (&choices.time, clock) {
+            (Some(name), Some(Clock::Dates)) => format!("{name} (dates, slopes per year)"),
+            (Some(name), _) => name.clone(),
+            (None, _) => {
+                let (start, step) = choices.events;
+                format!("events from {start} in steps of {step}, in file order")
+            }
+        };
+        info.push(("time", time));
+    }
     info.extend(choices.unread.clone().map(|rows| ("rows left out", rows)));
     if digits != 6 {
         info.push(("numbers", format!("full precision, {digits} significant digits")));
@@ -1682,11 +1818,21 @@ pub fn start(
             ctx.request_repaint();
             return;
         };
-        let module = analysis.title(focus);
-        // Several results open on their summary.
-        let shown = (items.len() == 1).then_some(0);
-        let (header, view) = (analysis.header(), View::default());
-        let results = Results { module, info, header, items, shown, view };
+        let gof = matches!(analysis, Analysis::Gof { .. });
+        let module = if gof { "Goodness of fit".into() } else { analysis.title(focus) };
+        // Several results open on their summary, unless one distribution was asked to be seen, or
+        // the graph of the trends can hold the groups.
+        let graph = match plots.as_deref() {
+            Some(Plots::Fit(_)) => focus != Focus::All,
+            Some(Plots::Trend(trends)) => trends.graphs.variables[0].1.len() <= MOST_PANELS,
+            None => false,
+        };
+        let shown = (items.len() == 1 || graph).then_some(0);
+        let (mut header, view) = (analysis.header(), View::default());
+        if matches!(plots.as_deref(), Some(Plots::Fit(fit)) if !fit.nondetects) {
+            header = &gof::HEADER[..gof::WITHOUT_NONDETECTS];
+        }
+        let results = Results { module, info, header, items, shown, view, plots };
         let _ = sender.send(Some(results));
         ctx.request_repaint();
     });
@@ -1786,6 +1932,7 @@ mod tests {
             analysis: Analysis::Ucl(UclOptions::default()),
             focus: Focus::All,
             time: None,
+            events: (1.0, 1.0),
             samples: None,
         };
         let begin = |count: usize| {
@@ -1794,7 +1941,7 @@ mod tests {
             let one = one.unwrap().remove(0);
             let series = (0..count).map(|i| (format!("MW-{i}"), Work::One(one.clone()))).collect();
             let source = Source::of_bytes("a.csv".into(), b"");
-            start("UCL".into(), series, source, &choices, 6, Context::default())
+            start("UCL".into(), series, source, &choices, 6, None, Context::default())
         };
         let results = begin(200).finished.recv().unwrap().expect("not cancelled");
         let names: Vec<String> = results.items.iter().map(|i| i.name.clone()).collect();
@@ -1818,6 +1965,7 @@ mod tests {
             analysis: Analysis::Ucl(UclOptions::default()),
             focus: Focus::All,
             time: None,
+            events: (1.0, 1.0),
             samples: None,
         };
         let series = series(&table(), &choices).unwrap();
@@ -1855,6 +2003,7 @@ mod tests {
             analysis: Analysis::Stats { log: false },
             focus: Focus::All,
             time: None,
+            events: (1.0, 1.0),
             samples: None,
         };
         let count = |choices: &Choices| match &series(&table, choices).unwrap()[0].1 {
@@ -1877,11 +2026,12 @@ mod tests {
             analysis: Analysis::Stats { log: false },
             focus: Focus::All,
             time: None,
+            events: (1.0, 1.0),
             samples: None,
         };
         let series = series(&table(), &choices).unwrap();
         let source = Source::of_bytes("test".into(), b"test");
-        let job = start("Stats".into(), series, source, &choices, 10, Context::default());
+        let job = start("Stats".into(), series, source, &choices, 10, None, Context::default());
         let results = job.finished.recv().unwrap().expect("not cancelled");
         assert!(results.info.contains(&("numbers", "full precision, 10 significant digits".to_string())));
         let Ok(report) = &results.items[0].outcome else { panic!("a result") };
@@ -1949,7 +2099,7 @@ mod tests {
 
     #[test]
     fn the_trend_reads_the_time_column() {
-        let trend = Analysis::Trend { test: Pick::TheilSen, alpha: 0.05 };
+        let trend = Analysis::Trend { first: First::TheilSen, alpha: 0.05 };
         let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, trend, Focus::All);
         dialog.chosen[0] = true;
         dialog.time = Some(1);
@@ -1957,7 +2107,23 @@ mod tests {
         assert_eq!(choices.time.as_deref(), Some("Cu"));
         let series = series(&table(), &choices).unwrap();
         let Work::One(s) = &series[0].1 else { panic!("one series") };
-        assert_eq!(s.times.len(), 11);
+        assert_eq!((s.times.len(), s.clock), (11, Clock::Numbers));
+
+        // Without it, events: the first and the step are the user's.
+        dialog.time = None;
+        for (step, clock) in [("1", Clock::Events), ("0,5", Clock::Numbers)] {
+            dialog.events = ["2000".into(), step.into()];
+            let choices = dialog.check().expect("complete");
+            let Work::One(s) = &super::series(&self::table(), &choices).unwrap()[0].1 else {
+                panic!("one series")
+            };
+            assert_eq!((s.times[0], s.clock), (2000.0, clock));
+            assert_eq!(s.times[1] - s.times[0], number(step).unwrap());
+        }
+        for wrong in ["0", "-1", "x", ""] {
+            dialog.events[1] = wrong.into();
+            assert!(dialog.check().is_none(), "{wrong}");
+        }
     }
 
     #[test]
@@ -1971,11 +2137,12 @@ mod tests {
             analysis: Analysis::Btv(BtvOptions::default()),
             focus: Focus::Gamma,
             time: None,
+            events: (1.0, 1.0),
             samples: None,
         };
         let series = series(&table(), &choices).unwrap();
         let source = Source::of_bytes("test".into(), b"test");
-        let job = start("BTV · test".into(), series, source, &choices, 6, Context::default());
+        let job = start("BTV · test".into(), series, source, &choices, 6, None, Context::default());
         let results = job.finished.recv().unwrap().expect("not cancelled");
         assert_eq!(results.items.len(), 4);
         assert_eq!(results.module, "Background values (BTVs) · gamma");
@@ -2028,12 +2195,14 @@ mod tests {
         assert_eq!(dialog.document_name(), "Stats · Log · Zn · t.xls");
         assert!(matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Stats { log: true })));
 
-        let gof = Analysis::Gof { alpha: 0.05 };
+        let gof = Analysis::Gof { alpha: 0.05, nondetects: Nondetects::Hidden, censored: false };
         let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, gof, Focus::Gamma);
         dialog.chosen[0] = true;
         assert_eq!(dialog.fields, ["0.95"]);
         dialog.fields[0] = "0.90".into();
-        assert!(matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Gof { alpha }) if alpha == 0.1));
+        assert!(
+            matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Gof { alpha, .. }) if alpha == 0.1)
+        );
 
         let outliers = Analysis::Outliers { max: 1, half_dl: true };
         let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, outliers, Focus::All);

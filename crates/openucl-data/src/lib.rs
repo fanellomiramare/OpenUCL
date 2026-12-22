@@ -35,8 +35,24 @@ pub struct Series {
     pub missing: usize,
     /// How many of the missing ones held something: a text, 1E31 and over, a value without time.
     pub left_out: usize,
-    /// The time of each observation, from a time column; empty without one.
+    /// The time of each observation, as [`Clock`] says.
     pub times: Vec<f64>,
+    pub clock: Clock,
+    /// The row of each observation in the table, from 1; empty for a packed file, where the
+    /// series is one row.
+    pub rows: Vec<usize>,
+}
+
+/// What the times of a series are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Clock {
+    /// The place of the observation in its series, from 1; a missing value keeps its own.
+    #[default]
+    Events,
+    /// The numbers of a time column.
+    Numbers,
+    /// The dates of a time column, in days as [`openucl_core::date`].
+    Dates,
 }
 
 impl Series {

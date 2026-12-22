@@ -14,7 +14,10 @@ pub struct MannKendall {
     /// Continuity-corrected standardized S.
     pub z: f64,
     /// One-sided, in the direction of S, as ProUCL's "approximate p-value".
-    pub p_value: f64,
+    pub approximate: f64,
+    /// The exact one-sided p, below n = 23 without repeated values or times: the guide's tables
+    /// (TG 10.2.1.2, step 3).
+    pub exact: Option<f64>,
 }
 
 /// Theil-Sen line (TG section 10.2.3) on the values averaged at each time, as ProUCL's
@@ -29,6 +32,8 @@ pub struct TheilSen {
     /// Median of the pairwise slopes, and median(y) - slope * median(t).
     pub slope: f64,
     pub intercept: f64,
+    /// Median time and median value, on the line.
+    pub center: (f64, f64),
     /// Mann-Kendall test of the averaged values, which sets the confidence limits.
     pub mann_kendall: MannKendall,
     /// Gilbert (1987) limits of the slope: one-sided lower, two-sided lower and upper.
@@ -42,11 +47,21 @@ pub struct TheilSen {
 /// Least squares line on the times.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Regression {
+    pub n: usize,
     pub slope: f64,
     pub intercept: f64,
+    pub slope_error: f64,
+    pub intercept_error: f64,
+    /// ProUCL's "scale": the square root of the mean squared residual.
+    pub scale: f64,
+    /// Sum of squares of the values around their mean.
+    pub total: f64,
     pub r2: f64,
     /// Two-sided, of the slope.
     pub p_value: f64,
+    mean_time: f64,
+    /// Sum of squares of the times around their mean.
+    spread: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -90,11 +105,39 @@ impl MannKendall {
             .sum();
         let sd = ((n * (n - 1.0) * (2.0 * n + 5.0) - ties) / 18.0).sqrt();
         let z = if s == 0.0 { 0.0 } else { (s - s.signum()) / sd };
-        Self { s, sd, z, p_value: normal::cdf(-z.abs()) }
+        let repeated = |v: &[f64]| sorted(v).windows(2).any(|w| w[0] == w[1]);
+        let exact = (x.len() < 23 && !repeated(x) && !repeated(t)).then(|| at_least(x.len(), s.abs()));
+        Self { s, sd, z, approximate: normal::cdf(-z.abs()), exact }
+    }
+
+    /// The p of the conclusion: exact where it is known.
+    pub fn p_value(&self) -> f64 {
+        self.exact.unwrap_or(self.approximate)
     }
 }
 
+/// The share of the orders of n different values with S of `s` or more.
+fn at_least(n: usize, s: f64) -> f64 {
+    // How many orders have 0, 1, 2... falling pairs, adding a value at a time.
+    let mut orders = vec![1.0];
+    for k in 2..=n {
+        let mut next = vec![0.0; orders.len() + k - 1];
+        for (falling, count) in orders.iter().enumerate() {
+            next[falling..falling + k].iter_mut().for_each(|v| *v += count);
+        }
+        orders = next;
+    }
+    let pairs = orders.len() as f64 - 1.0;
+    let enough = orders.iter().enumerate().filter(|(falling, _)| pairs - 2.0 * *falling as f64 >= s);
+    enough.map(|(_, count)| count).sum::<f64>() / orders.iter().sum::<f64>()
+}
+
 impl TheilSen {
+    /// The line at a time.
+    pub fn at(&self, t: f64) -> f64 {
+        self.intercept + self.slope * t
+    }
+
     pub fn compute(t: &[f64], x: &[f64], alpha: f64) -> Result<Self> {
         let mut order: Vec<usize> = (0..x.len()).collect();
         order.sort_by(|a, b| t[*a].total_cmp(&t[*b]));
@@ -112,6 +155,7 @@ impl TheilSen {
             .collect();
         slopes.sort_by(f64::total_cmp);
         let slope = median(slopes.clone());
+        let center = (median(times.clone()), median(values.clone()));
         let mann_kendall = MannKendall::compute(&times, &values);
         let count = slopes.len() as f64;
         // The slope at a rank from 1, between ordered slopes.
@@ -127,7 +171,8 @@ impl TheilSen {
             replicates: x.len() - points.len(),
             slopes: slopes.len(),
             slope,
-            intercept: median(values.clone()) - slope * median(times.clone()),
+            intercept: center.1 - slope * center.0,
+            center,
             mann_kendall,
             lower_one_sided: at((count - c(1.0 - alpha)) / 2.0),
             lower: at((count - c(1.0 - alpha / 2.0)) / 2.0),
@@ -153,14 +198,47 @@ impl Regression {
             return err("Trend analysis needs at least two different times.");
         }
         let slope = sxy / sxx;
-        let error = ((syy - slope * sxy).max(0.0) / (n - 2.0) / sxx).sqrt();
+        let scale = ((syy - slope * sxy).max(0.0) / (n - 2.0)).sqrt();
+        let error = scale / sxx.sqrt();
         let p_value = match (error > 0.0, slope == 0.0) {
             (true, _) => 2.0 * student_t::cdf(-(slope / error).abs(), n - 2.0),
             (false, true) => 1.0,
             (false, false) => 0.0, // perfect fit
         };
         let r2 = if syy > 0.0 { sxy * sxy / (sxx * syy) } else { 0.0 };
-        Ok(Self { slope, intercept: y_mean - slope * t_mean, r2, p_value })
+        Ok(Self {
+            n: y.len(),
+            slope,
+            intercept: y_mean - slope * t_mean,
+            slope_error: error,
+            intercept_error: scale * (1.0 / n + t_mean * t_mean / sxx).sqrt(),
+            scale,
+            total: syy,
+            r2,
+            p_value,
+            mean_time: t_mean,
+            spread: sxx,
+        })
+    }
+
+    /// The line at a time.
+    pub fn at(&self, t: f64) -> f64 {
+        self.intercept + self.slope * t
+    }
+
+    /// Standard error of the line at a time.
+    pub fn error(&self, t: f64) -> f64 {
+        self.scale * (1.0 / self.n as f64 + (t - self.mean_time).powi(2) / self.spread).sqrt()
+    }
+
+    /// Standard error of a new value at a time.
+    pub fn prediction_error(&self, t: f64) -> f64 {
+        self.error(t).hypot(self.scale)
+    }
+
+    /// How many standard errors make a two-sided interval at the level alpha.
+    pub fn errors(&self, alpha: f64) -> f64 {
+        student_t::quantile(1.0 - alpha / 2.0, self.n as f64 - 2.0)
     }
 }
 
@@ -196,6 +274,25 @@ mod tests {
         // R lm, as ProUCL's OLS Regression (S1).
         close(t.regression.slope, -1.637236);
         close(t.regression.intercept, 2163.7246);
+        // The rest of ProUCL's OLS sheet, as it prints it: errors, scale, intervals at three times.
+        let r = t.regression;
+        let near = |a: f64, b: f64| assert!((a - b).abs() <= 5.1e-4 * b.abs(), "{a} vs {b}");
+        near(r.slope_error, 0.1765);
+        near(r.intercept_error, 165.3);
+        close(r.scale, 372.69022);
+        close(r.total, 14174799.0);
+        close(r.r2, 0.8432170);
+        for (time, sheet) in [
+            (0.0, [1813.0, 2514.0, 1299.0, 3028.0]),
+            (1177.0, [1.609, 471.8, -587.6, 1061.0]),
+            (1619.0, [-847.6, -126.3, -1355.0, 381.5]),
+        ] {
+            let k = r.errors(0.05);
+            let (line, a, b) = (r.at(time), k * r.error(time), k * r.prediction_error(time));
+            [line - a, line + a, line - b, line + b].into_iter().zip(sheet).for_each(|(a, b)| near(a, b));
+        }
+        // Repeated times: no exact p.
+        assert_eq!(t.mann_kendall.exact, None);
     }
 
     #[test]
@@ -204,13 +301,27 @@ mod tests {
         assert_eq!((ts.slopes, ts.replicates, ts.mann_kendall.s), (91, 0, 72.0));
         close(ts.mann_kendall.sd, 18.239152);
         close(ts.mann_kendall.z, 3.8927248);
-        assert!((ts.mann_kendall.p_value - 4.9562e-5).abs() < 1e-8, "{}", ts.mann_kendall.p_value);
+        assert!((ts.mann_kendall.approximate - 4.9562e-5).abs() < 1e-8);
         close(ts.slope, 31.428571);
         close(ts.intercept, -2349.143);
         close(ts.lower_one_sided, 21.359423);
         close(ts.lower, 20.0);
         // Gilbert's rank M2 + 1, recomputed in R; ProUCL's rank M2 gives 42.158684.
         assert!((ts.upper - 42.92).abs() < 0.01, "{}", ts.upper);
+    }
+
+    /// Hollander and Wolfe's table of Kendall's statistic, and a sum over every order.
+    #[test]
+    fn the_exact_p_of_mann_kendall() {
+        for (n, s, p) in [(4, 6.0, 0.042), (5, 8.0, 0.042), (8, 16.0, 0.031), (10, 21.0, 0.036)] {
+            assert!((at_least(n, s) - p).abs() < 5e-4, "n {n} S {s}: {}", at_least(n, s));
+        }
+        assert!((at_least(8, 12.0) - 0.089434523810).abs() < 1e-11);
+        let p = |x: &[f64]| MannKendall::compute(&[1.0, 2.0, 3.0, 4.0, 5.0], x);
+        let rising = p(&[1.0, 2.0, 3.0, 4.0, 5.0]);
+        assert!((rising.p_value() - 1.0 / 120.0).abs() < 1e-15);
+        let tied = p(&[1.0, 2.0, 2.0, 4.0, 5.0]);
+        assert_eq!((tied.exact, tied.p_value()), (None, tied.approximate));
     }
 
     #[test]

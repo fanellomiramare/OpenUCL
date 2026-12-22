@@ -13,6 +13,7 @@ egui_extras = "0.38"
 openucl-core = { path = "../openucl-core" }
 openucl-data = { path = "../openucl-data" }
 openucl-report = { path = "../openucl-report" }
+png = "0.18"
 rfd = "0.17"
 rust_xlsxwriter = "0.106"
 

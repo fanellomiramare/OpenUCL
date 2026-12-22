@@ -109,7 +109,10 @@ const OPTIONS: [(&str, &str); 17] = [
     ("--lower", "the alternative is \"less than\" (TG Form 2)"),
     ("--group-a <name>", "first group to compare"),
     ("--group-b <name>", "second group to compare"),
-    ("--time-col <name>", "times of the observations, in the long format (default: file order)"),
+    (
+        "--time-col <name>",
+        "numbers or dates (2026-01-31) of the observations (default: 1, 2, 3... in file order)",
+    ),
     (
         "-o, --out <dir>",
         "write a summary, as CSV and XLSX, in <dir>, and the sheet of\nevery result, where there is one, in <dir>/<command>/",

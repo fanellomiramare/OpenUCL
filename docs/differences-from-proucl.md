@@ -162,13 +162,30 @@ digit by digit. On the three data sets above, the Kaplan-Meier percentile bootst
 differed by 0.2% to 3.5% and the bootstrap-t by 0.3% to 4.6%. OpenUCL prints the seed
 on every sheet, so its own results can be reproduced.
 
+### Censored Q-Q plot
+
+Goodness-of-Fit Tests → With NDs → Using Censored Plot draws the detects only, at quantiles that count
+the nondetects. ProUCL ranks each nondetect at its detection limit, as if it had been measured
+there: a nondetect below 10 is placed above a detected 9, although it may be smaller. This was found by
+reproducing Figure 4-11 of the Technical Guide (slope 2.64, intercept 0.576, R 0.994, largest quantile
+1.964), not yet on a live run.
+
+OpenUCL uses the plotting positions for several detection limits (Helsel and Cohn 1988), the same as in the ROS
+methods of both programs, so its line is the one that LROS imputes from. With one detection limit below every
+detect the two plots are the same. The sheet gives both lines; the tests, on the detects, do not change.
+
+| Lognormal censored plot | ProUCL's method | OpenUCL |
+|---|---|---|
+| Zn, all values (Zn-Cu-two-zones-NDs) | slope 0.774, intercept 2.615, R 0.946 | slope 0.890, intercept 2.542, R 0.955 |
+
 ### Small numerical differences
 
 - **Gamma UCLs**: up to 0.00003 in relative terms, because ProUCL's chi-square quantile
   is approximate (OpenUCL's agrees with R).
 - **Gamma Anderson-Darling and Kolmogorov-Smirnov critical values**: up to 0.6% between
   the nodes of the published tables (for example, n = 97: Anderson-Darling 0.7781 against
-  ProUCL's 0.7776, Kolmogorov-Smirnov 0.09307 against 0.09317).
+  ProUCL's 0.7776, Kolmogorov-Smirnov 0.09307 against 0.09317), and about 3% for
+  Kolmogorov-Smirnov at n = 117 (0.0847 against 0.0871). The statistics are the same.
 - **GROS**: both programs raise imputed values below 0.01 to 0.01. OpenUCL never raises
   one above the detection limit of that nondetect.
 
@@ -254,6 +271,55 @@ Stats/Sample Sizes → Imputed NDs using ROS Methods adds a column per variable:
 - **The dialog says when to be careful**, before adding anything: more than 50% of
   nondetects, against the advice of the User Guide (2.2); gamma values raised to 0.01 (all
   16 nondetects of Zn in Alluvial Fan); normal values of zero or less.
+
+## Differences in the graphs
+
+Examples and a full comparison: [Graphs](graphs.md).
+
+- **Box plots use the quartiles of General Statistics** (R's type 7). ProUCL's come from its charting
+  component, whose rule the User Guide leaves undocumented, and can differ from its own
+  sheets: for Zn in Basin Trough (Zn-Cu-two-zones-NDs) Q3 is 28.75 in OpenUCL and about 30 on
+  ProUCL's graph, so the upper whisker ends at 50 instead of 60.
+- **The scale can start logarithmic**, when the largest value is more than 100 times the
+  smallest. ProUCL's is linear. OpenUCL says so beside the graph, and one click changes it.
+- **Every value is drawn** on a box plot, and nondetects are told apart in every graph. With several
+  variables together, each has its own largest detection limit.
+- **No "Multiple" commands.** The same command draws a variable, its groups and all the variables
+  chosen, in one document.
+- **Q-Q plots have ProUCL's plotting positions** (Blom for normal and lognormal, (i − 0.5)/n with
+  k\* for gamma) and the same R, with a 95% band added.
+- **Files** are PNG at 300 dpi and SVG. ProUCL saves .bmp only.
+
+## Differences in the goodness of fit
+
+- **One document for every menu entry.** ProUCL has an entry, and an output, for each distribution under each
+  treatment of the nondetects. In OpenUCL each entry opens the same document on its own case, with the others one
+  click away. The statistics and R are ProUCL's: on Zn (Zn-Cu-two-zones-NDs) they agree with its GOF Statistics
+  sheet for the detects, DL, DL/2 and the three ROS methods.
+- **The detects are marked as recommended**, as in the User Guide, and imputed or substituted values carry a
+  caution. In Basin Trough the lognormal fits the detected copper only approximately, and fits without
+  reservation once the nondetects are imputed by the lognormal itself.
+- **Normal ROS can impute zero or negative values.** The gamma and the lognormal are then "not defined".
+
+## Differences in the trend analysis
+
+- **One document for OLS Regression, Mann-Kendall, Theil-Sen and Time Series Plot.** Each entry opens it on its own
+  view, with the others one click away. On MW-28 (Trend-MW-28-Real-data) the OLS line, its table and its bands are
+  ProUCL's.
+- **Dates can be the time**, in the window and with `--time-col`; slopes are then per year of 365.25 days. ProUCL's
+  User Guide asks for a numeric copy of the date column.
+- **Without a time column the events are numbered from 1**, and a missing value keeps its place, as on ProUCL's time
+  series plot. Up to v0.22 OpenUCL counted from 0 and closed the gaps: intercepts change, and so do slopes where
+  values are missing.
+- **Which Mann-Kendall p decides.** ProUCL prints a tabulated and an approximate p. OpenUCL computes the exact p below
+  23 values without ties and concludes from it, as the Technical Guide asks; otherwise from the approximation.
+  The sheet states which one was used.
+- **Wells need not have the same number of values.** ProUCL's time series plot of several groups asks for it.
+- **The residuals of the OLS line are drawn**, in time and in a normal Q-Q plot, with their Shapiro-Wilk test.
+- **Warnings** appear when a line goes below zero within the data, and when Mann-Kendall and OLS disagree.
+
+Two errors of ProUCL are corrected here: [Mann-Kendall with repeated times, and the upper limit of the Theil-Sen
+slope](#results).
 
 ## Where the Technical Guide and the ProUCL program disagree
 
