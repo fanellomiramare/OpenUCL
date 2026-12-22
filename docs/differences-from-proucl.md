@@ -89,7 +89,30 @@ stage on it uses the sample one. Its first statistic is therefore too high by a 
 the cut-off ProUCL can report one outlier more. The other stages and the critical values
 agree.
 
-### Wilcoxon-Mann-Whitney test, Form 2
+### Proportion test
+
+ProUCL prints a p-value from the normal approximation. OpenUCL concludes from the exact binomial
+distribution, for any n, and shows the approximation beside it where n·P0 and n·(1 − P0) are at
+least 5.
+
+| Live ProUCL | n·P0 | ProUCL's p | Exact p |
+|---|---|---|---|
+| Aluminum above 10000 (SuperFund, 7 of 24), P0 = 0.1, two-sided | 2.4 | 0.0052757 | 0.0149123 |
+
+The Technical Guide (section 6.6.2) says that ProUCL uses the exact distribution in such a case: the
+program does not ([errors](#results)). When the two p-values lead to different conclusions, the
+OpenUCL sheet says so in amber.
+
+**Two-sided p.** OpenUCL takes twice the smaller tail. The rule written in the guide (section 6.6.2.3)
+chooses the tail by comparing the values above with those below, which is right for P0 = 0.5 only: on the
+aluminum above it would give twice P(B ≤ 7), that is 2, not a probability. ProUCL did not print that
+value.
+
+**Nondetects.** The guide asks for detection limits below the action level. OpenUCL also accepts a limit
+equal to it, since a value below 10 is not above 10. With a limit above the action level it does not compute the
+test, and says how many values are certainly above and how many may be.
+
+### Wilcoxon-Mann-Whitney test, Form 2 and two-sided
 
 The normal approximation includes a continuity correction of 0.5 towards the null
 hypothesis, so its sign depends on the alternative. ProUCL always applies the one of
@@ -97,6 +120,11 @@ Form 1 (HA: sample 1 greater). In Form 2 (HA: sample 1 less) it has the wrong di
 and the p-value is slightly too low. In the Technical Guide's Table 6-7 ProUCL gives
 z = −4.093 and p = 2.13E-5; the right values, given also by R, are −4.073 and 2.32E-5. The
 effect grows as the samples get smaller.
+
+In the two-sided test ProUCL leaves the correction out, although it applies it in the one-sided forms. OpenUCL
+applies it in every form, as R does. Live, zinc of Zn-Cu-two-zones-NDs, Alluvial Fan against Basin Trough:
+z = −2.884063 and p = 0.0039258; with the correction and the same ranks they are −2.881117 and 0.0039627. OpenUCL
+ranks the values at the largest detection limit differently (next section) and gives p = 0.0184587.
 
 ### Wilcoxon-Mann-Whitney test with several detection limits
 
@@ -148,7 +176,9 @@ and 0.084 (lower tail). ProUCL's critical values are 0.367, 0.413 and 0.497 (10%
 the exact ones are 0.3662, 0.4129 and 0.4953. A statistic between the two could lead to
 different conclusions. For
 the signed-rank test, OpenUCL finds the same T+ = 39 as ProUCL in the guide's Example 6-2
-(Blood_PB); ProUCL's p there, 0.000123, is the normal approximation.
+(Blood_PB); ProUCL's p there, 0.000123, is the normal approximation. The sheet shows this
+approximation too, in a row of its own: on Aluminum against 8000, two-sided, it is 0.657869 in both programs,
+and the exact p is 0.663444.
 
 ### Sign test
 
@@ -301,6 +331,21 @@ Examples and a full comparison: [Graphs](graphs.md).
   reservation once the nondetects are imputed by the lognormal itself.
 - **Normal ROS can impute zero or negative values.** The gamma and the lognormal are then "not defined".
 
+## Differences in the hypothesis tests
+
+![The question of a t-test in the window](images/window-test.png)
+
+- **The hypothesis is a question.** "Is the mean above 8000?", with ProUCL's name under it (Form 1, Form 2, Form 2 with S,
+  Two-sided) and a sketch of what the test can show. The substantial difference S is asked for only by the form that uses it.
+- **The answer is in words**, with its limits. With S, rejecting H0 shows a mean below the action level plus S, not
+  below the action level: the dialog and the sheet say so.
+- **The command line has the same tests**: `--two-sided`, `--difference` and `--p0`. S does not apply to the proportion
+  test nor, with two samples, to the rank tests, as in ProUCL.
+
+Checked on live ProUCL: the t tests with S (one and two samples) and the two-sided two-sample t, sign and Tarone-Ware tests
+give the same statistics and p-values, and so does the approximation of the two-sided signed-rank test. [Gehan](#gehan-test-with-tied-values) differs
+where values are tied.
+
 ## Differences in the trend analysis
 
 - **One document for OLS Regression, Mann-Kendall, Theil-Sen and Time Series Plot.** Each entry opens it on its own
@@ -364,6 +409,14 @@ not have them.
   deviation corrected for every tie, including the block of values below the largest
   detection limit. WMW-with NDs: printed 15.2245, used 14.6994. Zn by Zone: printed
   180.596, used 169.726. The z values and the p-values are right.
+- **Proportion test on small samples**. The Technical Guide (6.6.2) says that ProUCL uses the exact binomial distribution
+  when n·P0 or n·(1 − P0) is below 5. The program prints the normal approximation all the same. Aluminum in SuperFund above
+  10000, P0 = 0.1, two-sided: n·P0 is 2.4 and the sheet gives "Approximate P-Value" 0.0052757; the exact one is
+  0.0149123, almost three times as large.
+- **Two-sided Wilcoxon-Mann-Whitney without continuity correction**, which the one-sided forms have
+  ([numbers](#wilcoxon-mann-whitney-test-form-2-and-two-sided)).
+- **Two-sided Wilcoxon signed-rank, sign of z**: z is printed positive also when T+ is below its mean. Aluminum
+  against 8000: T+ = 134, mean 150, z printed 0.4428571 instead of −0.4428571. The p-value is right.
 - **Outlier tests with DL/2**: "Number Detects" counts the nondetects too (67 and 50
   for Zn by Zone, instead of 51 and 46).
 - **Goodness of fit with nondetects**: the four Anderson-Darling rows have a statistic

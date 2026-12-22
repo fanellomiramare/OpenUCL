@@ -195,7 +195,14 @@ impl Job<'_> {
     fn one_sample(&mut self, o: &Options) -> Result<usize> {
         let cs = o.number("--cs", f64::MIN..=f64::MAX, "a number")?;
         let cs = cs.ok_or("--cs <value>, the comparison value, is required")?;
-        let options = test_options(o)?;
+        let p0 = o.number("--p0", 0.0..=1.0, "between 0 and 1")?;
+        if p0.is_some_and(|p| p <= 0.0 || p >= 1.0) {
+            return Err("--p0 must be above 0 and below 1".into());
+        }
+        let options = TestOptions { p0, ..test_options(o)? };
+        if p0.is_some() && options.difference > 0.0 {
+            return Err("--difference does not apply to the proportion test: leave out --p0".into());
+        }
         let header = &hypothesis::ONE_SAMPLE_HEADER;
         self.reports(o, "test1", header, |s, source| {
             hypothesis::one_sample(s, source, cs, options, Pick::All)
@@ -446,8 +453,14 @@ fn level(o: &Options) -> Result<f64> {
 }
 
 fn test_options(o: &Options) -> Result<TestOptions> {
-    let alternative = if o.has("--lower") { Alternative::Less } else { Alternative::Greater };
-    Ok(TestOptions { alpha: level(o)?, alternative })
+    let difference = o.number("--difference", f64::MIN_POSITIVE..=f64::MAX, "a number above 0")?;
+    let alternative = match (o.has("--two-sided"), o.has("--lower") || difference.is_some()) {
+        (true, true) => return Err("--two-sided goes without --lower and --difference".into()),
+        (true, false) => Alternative::TwoSided,
+        (false, true) => Alternative::Less,
+        (false, false) => Alternative::Greater,
+    };
+    Ok(TestOptions { alpha: level(o)?, alternative, difference: difference.unwrap_or(0.0), p0: None })
 }
 
 /// The observations of all the series, which must be of one parameter.

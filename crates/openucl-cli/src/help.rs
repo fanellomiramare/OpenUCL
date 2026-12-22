@@ -58,15 +58,15 @@ const COMMANDS: [Command; 11] = [
     Command {
         name: "test1",
         files: "<file>",
-        about: "one-sample tests against --cs: t, sign, Wilcoxon",
-        options: &["--cs", "--lower", "--alpha", "--out", "--bundle", "--workbook"],
-        examples: &["test1 wells.csv --cs 5", "test1 wells.csv --cs 5 --lower"],
+        about: "one-sample tests against --cs: t, sign, Wilcoxon; with --p0 also the\nproportion test",
+        options: &["--cs", "--lower", "--two-sided", "--difference", "--p0", "--alpha", "--out", "--bundle", "--workbook"],
+        examples: &["test1 wells.csv --cs 5", "test1 wells.csv --cs 5 --lower", "test1 wells.csv --cs 5 --p0 0.1"],
     },
     Command {
         name: "test2",
         files: "<file> [file]",
         about: "two-sample tests: t, Satterthwaite, WMW, F; Gehan and Tarone-Ware\nwith nondetects. Two files, or one file with --group-a/--group-b,\nor one file with two --value-col",
-        options: &["--group-a", "--group-b", "--lower", "--alpha", "--out", "--bundle", "--workbook"],
+        options: &["--group-a", "--group-b", "--lower", "--two-sided", "--difference", "--alpha", "--out", "--bundle", "--workbook"],
         examples: &[
             "test2 site.csv background.csv",
             "test2 data.xlsx --value-col Zn --group-col Zone --group-a Site --group-b Background",
@@ -96,7 +96,7 @@ const COMMANDS: [Command; 11] = [
     },
 ];
 
-const OPTIONS: [(&str, &str); 17] = [
+const OPTIONS: [(&str, &str); 20] = [
     ("--alpha <x>", "significance level, 1 - confidence (default 0.05)"),
     ("--lognormal", "test the lognormal distribution instead of the normal"),
     ("--gamma", "test the gamma distribution instead of the normal"),
@@ -107,6 +107,12 @@ const OPTIONS: [(&str, &str); 17] = [
     ("--max-outliers <n>", "suspected outliers of Rosner's test, 1 to 10 (default 1, as ProUCL)"),
     ("--cs <x>", "comparison value (required)"),
     ("--lower", "the alternative is \"less than\" (TG Form 2)"),
+    ("--two-sided", "the alternative is \"different from\""),
+    (
+        "--difference <S>",
+        "Form 2 with the substantial difference S, in the units of the data;\nwith two samples only for the t tests",
+    ),
+    ("--p0 <x>", "also test the share of values above --cs against <x>, such as 0.1"),
     ("--group-a <name>", "first group to compare"),
     ("--group-b <name>", "second group to compare"),
     (

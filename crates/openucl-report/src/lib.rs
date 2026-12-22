@@ -67,6 +67,8 @@ pub enum Pick {
     All,
     /// Student's t; with two samples also Satterthwaite and the F test, as ProUCL.
     T,
+    /// The share of values above the comparison value.
+    Proportion,
     Sign,
     SignedRank,
     Wmw,

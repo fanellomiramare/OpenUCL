@@ -89,8 +89,7 @@ pub fn wmw_test(sample1: &[Observation], sample2: &[Observation], alternative: A
     if variance <= 0.0 {
         return err("The Wilcoxon-Mann-Whitney test is not defined: all values are tied.");
     }
-    let continuity = if alternative == Alternative::Greater { -0.5 } else { 0.5 };
-    Ok(Test::z((u + continuity - n1 * n2 / 2.0) / variance.sqrt(), alternative))
+    Ok(Test::z(alternative.corrected(u - n1 * n2 / 2.0) / variance.sqrt(), alternative))
 }
 
 fn check_censored(sample1: &[Observation], sample2: &[Observation]) -> Result<()> {

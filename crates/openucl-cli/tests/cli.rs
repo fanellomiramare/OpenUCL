@@ -149,6 +149,13 @@ fn a_test_rejects_when_its_p_value_says_so() {
     assert!(sign[1].ends_with(" 0.00585938    yes"), "{}", sign[1]);
     assert!(text.contains("Form 1 (HA: mean > Cs)"));
     assert!(run(&["test1", &input, "--cs", "3.5", "--lower"]).1.contains("Form 2 (HA: mean < Cs)"));
+    let test1 = |options: &[&str]| run(&[&["test1", input.as_str(), "--cs", "3.5"][..], options].concat());
+    assert!(test1(&["--difference", "1"]).1.contains("Form 2 with S (HA: mean < Cs + S)"));
+    assert!(test1(&["--two-sided", "--p0", "0.5"]).1.contains("Two-sided (HA: P <> P0)"));
+    for wrong in [["--two-sided", "--lower"], ["--p0", "1"], ["--difference", "0"]] {
+        assert_eq!(test1(&wrong).0, 3, "{wrong:?}");
+    }
+    assert_eq!(test1(&["--difference", "1", "--p0", "0.5"]).0, 3);
 }
 
 #[test]

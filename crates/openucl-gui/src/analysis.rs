@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::*;
-use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
 use openucl_data::{Clock, Imputed, Model, Reading, Selection, Series, Table};
@@ -20,6 +19,7 @@ use openucl_report::ucl::{self, UclOptions};
 use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend};
 
 use crate::document::{Item, Plots, Results};
+use crate::question;
 use crate::results::View;
 use crate::trend::First;
 
@@ -47,14 +47,12 @@ pub enum Analysis {
     /// One-sample test against the action level `cs`, which the user must give.
     OneSample {
         test: Pick,
-        alternative: Alternative,
-        alpha: f64,
+        options: TestOptions,
         cs: Option<f64>,
     },
     TwoSample {
         test: Pick,
-        alternative: Alternative,
-        alpha: f64,
+        options: TestOptions,
     },
     /// One-way ANOVA across the groups of each variable.
     Anova {
@@ -89,6 +87,7 @@ pub enum Samples {
 fn test_name(test: Pick) -> &'static str {
     match test {
         Pick::T => "t-test",
+        Pick::Proportion => "proportion",
         Pick::Sign => "sign test",
         Pick::SignedRank => "Wilcoxon signed rank",
         Pick::Wmw => "Wilcoxon-Mann-Whitney",
@@ -100,12 +99,6 @@ fn test_name(test: Pick) -> &'static str {
     }
 }
 
-const FORMS_MEAN: [(&str, &str); 2] =
-    [("greater", "Form 1: mean ≤ action level"), ("less", "Form 2: mean ≥ action level")];
-const FORMS_MEDIAN: [(&str, &str); 2] =
-    [("greater", "Form 1: median ≤ action level"), ("less", "Form 2: median ≥ action level")];
-const FORMS_SAMPLES: [(&str, &str); 2] =
-    [("greater", "Form 1: sample 1 ≤ sample 2"), ("less", "Form 2: sample 1 ≥ sample 2")];
 /// The confidence levels of ProUCL's two-sample dialogs.
 const TWO_SAMPLE_LEVELS: [(&str, &str); 6] = [
     ("0.9", "90%"),
@@ -115,10 +108,6 @@ const TWO_SAMPLE_LEVELS: [(&str, &str); 6] = [
     ("0.995", "99.5%"),
     ("0.999", "99.9%"),
 ];
-
-fn form_of(alternative: Alternative) -> String {
-    if alternative == Alternative::Greater { "greater" } else { "less" }.into()
-}
 
 /// The choice of `choices` equal to `value`, or the second one (ProUCL's default 95%).
 fn level_of(choices: &[(&str, &str)], value: f64) -> String {
@@ -133,14 +122,65 @@ fn alpha_of(confidence: f64) -> f64 {
 
 /// An option of step 3; with `choices` (value, label) it is a row of radio buttons.
 pub struct Field {
-    label: &'static str,
+    pub label: &'static str,
     value: String,
-    hint: &'static str,
+    pub hint: &'static str,
     choices: &'static [(&'static str, &'static str)],
 }
 
 fn field_of(label: &'static str, value: String, hint: &'static str) -> Field {
     Field { label, value, hint, choices: &[] }
+}
+
+/// The fields that every hypothesis test has.
+fn test_fields(options: TestOptions) -> Vec<Field> {
+    let difference = if options.difference > 0.0 { options.difference.to_string() } else { String::new() };
+    let confidence = (1.0 - options.alpha).to_string();
+    vec![
+        field_of("Hypothesis", question::form_of(options).into(), ""),
+        field_of("Confidence level", confidence, "ProUCL uses 0.95"),
+        field_of("Substantial difference S", difference, "In the units of the data"),
+    ]
+}
+
+/// The options in the fields of [`test_fields`], and what is wrong with each.
+fn read_test(
+    test: Pick,
+    two: bool,
+    options: TestOptions,
+    texts: &[String],
+) -> (TestOptions, Vec<Option<&'static str>>) {
+    let form = texts[question::FORM].as_str();
+    // The levels of two samples are a choice, up to 99.9%.
+    let confidence = number(&texts[question::CONFIDENCE]).filter(|c| two || (0.505..=0.995).contains(c));
+    let excess = form == "excess" && question::has_difference(test, two);
+    let difference =
+        if excess { number(&texts[question::DIFFERENCE]).filter(|s| *s > 0.0) } else { Some(0.0) };
+    let wrong = vec![
+        None,
+        confidence.is_none().then_some("Write a number from 0.505 to 0.995, such as 0.95."),
+        difference.is_none().then_some("Write a number above 0, such as 5."),
+    ];
+    let read = TestOptions {
+        alpha: confidence.map_or(options.alpha, alpha_of),
+        alternative: question::alternative(form),
+        difference: difference.unwrap_or(0.0),
+        ..options
+    };
+    (read, wrong)
+}
+
+fn test_info(test: Pick, two: bool, options: TestOptions) -> Vec<(&'static str, String)> {
+    let confidence = openucl_core::format::significant(100.0 * (1.0 - options.alpha), 4);
+    let form = question::form_of(options);
+    let mut info = vec![
+        ("null hypothesis", question::null_hypothesis(test, two, form)),
+        ("confidence", format!("{confidence}%")),
+    ];
+    if options.difference > 0.0 {
+        info.push(("substantial difference S", options.difference.to_string()));
+    }
+    info
 }
 
 /// The confidence levels of ProUCL's GOF dialogs, for which the gamma tables exist.
@@ -216,6 +256,7 @@ impl Analysis {
             Analysis::Outliers { half_dl: true, .. } => "Outliers · DL/2",
             Analysis::OneSample { test, .. } => match test {
                 Pick::T => "Test1 · t",
+                Pick::Proportion => "Test1 · Prop",
                 Pick::Sign => "Test1 · Sign",
                 _ => "Test1 · WSR",
             },
@@ -261,34 +302,28 @@ impl Analysis {
             Analysis::Outliers { max, .. } => {
                 vec![field_of("Rosner: suspected outliers", max.to_string(), "1 to 10; ProUCL uses 1")]
             }
-            Analysis::OneSample { test, alternative, alpha, cs } => vec![
-                Field {
-                    label: "Null hypothesis (H0)",
-                    value: form_of(alternative),
-                    hint: "ProUCL starts from Form 1",
-                    choices: if test == Pick::T { &FORMS_MEAN } else { &FORMS_MEDIAN },
-                },
-                field_of("Confidence level", (1.0 - alpha).to_string(), "0.505 to 0.995; ProUCL uses 0.95"),
-                field_of(
-                    "Action level",
-                    cs.map(|v| v.to_string()).unwrap_or_default(),
-                    "The value to compare with",
-                ),
-            ],
-            Analysis::TwoSample { alternative, alpha, .. } => vec![
-                Field {
-                    label: "Null hypothesis (H0)",
-                    value: form_of(alternative),
-                    hint: "ProUCL starts from Form 1",
-                    choices: &FORMS_SAMPLES,
-                },
-                Field {
+            // In the order of the constants of `question`.
+            Analysis::OneSample { options, cs, .. } => {
+                let cs = cs.map(|v| v.to_string()).unwrap_or_default();
+                let mut fields = test_fields(options);
+                fields.push(field_of("Action level", cs, "The value to compare with"));
+                fields.push(field_of(
+                    "Proportion P0",
+                    options.p0.unwrap_or(0.5).to_string(),
+                    "ProUCL starts from 0.5",
+                ));
+                fields
+            }
+            Analysis::TwoSample { options, .. } => {
+                let mut fields = test_fields(options);
+                fields[question::CONFIDENCE] = Field {
                     label: "Confidence level",
-                    value: level_of(&TWO_SAMPLE_LEVELS, 1.0 - alpha),
+                    value: level_of(&TWO_SAMPLE_LEVELS, 1.0 - options.alpha),
                     hint: "ProUCL uses 95%",
                     choices: &TWO_SAMPLE_LEVELS,
-                },
-            ],
+                };
+                fields
+            }
             Analysis::Anova { .. } => vec![],
             Analysis::Trend { alpha, .. } => {
                 vec![field_of(
@@ -317,9 +352,7 @@ impl Analysis {
                 "Rosner's test from 25 values; below 25, Dixon's test checks the smallest and the largest \
                  value. Outliers can hide one another: if you fear more than one, ask for more suspects.",
             ),
-            Analysis::OneSample { .. } | Analysis::TwoSample { .. } => {
-                Some("Two-sided forms and the substantial difference S come in a later version.")
-            }
+            Analysis::OneSample { .. } | Analysis::TwoSample { .. } => None,
             Analysis::Anova { .. } => Some(
                 "No options, as ProUCL: the sheet gives the p-values, with the conclusion at alpha 0.05.",
             ),
@@ -387,27 +420,27 @@ impl Analysis {
                     None => Err(vec![Some("Write a whole number from 1 to 10, such as 1.")]),
                 }
             }
-            Analysis::OneSample { test, .. } => {
-                let alternative = alternative(&texts[0]);
-                let confidence = number(&texts[1]).filter(|c| (0.505..=0.995).contains(c));
-                let cs = number(&texts[2]);
-                match (confidence, cs) {
-                    (Some(cc), Some(cs)) => {
-                        Ok(Analysis::OneSample { test, alternative, alpha: alpha_of(cc), cs: Some(cs) })
-                    }
-                    _ => Err(vec![
-                        None,
-                        confidence.is_none().then_some("Write a number from 0.505 to 0.995, such as 0.95."),
-                        cs.is_none().then_some("Write the action level, such as 10."),
-                    ]),
+            Analysis::OneSample { test, options, .. } => {
+                let (options, mut wrong) = read_test(test, false, options, texts);
+                let cs = number(&texts[question::ACTION_LEVEL]);
+                let p0 = number(&texts[question::P0]).filter(|p| *p > 0.0 && *p < 1.0);
+                wrong.push(cs.is_none().then_some("Write the action level, such as 10."));
+                wrong.push(
+                    (test == Pick::Proportion && p0.is_none())
+                        .then_some("Write a number between 0 and 1, such as 0.1."),
+                );
+                match wrong.iter().all(Option::is_none) {
+                    true => Ok(Analysis::OneSample { test, options: TestOptions { p0, ..options }, cs }),
+                    false => Err(wrong),
                 }
             }
-            Analysis::TwoSample { test, .. } => match number(&texts[1]) {
-                Some(cc) => {
-                    Ok(Analysis::TwoSample { test, alternative: alternative(&texts[0]), alpha: alpha_of(cc) })
+            Analysis::TwoSample { test, options } => {
+                let (options, wrong) = read_test(test, true, options, texts);
+                match wrong.iter().all(Option::is_none) {
+                    true => Ok(Analysis::TwoSample { test, options }),
+                    false => Err(wrong),
                 }
-                None => Err(vec![None, Some("Choose a confidence level.")]),
-            },
+            }
             Analysis::Anova { .. } | Analysis::Ros(_) | Analysis::Graph(_) => Ok(self),
             Analysis::Trend { first, .. } => {
                 match number(&texts[0]).filter(|c| (0.505..=0.995).contains(c)) {
@@ -440,18 +473,15 @@ impl Analysis {
                 }
                 info
             }
-            Analysis::OneSample { test, alternative, alpha, cs } => {
-                let choices = if test == Pick::T { &FORMS_MEAN } else { &FORMS_MEDIAN };
-                vec![
-                    ("null hypothesis", form_label(choices, alternative)),
-                    ("confidence", percent(1.0 - alpha)),
-                    ("action level", cs.map(|v| v.to_string()).unwrap_or_default()),
-                ]
+            Analysis::OneSample { test, options, cs } => {
+                let mut info = test_info(test, false, options);
+                info.push(("action level", cs.map(|v| v.to_string()).unwrap_or_default()));
+                if let (Pick::Proportion, Some(p0)) = (test, options.p0) {
+                    info.push(("proportion P0", p0.to_string()));
+                }
+                info
             }
-            Analysis::TwoSample { alternative, alpha, .. } => vec![
-                ("null hypothesis", form_label(&FORMS_SAMPLES, alternative)),
-                ("confidence", percent(1.0 - alpha)),
-            ],
+            Analysis::TwoSample { test, options } => test_info(test, true, options),
             Analysis::Anova { .. } | Analysis::Ros(_) | Analysis::Graph(_) => vec![],
             Analysis::Trend { alpha, .. } => vec![("confidence", percent(1.0 - alpha))],
         }
@@ -479,12 +509,14 @@ impl Analysis {
             (Analysis::Stats { log }, Work::One(s)) => stats::report(s, source, log),
             (Analysis::Gof { alpha, .. }, Work::One(s)) => gof::report(s, source, alpha),
             (Analysis::Outliers { max, half_dl }, Work::One(s)) => outliers::report(s, source, max, half_dl),
-            (Analysis::OneSample { test, alternative, alpha, cs: Some(cs) }, Work::One(s)) => {
-                hypothesis::one_sample(s, source, cs, TestOptions { alpha, alternative }, test)
+            (Analysis::OneSample { test, options, cs: Some(cs) }, Work::One(s)) => {
+                // Kept in the options of the other tests, to be offered again.
+                let p0 = options.p0.filter(|_| test == Pick::Proportion);
+                hypothesis::one_sample(s, source, cs, TestOptions { p0, ..options }, test)
             }
-            (Analysis::TwoSample { test, alternative, alpha }, Work::Pair(first, second)) => {
+            (Analysis::TwoSample { test, options }, Work::Pair(first, second)) => {
                 let headers = vec![("input", source.to_string())];
-                hypothesis::two_sample(first, second, headers, TestOptions { alpha, alternative }, test)
+                hypothesis::two_sample(first, second, headers, TestOptions { p0: None, ..options }, test)
             }
             (Analysis::Anova { test }, Work::Groups(groups)) => {
                 hypothesis::anova(&groups.iter().collect::<Vec<_>>(), source, 0.05, test)
@@ -911,17 +943,13 @@ pub enum Answer {
     Cancel,
 }
 
-fn alternative(text: &str) -> Alternative {
-    if text == "less" { Alternative::Less } else { Alternative::Greater }
-}
-
-fn form_label(choices: &[(&str, &str)], alternative: Alternative) -> String {
-    let value = form_of(alternative);
-    choices.iter().find(|(v, _)| *v == value).map_or(value.clone(), |(_, label)| label.to_string())
+/// The width of two lists side by side, in the whole dialog or in a column of it.
+fn half(ui: &Ui) -> f32 {
+    ((ui.available_width() - 34.0) / 2.0).clamp(150.0, 280.0)
 }
 
 /// Accepts a decimal comma as well as a point.
-fn number(text: &str) -> Option<f64> {
+pub fn number(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
@@ -1233,7 +1261,7 @@ impl ModuleDialog {
                     }
                     ui.weak("Group column");
                     let text = self.two.column.map_or("Choose…", |c| columns[c].as_str());
-                    ComboBox::from_id_salt("Group column").width(280.0).selected_text(text).show_ui(
+                    ComboBox::from_id_salt("Group column").width(half(ui)).selected_text(text).show_ui(
                         ui,
                         |ui| {
                             for (i, group) in self.groups.iter().enumerate() {
@@ -1289,7 +1317,7 @@ impl ModuleDialog {
             ui.weak("Time column");
             let none = "None: the rows in file order";
             let text = self.time.map_or(none, |t| self.times[t].as_str());
-            ComboBox::from_id_salt("time").width(280.0).selected_text(text).show_ui(ui, |ui| {
+            ComboBox::from_id_salt("time").width(half(ui)).selected_text(text).show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.time, None, none);
                 for (i, name) in self.times.iter().enumerate().filter(|(i, _)| free[*i]) {
                     ui.selectable_value(&mut self.time, Some(i), name);
@@ -1313,20 +1341,62 @@ impl ModuleDialog {
     }
 
     pub fn show(&mut self, ui: &mut Ui) -> Option<Answer> {
-        let mut answer = None;
-        ui.set_width(600.0);
+        // The hypotheses beside the data, where there is room: all of it in sight at once.
+        let window = ui.ctx().content_rect().size();
+        let wide = self.hypothesis().is_some() && window.x >= 1040.0;
+        ui.set_width(if wide { 980.0 } else { 600.0 });
         ui.heading(self.analysis.title(self.focus));
         let layout = if self.packed { ", one series per row" } else { "" };
         ui.weak(format!("Data: {} · {} rows{layout}", self.file, self.rows));
         ui.separator();
+        // In a low window the steps scroll; the plan and the buttons stay in sight.
+        let room = (window.y - 250.0).max(120.0);
+        // A bar always in sight, or the hypotheses below the edge would seem not to exist.
+        ui.spacing_mut().scroll = style::ScrollStyle::thin();
+        let steps = ScrollArea::vertical().id_salt("steps").max_height(room).min_scrolled_height(room);
+        steps.show(ui, |ui| {
+            if wide {
+                let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 28.0);
+                ui.columns(2, |columns| {
+                    let [left, right] = columns else { return };
+                    for (i, column) in [left, right].into_iter().enumerate() {
+                        column.spacing_mut().item_spacing.x = gap;
+                        // Not the justified layout of the columns, which spaces out the words.
+                        column.with_layout(Layout::top_down(Align::Min), |ui| match i {
+                            0 => self.data_steps(ui),
+                            _ => self.options_step(ui),
+                        });
+                    }
+                });
+            } else {
+                self.data_steps(ui);
+                ui.add_space(6.0);
+                self.options_step(ui);
+            }
+        });
+        self.plan_box(ui);
+        self.buttons(ui)
+    }
 
+    /// The hypothesis test, and whether it compares two samples.
+    fn hypothesis(&self) -> Option<(Pick, bool)> {
+        match self.analysis {
+            Analysis::OneSample { test, .. } => Some((test, false)),
+            Analysis::TwoSample { test, .. } => Some((test, true)),
+            _ => None,
+        }
+    }
+
+    fn data_steps(&mut self, ui: &mut Ui) {
         if self.analysis.is_two_sample() {
             self.samples_step(ui);
         } else {
             step(ui, if self.packed { "1 · Parameters" } else { "1 · Variables" });
             ui.horizontal(|ui| {
                 let hint = format!("Search {}s", self.what());
-                let search = TextEdit::singleline(&mut self.search).hint_text(hint).desired_width(540.0);
+                let search = TextEdit::singleline(&mut self.search)
+                    .hint_text(hint)
+                    .desired_width(ui.available_width().min(540.0));
                 ui.add(search);
                 if !self.search.is_empty() && ui.button("×").on_hover_text("Clear the search").clicked() {
                     self.search.clear();
@@ -1473,7 +1543,7 @@ impl ModuleDialog {
                         false => group.description.clone(),
                     };
                     let text = self.group.map_or(none.to_string(), |g| describe(&self.groups[g]));
-                    ComboBox::from_id_salt("group").width(280.0).selected_text(text).show_ui(ui, |ui| {
+                    ComboBox::from_id_salt("group").width(half(ui)).selected_text(text).show_ui(ui, |ui| {
                         if !(self.packed && anova) {
                             ui.selectable_value(&mut self.group, None, none);
                         }
@@ -1507,7 +1577,7 @@ impl ModuleDialog {
                         }
                     };
                     ComboBox::from_id_salt("nondetects")
-                        .width(280.0)
+                        .width(half(ui))
                         .selected_text(text(self.use_nondetects))
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut self.use_nondetects, true, text(true));
@@ -1523,14 +1593,17 @@ impl ModuleDialog {
         if self.analysis.is_trend() {
             self.times_step(ui);
         }
+    }
 
-        ui.add_space(6.0);
+    fn options_step(&mut self, ui: &mut Ui) {
         // The options of a graph are beside it.
-        if !ros && !self.analysis.is_graph() {
+        if self.ros.is_none() && !self.analysis.is_graph() {
             step(ui, "3 · Options");
         }
         let specs = self.analysis.fields();
-        if !specs.is_empty() {
+        if let Some((test, two)) = self.hypothesis() {
+            question::show(ui, test, two, &specs, &mut self.fields, &mut self.problems.fields);
+        } else if !specs.is_empty() {
             ui.columns(3, |columns| {
                 let fields = self.fields.iter_mut().zip(self.problems.fields.iter_mut());
                 for ((column, spec), (text, problem)) in columns.iter_mut().zip(&specs).zip(fields) {
@@ -1541,7 +1614,10 @@ impl ModuleDialog {
         if let Some(note) = self.analysis.note() {
             ui.weak(note);
         }
+    }
 
+    /// What will be computed, in words.
+    fn plan_box(&mut self, ui: &mut Ui) {
         ui.add_space(8.0);
         let chosen = self.selected().into_iter().map(String::from).collect();
         let group = self.group.map(|g| self.groups[g].name.clone());
@@ -1554,6 +1630,9 @@ impl ModuleDialog {
         };
         Frame::new().fill(crate::pale_blue(ui)).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if let Some((test, two)) = self.hypothesis() {
+                ui.label(RichText::new(question::explain(test, two, &self.fields)).color(crate::blue(ui)));
+            }
             ui.label(RichText::new(plan).color(crate::blue(ui)));
         });
         let notes = self.ros.as_ref().map(Ros::notes).unwrap_or_default();
@@ -1568,7 +1647,11 @@ impl ModuleDialog {
                 },
             );
         }
-        ui.add_space(8.0);
+    }
+
+    fn buttons(&mut self, ui: &mut Ui) -> Option<Answer> {
+        let mut answer = None;
+        let ros = self.ros.is_some();
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             let columns = self.ros.as_ref().map(Ros::ready);
             let text = match &columns {
@@ -1601,7 +1684,7 @@ fn choose(ui: &mut Ui, label: &str, options: &[String], value: &mut Option<usize
     ui.vertical(|ui| {
         ui.weak(label);
         let text = value.and_then(|v| options.get(v)).map_or("Choose…", String::as_str);
-        ComboBox::from_id_salt(label).width(280.0).selected_text(text).show_ui(ui, |ui| {
+        ComboBox::from_id_salt(label).width(half(ui)).selected_text(text).show_ui(ui, |ui| {
             for (i, option) in options.iter().enumerate() {
                 ui.selectable_value(value, Some(i), option);
             }
@@ -1617,13 +1700,13 @@ fn step(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).strong());
 }
 
-fn problem(ui: &mut Ui, text: Option<&str>) {
+pub fn problem(ui: &mut Ui, text: Option<&str>) {
     if let Some(text) = text {
         ui.colored_label(crate::red(ui), text);
     }
 }
 
-fn field(ui: &mut Ui, spec: &Field, text: &mut String, problem_text: &mut Option<&'static str>) {
+pub fn field(ui: &mut Ui, spec: &Field, text: &mut String, problem_text: &mut Option<&'static str>) {
     ui.weak(spec.label);
     if spec.choices.is_empty() {
         if ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY)).changed() {
@@ -1841,6 +1924,8 @@ pub fn start(
 
 #[cfg(test)]
 mod tests {
+    use openucl_core::Alternative;
+
     use super::*;
     use openucl_data::Cell;
 
@@ -2069,8 +2154,41 @@ mod tests {
     }
 
     #[test]
+    fn one_sample_tests_check_their_own_fields() {
+        let ask = |test: Pick, texts: [&str; 5]| {
+            let analysis = Analysis::OneSample { test, options: crate::FIRST_TEST, cs: None };
+            let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, analysis, Focus::All);
+            dialog.chosen[0] = true;
+            dialog.fields = texts.map(String::from).to_vec();
+            let read = dialog.check().map(|choices| choices.analysis);
+            (read, dialog.problems.fields)
+        };
+        let (read, _) = ask(Pick::Sign, ["excess", "0.95", "0,5", "3", ""]);
+        let Some(Analysis::OneSample { options, cs, .. }) = read else { panic!("P0 is not of this test") };
+        assert_eq!((options.difference, options.alternative, cs), (0.5, Alternative::Less, Some(3.0)));
+        let (read, problems) = ask(Pick::Sign, ["excess", "0.95", "0", "", ""]);
+        assert!(read.is_none() && problems[question::DIFFERENCE].is_some());
+        assert!(problems[question::ACTION_LEVEL].is_some() && problems[question::P0].is_none());
+        let (read, problems) = ask(Pick::Proportion, ["two", "0.95", "", "3", "1"]);
+        assert!(read.is_none() && problems[question::P0].is_some(), "P0 is below 1");
+        let (read, _) = ask(Pick::Proportion, ["two", "0.95", "", "3", "0.1"]);
+        let source = Source::of_bytes("test".into(), b"test");
+        let work = &series(&table(), &{
+            let mut dialog =
+                ModuleDialog::new(0, "t.xls", &table(), false, true, read.expect("complete"), Focus::All);
+            dialog.chosen[0] = true;
+            dialog.check().expect("the options are offered again")
+        })
+        .unwrap()[0]
+            .1;
+        let report = read.unwrap().report(work, &source, Focus::All).unwrap();
+        assert!(report.sheet.key.iter().any(|f| f.label.starts_with("Proportion")), "{:?}", report.sheet.key);
+    }
+
+    #[test]
     fn two_samples_say_what_is_missing_and_compare_two_groups() {
-        let test = Analysis::TwoSample { test: Pick::Wmw, alternative: Alternative::Greater, alpha: 0.05 };
+        let options = crate::FIRST_TEST;
+        let test = Analysis::TwoSample { test: Pick::Wmw, options };
         let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, test, Focus::All);
         assert!(dialog.check().is_none());
         assert_eq!(dialog.problems.samples, Some("Choose sample 1."));

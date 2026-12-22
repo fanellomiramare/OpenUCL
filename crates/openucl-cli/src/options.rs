@@ -12,8 +12,8 @@ use crate::help::Command;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const FLAGS: [&str; 7] =
-    ["--no-header", "--long", "--bundle", "--workbook", "--lower", "--lognormal", "--gamma"];
+const FLAGS: [&str; 8] =
+    ["--no-header", "--long", "--bundle", "--workbook", "--lower", "--two-sided", "--lognormal", "--gamma"];
 /// Accepted by every command.
 const INPUT: [&str; 11] = [
     "--sheet",

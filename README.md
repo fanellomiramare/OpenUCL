@@ -155,6 +155,8 @@ uses the correct method and says so:
 | Gehan test with tied values | z depends on which sample is listed first | tied ranks averaged: same z either way | z −1.372 against −0.708 for copper in the Technical Guide's Table 6-8; same conclusion |
 | Rosner outlier test | the first stage divides by n instead of n − 1 | sample standard deviation at every stage | ProUCL's first statistic is 2% too high at n = 25, 0.9% at n = 56 |
 | Wilcoxon-Mann-Whitney, Form 2 | continuity correction of Form 1, in the wrong direction | correction in the direction of the test, as in R | ProUCL's p slightly too low: 2.13E-5 instead of 2.32E-5 in the Technical Guide's Table 6-7 |
+| Proportion test | normal approximation, even where the guide asks for the exact test | exact binomial test, the approximation beside it | aluminum of SuperFund above 10000, P0 = 0.1: p 0.0053 instead of the exact 0.0149 |
+| Wilcoxon-Mann-Whitney, two-sided | no continuity correction, unlike its one-sided forms | the same correction in every form, as in R | p 0.00393 instead of 0.00396 on zinc of Zn-Cu-two-zones-NDs |
 | Dixon, Wilcoxon signed-rank | tables of critical values; normal approximation for the signed-rank test above n = 20 | exact distributions (Dixon n ≤ 25, signed-rank n ≤ 1000) | same statistics on live output; the critical values and so p can differ slightly |
 | Values written `<0.5` in a data column | discarded as text, like any missing value | nondetects with detection limit 0.5 | without its 13 nondetects, the suggested UCL of ProUCL's Oahu arsenic data is 1.76 instead of 1.23 |
 | Nondetects imputed by ROS, by group | written from row 1 down, beside the rows of another group; one missing value stops the whole group | every value in its own row; missing values stay blank | same imputed values, in the right place |
@@ -201,9 +203,10 @@ The tests run in CI on all three systems.
   by lognormal, gamma or normal ROS as new columns of the data, by group too
 - **Outlier tests** — Dixon (n ≤ 25) and Rosner (n ≥ 25); in the window, nondetects left out
   or at half their detection limit, as ProUCL's DL/2 Estimates
-- **Hypothesis tests** — one sample (t, sign, Wilcoxon signed-rank); two samples
+- **Hypothesis tests** — one sample (t, proportion, sign, Wilcoxon signed-rank); two samples
   (t, Satterthwaite, F, Wilcoxon-Mann-Whitney, and with nondetects Tarone-Ware and Gehan);
-  several groups (one-way ANOVA, Kruskal-Wallis). The rank and sign tests account for the
+  several groups (one-way ANOVA, Kruskal-Wallis). One-sided, two-sided or with a substantial
+  difference S; the window asks for the hypothesis [as a question](docs/differences-from-proucl.md#differences-in-the-hypothesis-tests). The rank and sign tests account for the
   nondetects as the Technical Guide asks; t, F and ANOVA use the detected values only
 - **Trend** — Mann-Kendall (exact p below 23 values without ties), Theil-Sen, OLS with its
   residuals; on dates, on numbers or on events in file order
@@ -222,8 +225,7 @@ The tests run in CI on all three systems.
 
 ### Current limits
 
-- In ProUCL but not yet here: the proportion test, two-sided
-  tests, tests with a substantial difference, sample size calculations.
+- In ProUCL but not yet here: sample size calculations.
 - In the window but not in the command line: graphs; goodness of fit on imputed or substituted
   nondetects (the command line uses the detects); imputed nondetects as new columns; full
   precision (10 significant digits), where the command line prints 6.

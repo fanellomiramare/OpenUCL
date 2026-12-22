@@ -46,15 +46,38 @@ pub(crate) fn err<T>(message: impl Into<String>) -> Result<T> {
     Err(StatError(message.into()))
 }
 
-/// Direction of a one-sided test: the first sample (or the data) against the second (or
-/// the comparison value).
+/// What a test tries to show of the first sample (or the data) against the second (or the
+/// comparison value).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Alternative {
     Less,
     Greater,
+    TwoSided,
 }
 
-/// Outcome of a one-sided test.
+impl Alternative {
+    /// The p-value from the two tails of the null distribution, each with the value observed.
+    /// Two-sided, it is twice the smaller one.
+    pub(crate) fn p_value(self, lower: f64, upper: f64) -> f64 {
+        match self {
+            Alternative::Less => lower,
+            Alternative::Greater => upper,
+            Alternative::TwoSided => (2.0 * lower.min(upper)).min(1.0),
+        }
+    }
+
+    /// `difference` from the mean of a discrete statistic with the continuity correction of 0.5
+    /// towards the null hypothesis.
+    pub(crate) fn corrected(self, difference: f64) -> f64 {
+        match self {
+            Alternative::Less => difference + 0.5,
+            Alternative::Greater => difference - 0.5,
+            Alternative::TwoSided => (difference.abs() - 0.5).max(0.0) * difference.signum(),
+        }
+    }
+}
+
+/// Outcome of a test.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Test {
     pub statistic: f64,
@@ -69,18 +92,12 @@ impl Test {
     }
 
     fn t(statistic: f64, df: f64, alternative: Alternative) -> Self {
-        let p_value = match alternative {
-            Alternative::Less => student_t::cdf(statistic, df),
-            Alternative::Greater => student_t::cdf(-statistic, df),
-        };
+        let p_value = alternative.p_value(student_t::cdf(statistic, df), student_t::cdf(-statistic, df));
         Self { statistic, df: Some(df), p_value }
     }
 
     fn z(statistic: f64, alternative: Alternative) -> Self {
-        let p_value = match alternative {
-            Alternative::Less => normal::cdf(statistic),
-            Alternative::Greater => normal::cdf(-statistic),
-        };
+        let p_value = alternative.p_value(normal::cdf(statistic), normal::cdf(-statistic));
         Self { statistic, df: None, p_value }
     }
 }

@@ -354,7 +354,9 @@ fn sheet(ui: &mut Ui, sheet: &Sheet, item: (&str, usize)) {
         });
     }
     ui.add_space(6.0);
-    sections(ui, &sheet.sections, item, |name| name.starts_with("goodness of fit"));
+    sections(ui, &sheet.sections, item, |name| {
+        name.starts_with("goodness of fit") || name.ends_with("-sample tests")
+    });
 }
 
 /// The tables, closed but for the ones that `open` names.

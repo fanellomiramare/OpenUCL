@@ -8,6 +8,7 @@ mod document;
 mod fit;
 mod graphs;
 mod grid;
+mod question;
 mod results;
 mod trend;
 
@@ -23,6 +24,7 @@ use graphs::Graphs;
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_report::graph::{self, Kind, Nondetects};
+use openucl_report::hypothesis::TestOptions;
 use openucl_report::ucl::UclOptions;
 use openucl_report::{Focus, Pick, Source};
 use trend::{First, Trends};
@@ -70,6 +72,9 @@ fn count(n: usize) -> String {
 }
 
 /// A command of a later version: shown, but not active.
+const FIRST_TEST: TestOptions =
+    TestOptions { alpha: 0.05, alternative: Alternative::Greater, difference: 0.0, p0: Some(0.5) };
+
 fn later(ui: &mut Ui, name: &str) {
     ui.add_enabled(false, Button::new(name)).on_disabled_hover_text("Coming in a later version");
 }
@@ -376,23 +381,22 @@ impl App {
         Analysis::Outliers { max: self.outlier_max.unwrap_or(1), half_dl }
     }
 
-    /// Form 1 and 95%, as ProUCL; the action level has no default.
+    /// The options of the last test, if any, or Form 1, 95% and P0 = 0.5, as ProUCL; the action
+    /// level has no default.
     fn test1(&self, test: Pick) -> Analysis {
-        match self.one_sample {
-            Some(Analysis::OneSample { alternative, alpha, cs, .. }) => {
-                Analysis::OneSample { test, alternative, alpha, cs }
-            }
-            _ => Analysis::OneSample { test, alternative: Alternative::Greater, alpha: 0.05, cs: None },
-        }
+        let (options, cs) = match self.one_sample {
+            Some(Analysis::OneSample { options, cs, .. }) => (options, cs),
+            _ => (FIRST_TEST, None),
+        };
+        Analysis::OneSample { test, options: question::suited(options, test, false), cs }
     }
 
     fn test2(&self, test: Pick) -> Analysis {
-        match self.two_sample {
-            Some(Analysis::TwoSample { alternative, alpha, .. }) => {
-                Analysis::TwoSample { test, alternative, alpha }
-            }
-            _ => Analysis::TwoSample { test, alternative: Alternative::Greater, alpha: 0.05 },
-        }
+        let options = match self.two_sample {
+            Some(Analysis::TwoSample { options, .. }) => options,
+            _ => FIRST_TEST,
+        };
+        Analysis::TwoSample { test, options: question::suited(options, test, true) }
     }
 
     fn trend(&self, first: First) -> Analysis {
@@ -819,6 +823,7 @@ impl App {
                     ui.menu_button("Full (w/o NDs)", |ui| {
                         for (name, test) in [
                             ("t-Test…", Pick::T),
+                            ("Proportion…", Pick::Proportion),
                             ("Sign Test…", Pick::Sign),
                             ("Wilcoxon Signed Rank…", Pick::SignedRank),
                         ] {
@@ -826,17 +831,17 @@ impl App {
                                 self.ask(self.test1(test), Focus::All, false);
                             }
                         }
-                        later(ui, "Proportion");
                     });
                     ui.menu_button("With NDs", |ui| {
-                        for (name, test) in
-                            [("Sign Test…", Pick::Sign), ("Wilcoxon Signed Rank…", Pick::SignedRank)]
-                        {
+                        for (name, test) in [
+                            ("Proportion…", Pick::Proportion),
+                            ("Sign Test…", Pick::Sign),
+                            ("Wilcoxon Signed Rank…", Pick::SignedRank),
+                        ] {
                             if ui.button(name).clicked() {
                                 self.ask(self.test1(test), Focus::All, true);
                             }
                         }
-                        later(ui, "Proportion");
                     });
                 });
                 ui.menu_button("Two Sample Hypothesis", |ui| {
@@ -1389,6 +1394,32 @@ mod tests {
             self.frame(vec![]);
         }
 
+        /// Types in the field under `label`, or beside it, in place of its text.
+        fn write(&mut self, label: &str, text: &str) {
+            let shown = self.frame(vec![]);
+            let at = shown.iter().rev().find(|(t, _)| t == label).unwrap_or_else(|| panic!("no {label}")).1;
+            let beside = if label.ends_with(" S") { vec2(200.0, 5.0) } else { vec2(20.0, 30.0) };
+            self.time += 1.0;
+            let click = |pressed| Event::PointerButton {
+                pos: at + beside,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![Event::PointerMoved(at + beside)]);
+            self.frame(vec![click(true)]);
+            self.frame(vec![click(false)]);
+            let all = Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            };
+            self.frame(vec![all, Event::Text(text.into())]);
+            self.frame(vec![]);
+        }
+
         /// The window as a picture of the documents.
         fn save(&mut self, name: &str) {
             self.frame(vec![Event::PointerGone]);
@@ -1779,6 +1810,25 @@ mod tests {
         export(&well, "trend.png");
         well.click("Residuals of the OLS line");
         export(&well, "trend-residuals.png");
+    }
+
+    /// The question of a test, from the menu to the sheet.
+    #[test]
+    #[ignore = "writes docs/images from the ProUCL sample files (PROUCL_DATA)"]
+    fn docs_picture_of_a_test() {
+        let mut screen = with_sample("SuperFund.xls");
+        for text in ["Statistical Tests", "Single Sample Hypothesis", "Full (w/o NDs)", "t-Test…", "Aluminum"]
+        {
+            screen.click(text);
+        }
+        screen.click("Does the mean exceed");
+        screen.write("Action level", "8000");
+        screen.write("Substantial difference S", "1000");
+        screen.save("window-test.png");
+        screen.click("Compute");
+        wait(&mut screen, 2);
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t == "Not shown below 9000"), "{shown:?}");
     }
 
     fn images() -> PathBuf {
