@@ -196,9 +196,9 @@ on every sheet, so its own results can be reproduced.
 
 Goodness-of-Fit Tests → With NDs → Using Censored Plot draws the detects only, at quantiles that count
 the nondetects. ProUCL ranks each nondetect at its detection limit, as if it had been measured
-there: a nondetect below 10 is placed above a detected 9, although it may be smaller. This was found by
-reproducing Figure 4-11 of the Technical Guide (slope 2.64, intercept 0.576, R 0.994, largest quantile
-1.964), not yet on a live run.
+there: a nondetect below 10 is placed above a detected 9, although it may be smaller. Reproduced on a live run
+(the table below) and on Figure 4-11 of the Technical Guide (slope 2.64, intercept 0.576, R 0.994). The panel of
+the graph also calls "Minimum Censored Quantile" what is the largest one (2.554 for Zn).
 
 OpenUCL uses the plotting positions for several detection limits (Helsel and Cohn 1988), the same as in the ROS
 methods of both programs, so its line is the one that LROS imputes from. With one detection limit below every
