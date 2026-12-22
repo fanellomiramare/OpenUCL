@@ -9,6 +9,7 @@ use openucl_report::workbook::{self, Entry};
 
 use crate::analysis::DataCheck;
 use crate::grid::GridState;
+use crate::results::View;
 
 #[derive(Clone)]
 pub enum Content {
@@ -26,14 +27,17 @@ pub struct Results {
     /// Names of the summary cells of each report.
     pub header: &'static [&'static str],
     pub items: Vec<Item>,
-    /// The item shown in the window.
-    pub shown: usize,
+    /// The item shown in the window; None: the summary.
+    pub shown: Option<usize>,
+    pub view: View,
 }
 
 #[derive(Clone)]
 pub struct Item {
     /// Such as "Zn · Alluvial Fan".
     pub name: String,
+    /// The first cells of the summary when there is no report.
+    pub identification: Vec<String>,
     /// The report, or why there is none.
     pub outcome: Result<Report, String>,
 }
@@ -50,6 +54,8 @@ pub struct Document {
     pub modified: bool,
     /// Of the data; empty for results.
     pub check: DataCheck,
+    /// The data hold one series per row.
+    pub packed: bool,
     pub grid: GridState,
     /// The data before each change, and after each undone one, with their `modified`.
     undo: Vec<(Table, bool)>,
@@ -70,12 +76,13 @@ impl Document {
         content: Content,
         modified: bool,
     ) -> Self {
+        let packed = matches!(&content, Content::Data(table) if table.is_packed());
         let check = match &content {
-            Content::Data(table) => DataCheck::new(table),
+            Content::Data(table) => DataCheck::new(table, packed),
             Content::Results(_) => DataCheck::default(),
         };
         let (grid, undo, redo) = (GridState::default(), Vec::new(), Vec::new());
-        Self { name, path, sheet, content, modified, check, grid, undo, redo, written: false }
+        Self { name, path, sheet, content, modified, check, packed, grid, undo, redo, written: false }
     }
 
     /// Changes the data so that Undo can take them back; nothing changes on an error.
@@ -84,7 +91,10 @@ impl Document {
         let mut changed = table.clone();
         let out = f(&mut changed)?;
         if changed != *table {
-            self.check = DataCheck::new(&changed);
+            if table.rows.is_empty() {
+                self.packed = changed.is_packed();
+            }
+            self.check = DataCheck::new(&changed, self.packed);
             self.undo.push((std::mem::replace(table, changed), self.modified));
             self.redo.clear();
             self.modified = true;
@@ -94,6 +104,12 @@ impl Document {
             }
         }
         Ok(out)
+    }
+
+    /// Reads the data as one series per row, or as ordinary columns; the data do not change.
+    pub fn read_as(&mut self, packed: bool) {
+        let Content::Data(table) = &self.content else { return };
+        (self.check, self.packed) = (DataCheck::new(table, packed), packed);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -118,7 +134,7 @@ impl Document {
 
     fn restore(&mut self, (saved, modified): (Table, bool)) -> Option<(Table, bool)> {
         let Content::Data(table) = &mut self.content else { return None };
-        self.check = DataCheck::new(&saved);
+        self.check = DataCheck::new(&saved, self.packed);
         Some((std::mem::replace(table, saved), std::mem::replace(&mut self.modified, modified)))
     }
 

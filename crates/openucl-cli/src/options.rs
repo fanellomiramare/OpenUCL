@@ -10,7 +10,8 @@ use openucl_report::{Source, series_name};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const FLAGS: [&str; 6] = ["--no-header", "--long", "--bundle", "--lower", "--lognormal", "--gamma"];
+const FLAGS: [&str; 7] =
+    ["--no-header", "--long", "--bundle", "--workbook", "--lower", "--lognormal", "--gamma"];
 /// Accepted by every command.
 const INPUT: [&str; 11] = [
     "--sheet",
@@ -60,8 +61,10 @@ impl Options {
                 return Err(format!("{dependent} requires --nd-flag-col").into());
             }
         }
-        if options.has("--bundle") && !options.has("--out") {
-            return Err("--bundle requires --out".into());
+        for dependent in ["--bundle", "--workbook"] {
+            if options.has(dependent) && !options.has("--out") {
+                return Err(format!("{dependent} requires --out").into());
+            }
         }
         Ok(options)
     }
@@ -114,6 +117,7 @@ impl Options {
             separator: self.separator("--col-sep")?,
             has_header: !self.has("--no-header"),
             sheet: self.text("--sheet"),
+            ..Default::default()
         };
         if options.sheet.is_none() {
             let names = Table::sheet_names(file)?;

@@ -34,7 +34,8 @@ goodness of fit, outlier tests, hypothesis tests, ANOVA and trend. 👉 [Latest 
 
 > [!IMPORTANT]
 > **The window is a preview.** Modeled on the ProUCL workflow, it opens data files as a
-> grid that can be edited, or starts an empty one to paste data in, and computes, for several variables and groups at once, UCLs/EPCs and background
+> grid that can be edited, or starts an empty one to paste data in, and computes, for several
+> variables and groups at once or for every series of a packed file, UCLs/EPCs and background
 > values (all methods, or one distribution at a time), general statistics, goodness of fit,
 > outlier tests, hypothesis tests, ANOVA and trend, each in a new document that saves as
 > .xlsx or text. Graphs come in the next releases (see the
@@ -95,8 +96,9 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 | | ProUCL 5.2 | OpenUCL |
 |---|---|---|
 | Platform | Windows only | Windows, macOS, Linux |
-| Data layout | one series per column | one series per **row** (packed values) + classic layout |
-| Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time |
+| Data layout | one series per column | one series per **row** (packed values) + classic layout; the window recognises which one a file has |
+| Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time, from the window or the command line |
+| Many results | one long sheet, one block under the other | a summary with a row per result, to sort, filter and click through to each sheet; saved as one workbook with links |
 | Automation | none | full CLI, exit codes, scriptable |
 | Data check | the number of missing values | also which cells are left out and why; nondetects and cells left out are colored in the grid |
 | Editing the data | cut, copy, paste, one column name at a time | also undo and redo, insert and delete rows and columns, fill a selection; a renamed variable keeps its `D_` column; nondetects and cells left out are marked again at every change |
@@ -170,8 +172,12 @@ The tests run in CI on all three systems.
   per result, then one sheet per result, laid out as on screen, with sections that fold
   with Excel's +/− and numbers stored as numbers. ProUCL stacks every result in one sheet
 - **Batch output** — one sheet per series plus CSV and XLSX summaries
-  ([walkthrough](docs/format-packed.md#a-complete-batch-example)); a series that cannot
-  be analysed gets a row with the reason and the batch goes on
+  ([walkthrough](docs/format-packed.md#a-complete-batch-example)), and with `--workbook` the
+  workbook of the window; a series that cannot be analysed gets a row with the reason and the
+  batch goes on
+- **Batch in the window** — a packed file is computed like any other: its parameters take the
+  place of the variables and its points that of the groups, in every module but the imputed
+  columns ([how](docs/format-packed.md#in-the-window))
 
 ### Current limits
 
@@ -195,7 +201,7 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.20: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; batch next |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.20: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 

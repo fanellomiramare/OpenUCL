@@ -203,6 +203,18 @@ A CSV row shorter than the header is reported as well, and a workbook with data 
 worksheets warns the command line's user that only the first is read, unless `--sheet`
 names another.
 
+## Differences with many results
+
+- **Packed files.** ProUCL reads one series per column, or one column split by a group. OpenUCL
+  also reads one series per row, thousands in a file, in the window too
+  ([format](format-packed.md)).
+- **A summary first.** ProUCL writes the results of several variables and groups one under the
+  other in a single sheet. OpenUCL opens them on a summary with a row per result, which sorts
+  and filters; each row leads to its sheet, and the saved workbook has the same summary with
+  links.
+- **A result that fails does not hide.** It keeps its row in the summary, with the reason, and
+  can be listed on its own.
+
 ## Differences in editing the data
 
 The grid of the window changes the data in place, as ProUCL's does, with these differences:

@@ -56,16 +56,19 @@ fn run(out: &mut dyn Write) -> Result<ExitCode> {
         "summary" => job.summary(&options(&["--out"])?)?,
         "gof" => job.gof(&options(&["--alpha", "--lognormal", "--gamma", "--out"])?)?,
         "ndstats" => job.nondetect_estimates(&options(&["--out"])?)?,
-        "ucl" => job.ucl(&options(&["--alpha", "--boot", "--seed", "--out", "--bundle"])?)?,
-        "btv" => job.btv(&options(&["--alpha", "--coverage", "--k", "--out", "--bundle"])?)?,
-        "outlier" => job.outliers(&options(&["--max-outliers", "--out", "--bundle"])?)?,
-        "test1" => job.one_sample(&options(&["--cs", "--alpha", "--lower", "--out", "--bundle"])?)?,
+        "ucl" => job.ucl(&options(&["--alpha", "--boot", "--seed", "--out", "--bundle", "--workbook"])?)?,
+        "btv" => job.btv(&options(&["--alpha", "--coverage", "--k", "--out", "--bundle", "--workbook"])?)?,
+        "outlier" => job.outliers(&options(&["--max-outliers", "--out", "--bundle", "--workbook"])?)?,
+        "test1" => {
+            job.one_sample(&options(&["--cs", "--alpha", "--lower", "--out", "--bundle", "--workbook"])?)?
+        }
         "test2" => {
-            let accepted = ["--group-a", "--group-b", "--alpha", "--lower", "--out", "--bundle"];
+            let accepted =
+                ["--group-a", "--group-b", "--alpha", "--lower", "--out", "--bundle", "--workbook"];
             job.two_sample(&options(&accepted)?)?;
         }
-        "anova" => job.anova(&options(&["--alpha", "--out", "--bundle"])?)?,
-        "trend" => job.trend(&options(&["--alpha", "--time-col", "--out", "--bundle"])?)?,
+        "anova" => job.anova(&options(&["--alpha", "--out", "--bundle", "--workbook"])?)?,
+        "trend" => job.trend(&options(&["--alpha", "--time-col", "--out", "--bundle", "--workbook"])?)?,
         "dump" => job.dump(&options(&[])?)?,
         _ => {
             eprintln!("error: unknown command '{command}' (see openucl --help)");
@@ -318,8 +321,10 @@ impl Job<'_> {
         items: impl Iterator<Item = Item>,
     ) -> Result<()> {
         let mut batch = self.batch(o, command, header)?;
+        let mut kept: Vec<(String, std::result::Result<Report, String>)> = Vec::new();
         let (mut done, mut skipped) = (0, 0);
         for item in items {
+            let workbook = o.has("--workbook").then(|| item.report.clone());
             let (cells, mut warnings) = match item.report {
                 Ok(report) => {
                     match &mut batch {
@@ -340,13 +345,28 @@ impl Job<'_> {
                 warnings.extend((item.left_out > 0).then(|| left_out(item.left_out)));
                 b.row(cells, &warnings);
             }
+            if let Some(mut report) = workbook {
+                if let Ok(report) = &mut report {
+                    report.warnings = warnings;
+                }
+                // As the window names them: the parameter first.
+                let single = item.point.is_empty() || item.point == command;
+                let name =
+                    if single { item.parameter } else { format!("{} · {}", item.parameter, item.point) };
+                kept.push((name, report));
+            }
         }
         let skipped = if skipped > 0 { format!(", {skipped} skipped") } else { String::new() };
         let files = match batch {
             Some(b) => {
                 let sheets = b.sheets_dir().display().to_string();
+                let mut workbook = String::new();
+                if o.has("--workbook") {
+                    let path = b.write_workbook(&self.arguments, header, &kept)?;
+                    workbook = format!("; workbook: {}", path.display());
+                }
                 let summary = b.finish(&self.arguments, done)?;
-                format!("; sheets: {sheets}; summary: {}", summary.display())
+                format!("; sheets: {sheets}; summary: {}{workbook}", summary.display())
             }
             None => String::new(),
         };

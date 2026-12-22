@@ -105,7 +105,10 @@ With `--out <dir>` (short form `-o <dir>`) the results go to files:
   `<dir>/<command>/`, named `point__parameter.txt`. Characters not allowed in file names
   are replaced, and names that would coincide get `(2)`, `(3)`... `anova` writes one sheet
   per parameter. With `--bundle` all the sheets go into one
-  `<input>_<command>_bundle.txt`.
+  `<input>_<command>_bundle.txt`;
+- with `--workbook`, for the same commands, also one Excel workbook,
+  `<input>_<command>_results.xlsx`: a summary with a link per result, then one worksheet each,
+  as the window saves it.
 
 A series that cannot be analysed gets a row with the reason, and the batch goes on. A row
 of the input that cannot be read stops the command before any result.
@@ -118,6 +121,26 @@ Technical Guide's Example 2-2, to check the program against the published values
 On long files, `--group-col <column>` gives one series per group, and the batch works in
 the same way. `test2` also accepts one long file with exactly two `--value-col`, and
 compares the first column with the second.
+
+## In the window
+
+A file is taken as packed when most of its rows have a list of values in the third column.
+Above the grid, "Read as" tells which layout was chosen and changes it with one click; the
+data stay as they are.
+
+- The parameters take the place of the variables, all ticked at first, and the points that of
+  the groups: one result per point, or all the points together. Two-sample tests compare two
+  parameters or two points; ANOVA compares the points.
+- Trends take the values in the order they are written. Imputed nondetects are written beside
+  each value, so they need the long layout.
+- A row that cannot be read is listed in "Data check", with its cell in amber, and stays out
+  until it is corrected there; the others are computed. The command line stops instead, so that
+  a script never takes partial results for complete ones.
+- Names stay as written: the points `1.1` and `1.10` are two points. In an `.xlsx` file this
+  holds for cells stored as text.
+- Two rows with the same point and parameter give two results, and the check says so.
+- Several results open on a summary: click the head of a column to sort, filter by name, by
+  warnings or by missing result, and click a row to open its sheet.
 
 ## A complete batch example
 

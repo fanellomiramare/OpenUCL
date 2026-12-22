@@ -46,11 +46,14 @@ pub struct TableOptions {
     pub has_header: bool,
     /// Worksheet of an Excel file, by name or by position from 1. None: the first.
     pub sheet: Option<String>,
+    /// CSV: this many columns, from the first, hold names, which stay as written: the well
+    /// "1.10" is not the well "1.1".
+    pub name_columns: usize,
 }
 
 impl Default for TableOptions {
     fn default() -> Self {
-        Self { separator: None, has_header: true, sheet: None }
+        Self { separator: None, has_header: true, sheet: None, name_columns: 0 }
     }
 }
 
@@ -581,7 +584,11 @@ fn read_csv(path: &Path, options: &TableOptions) -> Result<Table> {
                 fields.len()
             )));
         }
-        let mut cells: Vec<Cell> = fields.iter().map(|f| Cell::parse(f)).collect();
+        let cell = |(i, field): (usize, &String)| match field.trim() {
+            name if i < options.name_columns && !name.is_empty() => Cell::Text(name.to_string()),
+            _ => Cell::parse(field),
+        };
+        let mut cells: Vec<Cell> = fields.iter().enumerate().map(cell).collect();
         cells.resize(width, Cell::Empty);
         rows.push(cells);
         if fields.len() < width {

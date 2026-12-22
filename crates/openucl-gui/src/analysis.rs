@@ -2,6 +2,7 @@
 //! dialog that chooses them, and the computation, which runs beside the window so that the
 //! window stays usable.
 
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -17,6 +18,7 @@ use openucl_report::ucl::{self, UclOptions};
 use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend};
 
 use crate::document::{Item, Results};
+use crate::results::View;
 
 /// What to compute, with its options.
 #[derive(Debug, Clone, Copy)]
@@ -472,6 +474,8 @@ pub struct Variable {
     pub flagged: Option<(String, usize)>,
     /// Cells with something that is not a value.
     pub left_out: usize,
+    /// Packed files: the series of the parameter, one per point.
+    pub series: Option<usize>,
 }
 
 impl Variable {
@@ -513,15 +517,66 @@ pub fn variables(table: &Table) -> Vec<Variable> {
                     }
                 }
             }
-            Variable { name, values, below, flagged: status.map(|s| (s, flagged)), left_out }
+            Variable { name, values, below, flagged: status.map(|s| (s, flagged)), left_out, series: None }
         })
         .collect()
+}
+
+/// The rows of a packed file that give no series, in words.
+fn unread_rows(table: &Table) -> Option<String> {
+    let all = table.packed_rows();
+    let rows: Vec<String> =
+        all.iter().filter(|(_, s)| s.is_err()).map(|(row, _)| (row + 1).to_string()).collect();
+    let more = rows.len().saturating_sub(10);
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    let listed = rows.iter().take(10).cloned().collect::<Vec<_>>().join(", ");
+    let n = rows.len();
+    (n > 0).then(|| format!("{n} of {}, not readable: row{} {listed}{more}", all.len(), plural(n)))
+}
+
+/// The parameters of a packed file, which take the place of the variables, and its points,
+/// which take the place of the groups.
+fn parameters(table: &Table) -> (Vec<Variable>, GroupColumn) {
+    let mut variables: Vec<Variable> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut points: Vec<String> = Vec::new();
+    let mut known: HashSet<String> = HashSet::new();
+    for s in table.packed_rows().into_iter().filter_map(|(_, s)| s.ok()) {
+        let i = *at.entry(s.parameter.clone()).or_insert_with(|| {
+            let name = s.parameter.clone();
+            variables.push(Variable {
+                name,
+                values: 0,
+                below: 0,
+                flagged: None,
+                left_out: 0,
+                series: Some(0),
+            });
+            variables.len() - 1
+        });
+        let variable = &mut variables[i];
+        variable.values += s.observations.len();
+        variable.below += s.observations.iter().filter(|o| o.nondetect).count();
+        variable.left_out += s.left_out;
+        *variable.series.get_or_insert(0) += 1;
+        if known.insert(s.point.clone()) {
+            points.push(s.point);
+        }
+    }
+    let shown = points.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+    let more = points.len().saturating_sub(3);
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    let description = format!("One result per point: {shown}{more}");
+    let name = table.columns.first().map_or("point", |c| c.trim()).to_string();
+    (variables, GroupColumn { name, groups: points.len(), values: points, description, numeric: false })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mark {
     Nondetect,
     LeftOut,
+    /// A whole series in a cell of a packed file; its nondetects have their colour.
+    Series,
 }
 
 /// How the data are read, for the grid; computed once, when the data change.
@@ -533,10 +588,66 @@ pub struct DataCheck {
     pub nondetects: bool,
     /// For every column: whether it is a variable, and its status column.
     columns: Vec<Option<Option<usize>>>,
+    /// Read as a packed file: what it holds, in words, and the mark of each row, with its column.
+    pub packed: Option<String>,
+    rows: HashMap<usize, (usize, Mark, String)>,
+    /// Some rows could be series: the reading can be chosen.
+    pub may_be_packed: bool,
 }
 
 impl DataCheck {
-    pub fn new(table: &Table) -> Self {
+    pub fn new(table: &Table, packed: bool) -> Self {
+        let mut check = if packed { Self::of_packed(table) } else { Self::of_columns(table) };
+        check.may_be_packed = packed || table.may_be_packed();
+        check
+    }
+
+    fn of_packed(table: &Table) -> Self {
+        let mut check = Self::default();
+        let mut names: HashMap<(String, String), usize> = HashMap::new();
+        let (mut points, mut parameters) = (HashSet::new(), HashSet::new());
+        let mut series = 0;
+        for (row, read) in table.packed_rows() {
+            let number = row + 1;
+            let s = match read {
+                Ok(s) => s,
+                Err(e) => {
+                    // The cell to correct: a missing name, otherwise the values.
+                    let blank = |c: &usize| *c < table.columns.len() && table.text(row, *c).is_empty();
+                    let column = [0, 1].into_iter().find(blank).unwrap_or(2);
+                    check.notes.push(format!("Row {number} left out: {e}. Correct it here to compute it."));
+                    check.rows.insert(row, (column, Mark::LeftOut, format!("Left out: {e}")));
+                    check.left_out += 1;
+                    continue;
+                }
+            };
+            series += 1;
+            let nondetects = s.observations.iter().filter(|o| o.nondetect).count();
+            check.nondetects |= nondetects > 0;
+            let mut text = format!("{} values, {nondetects} nondetects", s.observations.len());
+            if s.left_out > 0 {
+                let n = s.left_out;
+                let out = format!("{n} value{} left out: not a number, or 1E31 and over", plural(n));
+                check.notes.push(format!("Row {number}, {} at {}: {out}.", s.parameter, s.point));
+                text += &format!(", {out}");
+            }
+            check.rows.insert(row, (2, Mark::Series, text));
+            points.insert(s.point.clone());
+            parameters.insert(s.parameter.clone());
+            let first = *names.entry((s.point, s.parameter)).or_insert(number);
+            if first != number {
+                check.notes.push(format!(
+                    "Rows {first} and {number} have the same point and parameter: each gives its own result."
+                ));
+            }
+        }
+        let of = |n: usize, what: &str| format!("{n} {what}{}", plural(n));
+        let (points, parameters) = (of(points.len(), "point"), of(parameters.len(), "parameter"));
+        check.packed = Some(format!("{series} series: {points}, {parameters}"));
+        check
+    }
+
+    fn of_columns(table: &Table) -> Self {
         let mut check = Self { columns: vec![None; table.columns.len()], ..Self::default() };
         for variable in variables(table) {
             check.left_out += variable.left_out;
@@ -561,12 +672,17 @@ impl DataCheck {
     pub fn title(&self) -> String {
         match self.left_out {
             0 => "Data check".into(),
+            n if self.packed.is_some() => format!("Data check: {n} row{} left out", plural(n)),
             n => format!("Data check: {n} cell{} left out", plural(n)),
         }
     }
 
     /// The mark of a cell and its reason.
     pub fn mark(&self, table: &Table, row: usize, column: usize) -> Option<(Mark, String)> {
+        if self.packed.is_some() {
+            let (_, mark, text) = self.rows.get(&row).filter(|(at, ..)| *at == column)?;
+            return Some((*mark, text.clone()));
+        }
         let status = (*self.columns.get(column)?)?;
         Some(match table.reading(row, column) {
             Reading::Below(limit) => (Mark::Nondetect, format!("Nondetect, detection limit {limit}")),
@@ -634,6 +750,10 @@ fn group_columns(table: &Table) -> Vec<GroupColumn> {
 
 /// What the user chose; checked, so the computation can start.
 pub struct Choices {
+    /// The rows are series: `variables` are parameters and the groups are points.
+    pub packed: bool,
+    /// Rows of the packed file that are in no result.
+    pub unread: Option<String>,
     pub variables: Vec<String>,
     pub group: Option<String>,
     pub use_nondetects: bool,
@@ -666,6 +786,8 @@ pub struct ModuleDialog {
     pub document: usize,
     file: String,
     rows: usize,
+    packed: bool,
+    unread: Option<String>,
     variables: Vec<Variable>,
     chosen: Vec<bool>,
     search: String,
@@ -778,11 +900,17 @@ impl ModuleDialog {
         document: usize,
         file: &str,
         table: &Table,
+        packed: bool,
         use_nondetects: bool,
         analysis: Analysis,
         focus: Focus,
     ) -> Self {
-        let mut variables = variables(table);
+        let (mut variables, groups) = if packed {
+            let (parameters, points) = parameters(table);
+            (parameters, vec![points])
+        } else {
+            (variables(table), group_columns(table))
+        };
         let ros = match analysis {
             Analysis::Ros(model) => {
                 variables.retain(|v| v.below > 0 || v.flagged.as_ref().is_some_and(|(_, n)| *n > 0));
@@ -794,11 +922,14 @@ impl ModuleDialog {
             document,
             file: file.to_string(),
             rows: table.rows.len(),
-            chosen: vec![false; variables.len()],
+            packed,
+            unread: if packed { unread_rows(table) } else { None },
+            // A packed file is a batch: everything, unless the user says otherwise.
+            chosen: vec![packed; variables.len()],
             variables,
             search: String::new(),
-            groups: group_columns(table),
-            group: None,
+            groups,
+            group: packed.then_some(0),
             use_nondetects,
             analysis,
             focus,
@@ -809,15 +940,24 @@ impl ModuleDialog {
                 group: None,
                 samples: None,
             },
-            two: TwoSamples::default(),
+            two: TwoSamples { column: packed.then_some(0), ..TwoSamples::default() },
             time: None,
-            unused_flags: table.unused_flags(),
+            unused_flags: if packed { Vec::new() } else { table.unused_flags() },
             ros,
         }
     }
 
     pub fn has_variables(&self) -> bool {
         !self.variables.is_empty()
+    }
+
+    /// What the file calls the variables.
+    fn what(&self) -> &'static str {
+        if self.packed { "parameter" } else { "variable" }
+    }
+
+    fn nothing_ticked(&self) -> &'static str {
+        if self.packed { "Tick at least one parameter." } else { "Tick at least one variable." }
     }
 
     fn any_nondetects(&self) -> bool {
@@ -841,20 +981,25 @@ impl ModuleDialog {
         }
         let names = self.selected();
         if names.is_empty() {
-            return "Tick at least one variable.".into();
+            return self.nothing_ticked().into();
         }
-        let n = names.len();
+        let (n, what) = (names.len(), self.what());
         let results = match (self.group.map(|g| &self.groups[g]), self.analysis.is_anova()) {
             (None, true) => return "Choose the group column: ANOVA compares its groups.".into(),
             (Some(g), true) => {
                 format!(
-                    "{n} result{}, one per variable across the {} groups of {}",
+                    "{n} result{}, one per {what} across the {} groups of {}",
                     plural(n),
                     g.groups,
                     g.name
                 )
             }
-            (None, false) => format!("{n} result{}, one per variable", plural(n)),
+            (None, false) => format!("{n} result{}, one per {what}", plural(n)),
+            (Some(_), false) if self.packed => {
+                let chosen = self.variables.iter().zip(&self.chosen).filter(|(_, on)| **on);
+                let results: usize = chosen.filter_map(|(v, _)| v.series).sum();
+                format!("{results} result{}: {n} parameter{}, each at its points", plural(results), plural(n))
+            }
             (Some(g), false) => {
                 format!("{n} variable{} × {} groups = {} results", plural(n), g.groups, n * g.groups)
             }
@@ -896,7 +1041,7 @@ impl ModuleDialog {
         let two = self.analysis.is_two_sample();
         let samples = self.samples();
         self.problems = Problems {
-            variables: (!two && self.selected().is_empty()).then_some("Tick at least one variable."),
+            variables: (!two && self.selected().is_empty()).then_some(self.nothing_ticked()),
             fields: read.clone().err().unwrap_or_else(|| vec![None; self.fields.len()]),
             group: (self.analysis.is_anova() && self.group.is_none())
                 .then_some("Choose the group column: ANOVA compares its groups."),
@@ -914,6 +1059,8 @@ impl ModuleDialog {
             _ => self.selected().into_iter().map(String::from).collect(),
         };
         Some(Choices {
+            packed: self.packed,
+            unread: self.unread.clone(),
             variables,
             group: self.group.filter(|_| !two).map(|g| self.groups[g].name.clone()),
             use_nondetects: self.use_nondetects && self.any_nondetects(),
@@ -932,24 +1079,36 @@ impl ModuleDialog {
             let first = name(two.first).ok_or("Choose sample 1.")?;
             let second = name(two.second).ok_or("Choose sample 2.")?;
             if first == second {
-                return Err("Choose two different variables.");
+                return Err(match self.packed {
+                    true => "Choose two different parameters.",
+                    false => "Choose two different variables.",
+                });
             }
             return Ok(Samples::Variables(first, second));
         }
-        let variable = name(two.variable).ok_or("Choose the variable.")?;
+        let texts = if self.packed {
+            ["Choose the parameter.", "Choose the point of sample 1.", "Choose the point of sample 2."]
+        } else {
+            ["Choose the variable.", "Choose the group of sample 1.", "Choose the group of sample 2."]
+        };
+        let variable = name(two.variable).ok_or(texts[0])?;
         let column = two.column.map(|c| &self.groups[c]).ok_or("Choose the group column.")?;
         let group = |i: Option<usize>| i.and_then(|i| column.values.get(i).cloned());
-        let first = group(two.first_group).ok_or("Choose the group of sample 1.")?;
-        let second = group(two.second_group).ok_or("Choose the group of sample 2.")?;
+        let first = group(two.first_group).ok_or(texts[1])?;
+        let second = group(two.second_group).ok_or(texts[2])?;
         if first == second {
-            return Err("Choose two different groups.");
+            return Err(match self.packed {
+                true => "Choose two different points.",
+                false => "Choose two different groups.",
+            });
         }
         Ok(Samples::Groups { variable, column: column.name.clone(), first, second })
     }
 
     fn no_nondetects(&self) -> String {
+        let columns = if self.packed { "" } else { "no D_ columns, " };
         format!(
-            "{} has no nondetects (no D_ columns, no values written with <): every value counts as detected.",
+            "{} has no nondetects ({columns}no values written with <): every value counts as detected.",
             self.file
         )
     }
@@ -964,7 +1123,11 @@ impl ModuleDialog {
     fn samples_step(&mut self, ui: &mut Ui) {
         step(ui, "1 · Samples");
         ui.horizontal(|ui| {
-            for (by_group, text) in [(false, "Two variables"), (true, "One variable, two groups")] {
+            let texts = match self.packed {
+                true => ["Two parameters", "One parameter, two points"],
+                false => ["Two variables", "One variable, two groups"],
+            };
+            for (by_group, text) in [false, true].into_iter().zip(texts) {
                 if ui.radio(self.two.by_group == by_group, text).clicked() {
                     self.two.by_group = by_group;
                     self.problems.samples = None;
@@ -975,10 +1138,15 @@ impl ModuleDialog {
         let before = (self.two.variable, self.two.column);
         Grid::new("samples").num_columns(2).spacing([18.0, 6.0]).show(ui, |ui| {
             if self.two.by_group {
-                choose(ui, "Variable", &names, &mut self.two.variable);
+                let packed = self.packed;
+                choose(ui, if packed { "Parameter" } else { "Variable" }, &names, &mut self.two.variable);
                 let variable = self.two.variable.map(|v| names[v].clone());
                 let columns: Vec<String> = self.groups.iter().map(|g| g.description.clone()).collect();
                 ui.vertical(|ui| {
+                    // The points of a packed file are the only groups.
+                    if packed {
+                        return;
+                    }
                     ui.weak("Group column");
                     let text = self.two.column.map_or("Choose…", |c| columns[c].as_str());
                     ComboBox::from_id_salt("Group column").width(280.0).selected_text(text).show_ui(
@@ -994,8 +1162,12 @@ impl ModuleDialog {
                 });
                 ui.end_row();
                 let values = self.two.column.map(|c| self.groups[c].values.clone()).unwrap_or_default();
-                choose(ui, "Sample 1: group", &values, &mut self.two.first_group);
-                choose(ui, "Sample 2: group", &values, &mut self.two.second_group);
+                let labels = match packed {
+                    true => ["Sample 1: point", "Sample 2: point"],
+                    false => ["Sample 1: group", "Sample 2: group"],
+                };
+                choose(ui, labels[0], &values, &mut self.two.first_group);
+                choose(ui, labels[1], &values, &mut self.two.second_group);
             } else {
                 choose(ui, "Sample 1", &names, &mut self.two.first);
                 choose(ui, "Sample 2", &names, &mut self.two.second);
@@ -1006,10 +1178,11 @@ impl ModuleDialog {
             if self.two.column != before.1 {
                 (self.two.first_group, self.two.second_group) = (None, None);
             }
-            if self
-                .two
-                .column
-                .is_some_and(|c| Some(&self.groups[c].name) == self.two.variable.map(|v| &names[v]))
+            if !self.packed
+                && self
+                    .two
+                    .column
+                    .is_some_and(|c| Some(&self.groups[c].name) == self.two.variable.map(|v| &names[v]))
             {
                 self.two.column = None;
             }
@@ -1024,16 +1197,17 @@ impl ModuleDialog {
         let mut answer = None;
         ui.set_width(600.0);
         ui.heading(self.analysis.title(self.focus));
-        ui.weak(format!("Data: {} · {} rows", self.file, self.rows));
+        let layout = if self.packed { ", one series per row" } else { "" };
+        ui.weak(format!("Data: {} · {} rows{layout}", self.file, self.rows));
         ui.separator();
 
         if self.analysis.is_two_sample() {
             self.samples_step(ui);
         } else {
-            step(ui, "1 · Variables");
+            step(ui, if self.packed { "1 · Parameters" } else { "1 · Variables" });
             ui.horizontal(|ui| {
-                let search =
-                    TextEdit::singleline(&mut self.search).hint_text("Search variables").desired_width(540.0);
+                let hint = format!("Search {}s", self.what());
+                let search = TextEdit::singleline(&mut self.search).hint_text(hint).desired_width(540.0);
                 ui.add(search);
                 if !self.search.is_empty() && ui.button("×").on_hover_text("Clear the search").clicked() {
                     self.search.clear();
@@ -1045,7 +1219,7 @@ impl ModuleDialog {
                 .collect();
             let on = shown.iter().filter(|&&i| self.chosen[i]).count();
             ScrollArea::vertical().max_height(200.0).auto_shrink([false, true]).show(ui, |ui| {
-                Grid::new("variables").num_columns(4).striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
+                Grid::new("variables").num_columns(5).striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
                     let mut all = !shown.is_empty() && on == shown.len();
                     let label = if query.is_empty() {
                         "Select all".to_string()
@@ -1061,6 +1235,9 @@ impl ModuleDialog {
                         }
                         self.problems.variables = None;
                     }
+                    if self.packed {
+                        ui.label(RichText::new("Points").strong());
+                    }
                     ui.label(RichText::new("Values").strong());
                     ui.label(RichText::new("Nondetects").strong());
                     ui.label(RichText::new("Left out").strong());
@@ -1070,9 +1247,11 @@ impl ModuleDialog {
                         if ui.checkbox(&mut self.chosen[i], &variable.name).changed() {
                             self.problems.variables = None;
                         }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(variable.values.to_string())
-                        });
+                        for count in variable.series.into_iter().chain([variable.values]) {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(count.to_string())
+                            });
+                        }
                         match variable.nondetects() {
                             Some(text) => ui.label(text),
                             None => ui.weak("none"),
@@ -1089,7 +1268,7 @@ impl ModuleDialog {
             });
             if shown.is_empty() && !self.variables.is_empty() {
                 ui.horizontal(|ui| {
-                    ui.weak(format!("No variable matches \"{}\".", self.search.trim()));
+                    ui.weak(format!("No {} matches \"{}\".", self.what(), self.search.trim()));
                     if ui.link("Clear the search").clicked() {
                         self.search.clear();
                     }
@@ -1098,7 +1277,7 @@ impl ModuleDialog {
             let selected = self.chosen.iter().filter(|c| **c).count();
             let hidden = selected - on;
             let mut count = if query.is_empty() {
-                format!("{} variables · {selected} selected", self.variables.len())
+                format!("{} {}s · {selected} selected", self.variables.len(), self.what())
             } else {
                 format!("{} of {} shown · {selected} selected", shown.len(), self.variables.len())
             };
@@ -1118,7 +1297,7 @@ impl ModuleDialog {
 
         let chosen: Vec<String> = self.selected().into_iter().map(String::from).collect();
         let chosen: Vec<&str> = chosen.iter().map(String::as_str).collect();
-        if self.group.is_some_and(|g| chosen.contains(&self.groups[g].name.as_str())) {
+        if !self.packed && self.group.is_some_and(|g| chosen.contains(&self.groups[g].name.as_str())) {
             self.group = None;
         }
         ui.add_space(6.0);
@@ -1128,6 +1307,7 @@ impl ModuleDialog {
             match () {
                 _ if two => "2 · Nondetects",
                 _ if ros => "2 · Groups",
+                _ if self.packed => "2 · Points and nondetects",
                 _ => "2 · Groups and nondetects",
             },
         );
@@ -1139,6 +1319,10 @@ impl ModuleDialog {
             let text = format!("{name}: {n} cell{} left out, see Data check above the data.", plural(n));
             ui.colored_label(crate::amber(ui), text);
         }
+        if let Some(unread) = &self.unread {
+            let text = format!("Rows left out: {unread}. See Data check above the data.");
+            ui.add(Label::new(RichText::new(text).color(crate::amber(ui))).wrap());
+        }
         for note in &self.unused_flags {
             ui.add(Label::new(RichText::new(note).color(crate::red(ui))).wrap());
         }
@@ -1146,22 +1330,33 @@ impl ModuleDialog {
             if !two {
                 ui.vertical(|ui| {
                     ui.weak(match () {
+                        _ if self.packed => "Points",
                         _ if anova => "Group column (required)",
                         _ if ros => "Impute each group on its own",
                         _ => "Split by group",
                     });
                     let none = if ros {
                         "No groups: all the values together"
+                    } else if self.packed {
+                        "All the points together"
                     } else {
                         "No groups: one result per variable"
                     };
-                    let text = self.group.map_or(none, |g| &self.groups[g].description);
+                    let across =
+                        format!("ANOVA compares the {} points", self.groups.first().map_or(0, |g| g.groups));
+                    let describe = |group: &GroupColumn| match self.packed && anova {
+                        true => across.clone(),
+                        false => group.description.clone(),
+                    };
+                    let text = self.group.map_or(none.to_string(), |g| describe(&self.groups[g]));
                     ComboBox::from_id_salt("group").width(280.0).selected_text(text).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.group, None, none);
+                        if !(self.packed && anova) {
+                            ui.selectable_value(&mut self.group, None, none);
+                        }
                         let mut numbers_shown = false;
                         for (i, group) in self.groups.iter().enumerate() {
                             // A variable being computed cannot split itself.
-                            if chosen.contains(&group.name.as_str()) {
+                            if !self.packed && chosen.contains(&group.name.as_str()) {
                                 continue;
                             }
                             if group.numeric && !numbers_shown {
@@ -1169,7 +1364,7 @@ impl ModuleDialog {
                                 ui.separator();
                                 ui.weak("Columns of numbers");
                             }
-                            if ui.selectable_value(&mut self.group, Some(i), &group.description).clicked() {
+                            if ui.selectable_value(&mut self.group, Some(i), describe(group)).clicked() {
                                 self.problems.group = None;
                             }
                         }
@@ -1201,7 +1396,9 @@ impl ModuleDialog {
             }
         });
 
-        if self.analysis.is_trend() {
+        if self.analysis.is_trend() && self.packed {
+            ui.weak("Times: the values in the order they are written, as ProUCL's index.");
+        } else if self.analysis.is_trend() {
             if self.time.is_some_and(|t| self.chosen[t]) {
                 self.time = None;
             }
@@ -1341,16 +1538,27 @@ fn field(ui: &mut Ui, spec: &Field, text: &mut String, problem_text: &mut Option
 /// What to compute, one item per result in the order of the index (variable by variable, then
 /// group): a series, the groups of a variable (ANOVA) or a pair of samples (two-sample tests).
 pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, String> {
+    let rows: Vec<Series> = match choices.packed {
+        true => table.packed_rows().into_iter().filter_map(|(_, s)| s.ok()).collect(),
+        false => Vec::new(),
+    };
+    let read_packed = |variable: &str, by_point: bool| {
+        let own = rows.iter().filter(|s| s.parameter == variable).cloned();
+        if by_point { own.collect() } else { pooled(own, "").into_iter().collect::<Vec<_>>() }
+    };
     let read = |variable: &str, group: Option<String>| {
         let status = choices.use_nondetects.then(|| table.status_column(variable)).flatten();
-        let selection = Selection {
+        let selection = |group| Selection {
             value_columns: vec![variable.to_string()],
             group_column: group,
             nd_flag_columns: status.into_iter().map(String::from).collect(),
             time_column: choices.time.clone(),
             ..Selection::default()
         };
-        let mut series = table.series(&selection).map_err(|e| e.0)?;
+        let mut series = match choices.packed {
+            true => read_packed(variable, group.is_some()),
+            false => table.series(&selection(group)).map_err(|e| e.0)?,
+        };
         if !choices.use_nondetects {
             // The values written "<0.5" too, as the ones of the D_ columns.
             series.iter_mut().flat_map(|s| &mut s.observations).for_each(|o| o.nondetect = false);
@@ -1371,8 +1579,8 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
         Some(Samples::Groups { variable, column, first, second }) => {
             let groups = read(variable, Some(column.clone()))?;
             let pick = |g: &str| {
-                let found = groups.iter().find(|s| s.point == g).cloned();
-                found
+                let found = groups.iter().filter(|s| s.point == g).cloned();
+                pooled(found, g)
                     .map(|s| sample(s, format!("{variable} · {g}")))
                     .ok_or(format!("group {g} has no values"))
             };
@@ -1400,6 +1608,17 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
     Ok(out)
 }
 
+/// All the observations as one series; None without any series.
+fn pooled(series: impl Iterator<Item = Series>, point: &str) -> Option<Series> {
+    let mut all = series.reduce(|mut all, s| {
+        all.observations.extend(s.observations);
+        (all.missing, all.left_out) = (all.missing + s.missing, all.left_out + s.left_out);
+        all
+    })?;
+    all.point = point.to_string();
+    Some(all)
+}
+
 /// A computation in progress.
 pub struct Job {
     pub name: String,
@@ -1422,14 +1641,15 @@ pub fn start(
     let done = Arc::new(AtomicUsize::new(0));
     let cancel = Arc::new(AtomicBool::new(false));
     let (analysis, focus) = (choices.analysis, choices.focus);
-    let nondetects = if choices.use_nondetects {
-        "as marked in the data: D_ columns and values written with <"
-    } else {
-        "ignored: every value counted as detected"
+    let nondetects = match (choices.use_nondetects, choices.packed) {
+        (true, true) => "as marked in the data: values written with <",
+        (true, false) => "as marked in the data: D_ columns and values written with <",
+        (false, _) => "ignored: every value counted as detected",
     };
     let mut info = vec![("input", source.to_string())];
     info.extend(analysis.info());
     info.push(("nondetects", nondetects.to_string()));
+    info.extend(choices.unread.clone().map(|rows| ("rows left out", rows)));
     if digits != 6 {
         info.push(("numbers", format!("full precision, {digits} significant digits")));
     }
@@ -1448,12 +1668,19 @@ pub fn start(
             // A fault in one series is reported there; the others still get their result.
             let outcome = catch_unwind(AssertUnwindSafe(|| analysis.report(&s, &source, focus)))
                 .unwrap_or_else(|_| Err("internal error while computing: please report it".into()));
-            items.push(Item { name, outcome });
+            let identification = match &s {
+                Work::One(s) => openucl_report::identification(s),
+                Work::Groups(_) | Work::Pair(..) => vec![name.clone()],
+            };
+            items.push(Item { name, identification, outcome });
             progress.fetch_add(1, Ordering::Relaxed);
             ctx.request_repaint();
         }
         let module = analysis.title(focus);
-        let results = Results { module, info, header: analysis.header(), items, shown: 0 };
+        // Several results open on their summary.
+        let shown = (items.len() == 1).then_some(0);
+        let (header, view) = (analysis.header(), View::default());
+        let results = Results { module, info, header, items, shown, view };
         let _ = sender.send(Some(results));
         ctx.request_repaint();
     });
@@ -1490,14 +1717,14 @@ mod tests {
         assert_eq!(found[0].values, 11);
         assert_eq!(found[0].nondetects().as_deref(), Some("3, from column D_Zn"));
         assert_eq!(found[1].nondetects(), None);
-        assert!(DataCheck::new(&table()).notes.is_empty());
+        assert!(DataCheck::new(&table(), false).notes.is_empty());
     }
 
     #[test]
     fn the_ros_dialog_shows_the_columns_before_adding_them() {
         let table = table();
         let analysis = Analysis::Ros(Model::Lognormal);
-        let mut dialog = ModuleDialog::new(0, "a.csv", &table, true, analysis, Focus::All);
+        let mut dialog = ModuleDialog::new(0, "a.csv", &table, false, true, analysis, Focus::All);
         let names: Vec<&str> = dialog.variables.iter().map(|v| v.name.as_str()).collect();
         assert_eq!(names, ["Zn"], "only the variables with nondetects");
         let ctx = Context::default();
@@ -1545,6 +1772,8 @@ mod tests {
     #[test]
     fn the_index_goes_variable_by_variable_then_group() {
         let choices = Choices {
+            packed: false,
+            unread: None,
             variables: vec!["Zn".into(), "Cu".into()],
             group: Some("Zone".into()),
             use_nondetects: true,
@@ -1571,7 +1800,7 @@ mod tests {
             table.rows[row][0] = Cell::Text(text.into());
         }
         table.rows[5][1] = Cell::Empty;
-        let check = DataCheck::new(&table);
+        let check = DataCheck::new(&table, false);
         assert_eq!((check.left_out, check.notes.len()), (2, 4), "{:?}", check.notes);
         let marks: Vec<Option<Mark>> = (0..7).map(|r| check.mark(&table, r, 0).map(|m| m.0)).collect();
         let (nd, out) = (Some(Mark::Nondetect), Some(Mark::LeftOut));
@@ -1580,6 +1809,8 @@ mod tests {
         assert_eq!(variables(&table)[0].nondetects().as_deref(), Some("5 (1 with <, 4 from D_Zn)"));
 
         let mut choices = Choices {
+            packed: false,
+            unread: None,
             variables: vec!["Zn".into()],
             group: None,
             use_nondetects: true,
@@ -1600,6 +1831,8 @@ mod tests {
     #[test]
     fn full_precision_gives_ten_digits_and_says_so() {
         let choices = Choices {
+            packed: false,
+            unread: None,
             variables: vec!["Cu".into()],
             group: None,
             use_nondetects: false,
@@ -1632,7 +1865,7 @@ mod tests {
     #[test]
     fn anova_takes_all_the_groups_of_a_variable_and_requires_the_group_column() {
         let anova = Analysis::Anova { test: Pick::KruskalWallis };
-        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, anova, Focus::All);
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, anova, Focus::All);
         dialog.chosen[0] = true;
         assert!(dialog.check().is_none());
         assert!(dialog.problems.group.is_some(), "the group column is required");
@@ -1650,7 +1883,7 @@ mod tests {
     #[test]
     fn two_samples_say_what_is_missing_and_compare_two_groups() {
         let test = Analysis::TwoSample { test: Pick::Wmw, alternative: Alternative::Greater, alpha: 0.05 };
-        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, test, Focus::All);
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, test, Focus::All);
         assert!(dialog.check().is_none());
         assert_eq!(dialog.problems.samples, Some("Choose sample 1."));
         dialog.two.first = Some(0);
@@ -1679,7 +1912,7 @@ mod tests {
     #[test]
     fn the_trend_reads_the_time_column() {
         let trend = Analysis::Trend { test: Pick::TheilSen, alpha: 0.05 };
-        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, trend, Focus::All);
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, trend, Focus::All);
         dialog.chosen[0] = true;
         dialog.time = Some(1);
         let choices = dialog.check().expect("complete");
@@ -1692,6 +1925,8 @@ mod tests {
     #[test]
     fn the_background_job_returns_one_item_per_series_and_counts_them() {
         let choices = Choices {
+            packed: false,
+            unread: None,
             variables: vec!["Zn".into(), "Cu".into()],
             group: Some("Zone".into()),
             use_nondetects: true,
@@ -1714,7 +1949,7 @@ mod tests {
     #[test]
     fn options_accept_a_decimal_comma_and_refuse_nonsense() {
         let ucl = Analysis::Ucl(UclOptions::default());
-        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, ucl, Focus::All);
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, ucl, Focus::All);
         assert!(dialog.check().is_none(), "no variable ticked");
         dialog.chosen[0] = true;
         dialog.fields[0] = "0,9".into();
@@ -1733,7 +1968,7 @@ mod tests {
     #[test]
     fn the_btv_options_are_coverage_and_future_observations() {
         let btv = Analysis::Btv(BtvOptions::default());
-        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, btv, Focus::Gamma);
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, btv, Focus::Gamma);
         dialog.chosen[0] = true;
         assert_eq!(dialog.fields, ["0.95", "0.95", "1"]);
         assert_eq!(dialog.document_name(), "BTV · Gamma · Zn · t.xls");
@@ -1749,21 +1984,21 @@ mod tests {
     #[test]
     fn statistics_goodness_of_fit_and_outliers_offer_their_own_options() {
         let stats = Analysis::Stats { log: true };
-        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, stats, Focus::All);
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, false, stats, Focus::All);
         dialog.chosen[0] = true;
         assert!(dialog.fields.is_empty());
         assert_eq!(dialog.document_name(), "Stats · Log · Zn · t.xls");
         assert!(matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Stats { log: true })));
 
         let gof = Analysis::Gof { alpha: 0.05 };
-        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, gof, Focus::Gamma);
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, gof, Focus::Gamma);
         dialog.chosen[0] = true;
         assert_eq!(dialog.fields, ["0.95"]);
         dialog.fields[0] = "0.90".into();
         assert!(matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Gof { alpha }) if alpha == 0.1));
 
         let outliers = Analysis::Outliers { max: 1, half_dl: true };
-        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), true, outliers, Focus::All);
+        let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, outliers, Focus::All);
         dialog.chosen[0] = true;
         assert_eq!(dialog.document_name(), "Outliers · DL/2 · Zn · t.xls");
         for wrong in ["0", "11", "two"] {

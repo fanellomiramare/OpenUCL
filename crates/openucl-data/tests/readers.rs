@@ -252,3 +252,33 @@ fn a_table_can_be_edited_and_stays_rectangular() {
     t.remove_columns(0..5);
     assert_eq!((t.columns.len(), t.rows.len()), (0, 0));
 }
+
+#[test]
+fn a_packed_file_is_recognised_and_read_as_the_command_line_reads_it() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo-packed.csv");
+    let t = packed::read_table(&demo).unwrap();
+    assert!(t.is_packed() && t.may_be_packed());
+    let rows: Vec<Series> = t.packed_rows().into_iter().map(|(_, s)| s.unwrap()).collect();
+    let read = packed::read(&demo, PackedOptions::default()).unwrap();
+    assert_eq!(rows, read.collect::<Result<Vec<_>, _>>().unwrap());
+
+    // Names stay as written; a bad row does not stop the others; blank rows do not count.
+    let text = "point;parameter;values\n1.10;007;\"1,5;<2;1E31;4\"\n;;\n1.1;007;\"1;6.2 J;3\"\n1.1;TCE;8\n";
+    let t = packed::read_table(&file("names.csv", text.as_bytes())).unwrap();
+    let rows = t.packed_rows();
+    assert_eq!(rows.iter().map(|(row, _)| *row).collect::<Vec<_>>(), [0, 2, 3]);
+    let first = rows[0].1.as_ref().unwrap();
+    assert_eq!((first.point.as_str(), first.parameter.as_str()), ("1.10", "007"));
+    assert_eq!((&first.observations[..], first.left_out), (&[d(1.5), nd(2.0), d(4.0)][..], 1));
+    assert_eq!(rows[1].1.as_ref().unwrap_err(), "'6.2 J' is not a valid number");
+    assert_eq!(rows[2].1.as_ref().unwrap().observations, [d(8.0)]);
+    assert_eq!(packed::nondetect_ranges("1,5;<2;1E31;<4"), [4..6, 12..14]);
+
+    // Without a header the first series is not lost.
+    let t = packed::read_table(&file("bare.csv", b"A;Zn;\"1;2;3\"\nB;Zn;\"4;5\"\n")).unwrap();
+    assert_eq!(t.packed_rows().len(), 2);
+
+    // Ordinary data are not packed, whatever the names of their columns.
+    let t = packed::read_table(&file("long.csv", b"Well;Zone;Zn\nA;B, C;1,5\nA;B;<2\n")).unwrap();
+    assert!(!t.is_packed() && !t.may_be_packed());
+}

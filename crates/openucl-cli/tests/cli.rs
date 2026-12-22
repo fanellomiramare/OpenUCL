@@ -89,6 +89,22 @@ fn bundle_holds_every_sheet_of_the_last_run() {
 }
 
 #[test]
+fn the_workbook_of_the_window_is_written_on_request() {
+    let folder = Folder::new("workbook");
+    let input = folder.file("wells.csv", PACKED);
+    let out = folder.0.join("out").display().to_string();
+    let path = folder.0.join("out/wells_ucl_results.xlsx");
+    assert_eq!(run(&["ucl", &input, "-o", &out]).0, 0);
+    assert!(!path.exists(), "only when asked");
+    let (code, output, errors) = run(&["ucl", &input, "-o", &out, "--workbook"]);
+    assert_eq!(code, 0, "{errors}");
+    assert!(output.contains("wells_ucl_results.xlsx") || errors.contains("wells_ucl_results.xlsx"));
+    let workbook = calamine::open_workbook_auto(path).unwrap();
+    // The summary, and a sheet for every series, also the one without a result.
+    assert_eq!(workbook.sheet_names().len(), 4, "{:?}", workbook.sheet_names());
+}
+
+#[test]
 fn two_samples_from_files_groups_or_columns_agree() {
     let folder = Folder::new("two");
     let a = folder.file("a.csv", "point;parameter;values\nA;Zn;\"1.5;2.2;2.9\"\n");
@@ -224,6 +240,8 @@ fn errors_have_their_exit_code() {
         &["ucl", &input, "--alpha"],
         &["ucl", &input, "--cs", "3"],
         &["ucl", &input, "--bundle"],
+        &["ucl", &input, "--workbook"],
+        &["summary", &input, "--workbook"],
         &["ucl", &input, "--nd-flag-value", "0"],
         &["test1", &input],
         &["test2", &input],

@@ -11,7 +11,7 @@ mod results;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::*;
-use openucl_data::{Imputed, Model, Table, TableOptions};
+use openucl_data::{Imputed, Model, Table, packed};
 
 use analysis::{Analysis, Answer, Job, ModuleDialog};
 use document::{Content, Document, base_name, unique_name};
@@ -150,7 +150,7 @@ impl App {
             }
         };
         if names.is_empty() {
-            return match Table::read(&path, &TableOptions::default()) {
+            return match packed::read_table(&path) {
                 Ok(table) => self.add(&path, None, table),
                 Err(e) => self.fail("Cannot open the file", e.0),
             };
@@ -185,9 +185,14 @@ impl App {
         if table.rows.is_empty() {
             self.fail("No data", format!("{name} has no rows of data under the header."));
         }
-        self.log(false, format!("{name} opened: {}, from {}", size(&table), path.display()));
+        let opened = format!("{name} opened: {}, from {}", size(&table), path.display());
         let content = Content::Data(table);
         let document = Document::new(name, Some(path.to_path_buf()), sheet, content, false);
+        let layout = document.check.packed.as_ref();
+        self.log(
+            false,
+            opened + &layout.map_or(String::new(), |p| format!(", read as one series per row ({p})")),
+        );
         if !document.check.notes.is_empty() {
             let text = format!("{}: {}, listed above the data", document.name, document.check.title());
             self.log(true, text);
@@ -372,9 +377,18 @@ impl App {
             return self.fail("No data selected", text);
         };
         let name = &self.documents[index].name;
-        let dialog = ModuleDialog::new(index, name, table, nondetects, analysis, focus);
+        let packed = self.documents[index].packed;
+        if packed && matches!(analysis, Analysis::Ros(_)) {
+            let text = format!(
+                "{name} holds one series per row. Imputed nondetects are written beside each value, so they need \
+                 a table with one observation per row."
+            );
+            return self.fail("Not for this layout", text);
+        }
+        let dialog = ModuleDialog::new(index, name, table, packed, nondetects, analysis, focus);
         if !dialog.has_variables() {
             let missing = match analysis {
+                _ if packed => "has no series that can be read: see Data check above the data.",
                 Analysis::Ros(_) => "has no nondetects to impute (no D_ columns, no values written with <).",
                 _ => "has no column of numbers to compute.",
             };
@@ -1171,12 +1185,13 @@ mod tests {
             texts.collect()
         }
 
-        /// Clicks the last text drawn that starts so: the one on top.
+        /// Clicks the last text drawn that is, or at least starts, so: the one on top.
         fn click(&mut self, text: &str) {
             // A second apart, or two clicks would be a double click.
             self.time += 1.0;
             let shown = self.frame(vec![]);
-            let found = shown.iter().rev().find(|(t, _)| t.starts_with(text));
+            let exact = shown.iter().rev().find(|(t, _)| t == text);
+            let found = exact.or_else(|| shown.iter().rev().find(|(t, _)| t.starts_with(text)));
             let pos = found.unwrap_or_else(|| panic!("no {text} in {shown:?}")).1 + vec2(4.0, 5.0);
             let event = |pressed| Event::PointerButton {
                 pos,
@@ -1224,6 +1239,137 @@ mod tests {
         screen.click("Undo");
         assert_eq!(screen.app.documents[0].table(), Some(&table));
         assert!(!screen.app.documents[0].modified);
+    }
+
+    /// Three wells, two parameters, and one row to correct.
+    const PACKED: &str = "point;parameter;values\n\
+        1.10;TCE;\"0.5;1.2;0.8;<0.5;2.1;3.3;1.9;2.4\"\n\
+        1.1;TCE;\"<0.5;0.9;1.4;2.2;1.1;0.7;1.8\"\n\
+        W3;TCE;\"3.1;2.5;4.8;6.2 J;1.7;2.9;3.8;5.1\"\n\
+        1.10;PCE;\"4.0;4.5;5.1;4.2;3.8;4.9\"\n\
+        1.1;PCE;\"<0.7;0.9;1.4;1.1;0.8;1.6\"\n\
+        W3;PCE;\"12.0;15.5\"\n";
+
+    fn open_packed(file: &str) -> Screen {
+        let path = std::env::temp_dir().join(format!("openucl-{}-{file}", std::process::id()));
+        std::fs::write(&path, PACKED).unwrap();
+        let mut screen = Screen { ctx: Context::default(), time: 0.0, app: App::default() };
+        screen.app.open(path.clone());
+        std::fs::remove_file(path).unwrap();
+        screen.frame(vec![]);
+        screen
+    }
+
+    fn wait(screen: &mut Screen, documents: usize) {
+        for _ in 0..500 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            screen.frame(vec![]);
+            if screen.app.documents.len() == documents {
+                return;
+            }
+        }
+        panic!("no result: {:?}", screen.app.log.last().map(|l| &l.text));
+    }
+
+    #[test]
+    fn a_packed_file_is_computed_and_summarised() {
+        let mut screen = open_packed("batch.csv");
+        let document = &screen.app.documents[0];
+        assert!(document.packed);
+        assert_eq!(document.check.packed.as_deref(), Some("5 series: 3 points, 2 parameters"));
+        assert_eq!(document.check.title(), "Data check: 1 row left out");
+        assert!(document.check.notes[0].contains("Row 3 left out: '6.2 J' is not a valid number"));
+
+        // Every parameter is ticked; the row left out does not stop the others.
+        for text in ["UCLs/EPCs", "With NDs", "All..."] {
+            screen.click(text.trim_end_matches('.'));
+        }
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t.starts_with("Computes 5 results: 2 parameters")), "{shown:?}");
+        assert!(!shown.iter().any(|(t, _)| t == "Nonparametric…"), "the menu is closed: {shown:?}");
+        screen.click("Compute");
+        wait(&mut screen, 2);
+        let names = |screen: &Screen| {
+            let Content::Results(r) = &screen.app.documents[1].content else { panic!("results") };
+            (r.shown, r.items.iter().map(|i| (i.name.clone(), i.outcome.is_ok())).collect::<Vec<_>>())
+        };
+        let (open, items) = names(&screen);
+        assert_eq!(open, None, "opens on the summary");
+        let Content::Results(r) = &screen.app.documents[1].content else { panic!("results") };
+        let left_out = ("rows left out", "1 of 6, not readable: row 3".to_string());
+        assert!(r.info.contains(&left_out), "{:?}", r.info);
+        // Two wells that a number would make one, and a series too short reported in its row.
+        let expected = [
+            ("TCE · 1.10", true),
+            ("TCE · 1.1", true),
+            ("PCE · 1.10", true),
+            ("PCE · 1.1", true),
+            ("PCE · W3", false),
+        ];
+        assert_eq!(items, expected.map(|(n, ok)| (n.to_string(), ok)));
+        let first = |screen: &mut Screen| {
+            let shown = screen.frame(vec![]);
+            let head = shown.iter().find(|(t, _)| t.starts_with("recommended ucl")).expect("the column").1;
+            let below = shown.iter().filter(|(_, p)| p.x > head.x - 4.0 && p.y > head.y + 10.0);
+            let cell = below.filter(|(t, _)| t.parse::<f64>().is_ok());
+            cell.min_by(|a, b| a.1.y.total_cmp(&b.1.y).then(a.1.x.total_cmp(&b.1.x)))
+                .expect("a cell")
+                .0
+                .clone()
+        };
+        assert_eq!(first(&mut screen), "2.26855");
+        screen.click("recommended ucl");
+        assert_eq!(first(&mut screen), "1.38097", "from the smallest");
+        screen.click("recommended ucl");
+        assert_eq!(first(&mut screen), "4.83747", "from the largest");
+        screen.click("No result 1");
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t.starts_with("no result: ")), "{shown:?}");
+        screen.click("All 5");
+        screen.click("4.83747");
+        assert_eq!(names(&screen).0, Some(2), "a click on a row opens its sheet");
+        screen.click("Summary");
+        assert_eq!(names(&screen).0, None);
+
+        // Read as ordinary columns there is nothing to compute, and back.
+        screen.app.selected = Some(0);
+        screen.click("Ordinary columns");
+        assert!(!screen.app.documents[0].packed);
+        screen.click("One series per row");
+        assert!(screen.app.documents[0].packed && !screen.app.documents[0].modified);
+
+        // The row corrected in the grid joins the others.
+        let document = &mut screen.app.documents[0];
+        let corrected = document.change(|table| {
+            table.set(2, 2, "3.1;2.5;4.8;6.2;1.7;2.9;3.8;5.1");
+            Ok(())
+        });
+        assert_eq!(corrected, Ok(()));
+        assert_eq!(document.check.packed.as_deref(), Some("6 series: 3 points, 2 parameters"));
+        assert!(document.check.notes.is_empty());
+    }
+
+    #[test]
+    fn the_points_of_a_packed_file_are_compared() {
+        let mut screen = open_packed("compare.csv");
+        for text in ["Statistical Tests", "Oneway ANOVA", "Classical…"] {
+            screen.click(text);
+        }
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t == "ANOVA compares the 3 points"), "{shown:?}");
+        screen.click("Compute");
+        wait(&mut screen, 2);
+        let Content::Results(r) = &screen.app.documents[1].content else { panic!("results") };
+        assert_eq!(r.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["TCE", "PCE"]);
+        assert!(r.items.iter().all(|i| i.outcome.is_ok()));
+        // Columns of imputed values have no place beside a list of values.
+        screen.app.selected = Some(0);
+        for text in ["Stats/Sample Sizes", "Imputed NDs using ROS Methods", "Lognormal ROS"] {
+            screen.click(text);
+        }
+        assert!(
+            matches!(&screen.app.dialog, Some(Dialog::Error { title, .. }) if title == "Not for this layout")
+        );
     }
 
     #[test]

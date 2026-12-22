@@ -59,6 +59,9 @@ options:
   --out <dir>, -o <dir> write the sheets in <dir>/<command>/ and a summary, as CSV and
                         XLSX, in <dir>
   --bundle              with --out: all the sheets in one file
+  --workbook            with --out: also one Excel workbook, as the window saves it, with a
+                        summary linked to one worksheet per result (not for summary, gof
+                        and ndstats, whose summary is all there is)
   --version, --help
 
 examples:

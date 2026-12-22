@@ -623,6 +623,41 @@ fn data_check(ui: &mut Ui, name: &str, check: &DataCheck) {
     }
 }
 
+/// Whether each row is a series or an observation, when it could be either.
+fn layout_choice(ui: &mut Ui, check: &DataCheck) -> Option<bool> {
+    if !check.may_be_packed {
+        return None;
+    }
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        ui.weak("Read as");
+        for (packed, text) in [(true, "One series per row"), (false, "Ordinary columns")] {
+            let on = check.packed.is_some() == packed;
+            if ui.add(Button::selectable(on, text)).clicked() && !on {
+                chosen = Some(packed);
+            }
+        }
+        ui.weak(check.packed.as_deref().unwrap_or("one observation per row"));
+    });
+    ui.add_space(4.0);
+    chosen
+}
+
+/// The values of a series in one cell, its nondetects in their colour.
+fn series_text(ui: &Ui, text: &str) -> text::LayoutJob {
+    let font = TextStyle::Body.resolve(ui.style());
+    let format = |color| TextFormat::simple(font.clone(), color);
+    let mut job = text::LayoutJob::default();
+    let mut end = 0;
+    for range in openucl_data::packed::nondetect_ranges(text) {
+        job.append(&text[end..range.start], 0.0, format(ui.visuals().text_color()));
+        job.append(&text[range.clone()], 0.0, format(blue(ui)));
+        end = range.end;
+    }
+    job.append(&text[end..], 0.0, format(ui.visuals().text_color()));
+    job
+}
+
 /// The name of the document, its size and origin, with Undo and Redo.
 fn heading(ui: &mut Ui, document: &Document, table: &Table) -> Option<Command> {
     let mut chosen = None;
@@ -711,12 +746,16 @@ pub fn show(ui: &mut Ui, document: &mut Document, active: bool) -> Vec<String> {
 
     let Some(table) = document.table() else { return log };
     let mut command = heading(ui, document, table);
+    let read_as = layout_choice(ui, &document.check);
     data_check(ui, &document.name, &document.check);
     let (undo, redo) = (document.can_undo(), document.can_redo());
     if let Document { content: Content::Data(table), check, grid, name, .. } = document {
         Panel::bottom("grid hint").show_separator_line(false).show(ui, |ui| hint(ui, table, grid));
         let chosen = cells(ui, name, table, check, grid, (undo, redo));
         command = command.or(chosen);
+    }
+    if let Some(packed) = read_as {
+        document.read_as(packed);
     }
     if let Some(command) = command {
         // Back to the grid, which takes the text of a paste.
@@ -854,9 +893,10 @@ fn cells(
                             state.editing.as_mut().filter(|e| e.row == Some(index) && e.column == column);
                         let typing = editing.is_some();
                         let (_, response) = row.col(|ui| {
-                            let color = mark.as_ref().map(|(mark, _)| match mark {
-                                Mark::Nondetect => (pale_blue(ui), blue(ui)),
-                                Mark::LeftOut => (pale_amber(ui), amber(ui)),
+                            let color = mark.as_ref().and_then(|(mark, _)| match mark {
+                                Mark::Nondetect => Some((pale_blue(ui), blue(ui))),
+                                Mark::LeftOut => Some((pale_amber(ui), amber(ui))),
+                                Mark::Series => None,
                             });
                             cell_frame(ui, false, selected && !cursor, color.map(|(fill, _)| fill));
                             if cursor {
@@ -871,10 +911,11 @@ fn cells(
                             if let Some(editing) = editing {
                                 return edit_field(ui, editing);
                             }
-                            let mut text = RichText::new(shown(cell));
-                            if let Some((_, color)) = color {
-                                text = text.color(color);
-                            }
+                            let text: WidgetText = match (color, &mark) {
+                                (Some((_, color)), _) => RichText::new(shown(cell)).color(color).into(),
+                                (None, Some((Mark::Series, _))) => series_text(ui, &shown(cell)).into(),
+                                (None, _) => shown(cell).into(),
+                            };
                             let align = if matches!(cell, Cell::Number(_)) { Align::Max } else { Align::Min };
                             let layout = Layout::left_to_right(Align::Center)
                                 .with_main_align(align)
