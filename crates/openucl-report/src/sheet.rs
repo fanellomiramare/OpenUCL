@@ -32,7 +32,7 @@ pub enum Tone {
     Suggested,
     Failed,
     Passed,
-    /// What ProUCL 5.2 would give instead, in amber.
+    /// In amber: what ProUCL 5.2 would give instead, or a result to look at.
     Notice,
 }
 

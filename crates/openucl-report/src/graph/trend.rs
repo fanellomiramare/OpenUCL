@@ -525,7 +525,7 @@ fn plot(
 }
 
 /// A dashed curve: strokes of 7 and gaps of 5 along it.
-fn dashes(figure: &mut Figure, points: &[Point], stroke: (Ink, f64)) {
+pub(super) fn dashes(figure: &mut Figure, points: &[Point], stroke: (Ink, f64)) {
     let (mut along, mut stretch) = (0.0, Vec::new());
     for pair in points.windows(2) {
         let length = (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]);

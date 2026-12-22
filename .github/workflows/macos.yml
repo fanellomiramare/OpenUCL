@@ -1,0 +1,103 @@
+name: macOS files
+
+# A release comes out with its Windows and Linux files. This adds the macOS ones when GitHub has a free
+# Mac: after each CI run, then every hour, until the latest release has them. Nothing is uploaded, and
+# no more attempts are made, if a test fails on macOS.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or tag to test on macOS, uploading nothing. Empty to try the latest release again
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: macos
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  missing:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.look.outputs.ref }}
+      tag: ${{ steps.look.outputs.tag }}
+      cli: ${{ steps.look.outputs.cli }}
+      gui: ${{ steps.look.outputs.gui }}
+      systems: ${{ steps.look.outputs.systems }}
+    steps:
+      - id: look
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          out() { echo "$1" | tee -a "$GITHUB_OUTPUT"; }
+          arm=aarch64-apple-darwin intel=x86_64-apple-darwin
+          # The two kinds of Mac in turn: when one is short, the other may be free.
+          if (( 10#$(date -u +%H) % 2 )); then os=macos-15-intel first=$intel second=$arm
+          else os=macos-latest first=$arm second=$intel; fi
+          out "systems=[{\"package\":\"osx-universal\",\"os\":\"$os\",\"target\":\"$first\",\"second\":\"$second\"}]"
+          if [ -n "$REF" ]; then
+            out "ref=$REF"; out cli=true; out gui=true
+            exit
+          fi
+          tag=$(gh release view --json tagName --jq .tagName)
+          files=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          published=$(gh release view "$tag" --json publishedAt --jq .publishedAt)
+          # A job without a Mac ends as "cancelled"; "failure" is an error to look at, not to repeat.
+          last=$(gh run list --workflow macos.yml --status failure --created ">=$published" --limit 1 \
+            --json databaseId --jq '.[].databaseId')
+          if [ -n "$last" ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            failed=$(gh api "repos/$GH_REPO/actions/runs/$last/jobs" \
+              --jq '[.jobs[] | select((.name | contains("osx")) and .conclusion == "failure")] | length')
+            if [ "$failed" != 0 ]; then
+              echo "::warning::$tag failed on macOS in run $last: run this workflow by hand to try again."
+              exit
+            fi
+          fi
+          out "ref=$tag"; out "tag=$tag"
+          for part in cli gui; do
+            grep -qx "$part-osx-universal.zip" <<< "$files" || out "$part=true"
+          done
+
+  package:
+    needs: missing
+    if: needs.missing.outputs.cli || needs.missing.outputs.gui
+    uses: ./.github/workflows/package.yml
+    with:
+      ref: ${{ needs.missing.outputs.ref }}
+      systems: ${{ needs.missing.outputs.systems }}
+      cli: ${{ needs.missing.outputs.cli == 'true' }}
+      gui: ${{ needs.missing.outputs.gui == 'true' }}
+
+  # One file can go out while the other still waits for a Mac.
+  upload:
+    needs: [missing, package]
+    if: always() && needs.missing.outputs.tag && needs.package.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-osx-universal'
+          merge-multiple: true
+          path: out/
+      - env:
+          TAG: ${{ needs.missing.outputs.tag }}
+        run: |
+          failed=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" \
+            --jq '[.jobs[] | select((.name | contains("osx")) and .conclusion == "failure")] | length')
+          if [ "$failed" != 0 ]; then echo "A test failed on macOS: nothing is uploaded."; exit; fi
+          for file in out/*.zip; do
+            if [ -e "$file" ]; then gh release upload "$TAG" "$file"; fi
+          done

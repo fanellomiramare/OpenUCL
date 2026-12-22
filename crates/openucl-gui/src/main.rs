@@ -8,7 +8,9 @@ mod document;
 mod fit;
 mod graphs;
 mod grid;
+mod question;
 mod results;
+mod sizes;
 mod trend;
 
 use std::path::{Path, PathBuf};
@@ -23,8 +25,10 @@ use graphs::Graphs;
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_report::graph::{self, Kind, Nondetects};
+use openucl_report::hypothesis::TestOptions;
 use openucl_report::ucl::UclOptions;
 use openucl_report::{Focus, Pick, Source};
+use sizes::Sizes;
 use trend::{First, Trends};
 
 /// The light shade or the dark one, after the theme in use.
@@ -69,10 +73,8 @@ fn count(n: usize) -> String {
     format!("{n} result{}", if n == 1 { "" } else { "s" })
 }
 
-/// A command of a later version: shown, but not active.
-fn later(ui: &mut Ui, name: &str) {
-    ui.add_enabled(false, Button::new(name)).on_disabled_hover_text("Coming in a later version");
-}
+const FIRST_TEST: TestOptions =
+    TestOptions { alpha: 0.05, alternative: Alternative::Greater, difference: 0.0, p0: Some(0.5) };
 
 struct Entry {
     time: String,
@@ -243,7 +245,7 @@ impl App {
             }
             Content::Graphs(_) => return self.export(index, Format::Png),
             // "UCL · Zn · data.xls" → "UCL - Zn - data"
-            Content::Results(_) => {
+            Content::Results(_) | Content::Sizes(_) => {
                 let name = document.name.replace(" · ", " - ");
                 let name =
                     name.strip_suffix(".xls").or(name.strip_suffix(".xlsx")).unwrap_or(&name).to_string();
@@ -268,20 +270,18 @@ impl App {
 
     /// The graph shown, as a picture. The document holds other graphs, so it keeps its name.
     fn export(&mut self, index: usize, first: Format) {
-        let Some(graphs) = self.documents[index].graphs() else { return };
-        let graphs = Content::Graphs(Box::new(graphs.clone()));
-        let Content::Graphs(shown) = &graphs else { return };
+        let Some(picture) = self.documents[index].picture() else { return };
         let mut filters = [("PNG picture, 300 dpi (.png)", "png"), ("SVG drawing (.svg)", "svg")];
         if first == Format::Svg {
             filters.reverse();
         }
-        let name = format!("{}.{}", file_name(&shown.file_stem()), filters[0].1);
+        let name = format!("{}.{}", file_name(&picture.stem), filters[0].1);
         let mut dialog = rfd::FileDialog::new().set_file_name(name);
         for (text, extension) in filters {
             dialog = dialog.add_filter(text, &[extension]);
         }
         if let Some(path) = dialog.save_file() {
-            match document::save(&graphs, None, &path) {
+            match document::save_picture(&picture, &path) {
                 Ok(()) => {
                     // The numbers of a goodness of fit are still to be saved.
                     if matches!(self.documents[index].content, Content::Graphs(_)) {
@@ -376,23 +376,22 @@ impl App {
         Analysis::Outliers { max: self.outlier_max.unwrap_or(1), half_dl }
     }
 
-    /// Form 1 and 95%, as ProUCL; the action level has no default.
+    /// The options of the last test, if any, or Form 1, 95% and P0 = 0.5, as ProUCL; the action
+    /// level has no default.
     fn test1(&self, test: Pick) -> Analysis {
-        match self.one_sample {
-            Some(Analysis::OneSample { alternative, alpha, cs, .. }) => {
-                Analysis::OneSample { test, alternative, alpha, cs }
-            }
-            _ => Analysis::OneSample { test, alternative: Alternative::Greater, alpha: 0.05, cs: None },
-        }
+        let (options, cs) = match self.one_sample {
+            Some(Analysis::OneSample { options, cs, .. }) => (options, cs),
+            _ => (FIRST_TEST, None),
+        };
+        Analysis::OneSample { test, options: question::suited(options, test, false), cs }
     }
 
     fn test2(&self, test: Pick) -> Analysis {
-        match self.two_sample {
-            Some(Analysis::TwoSample { alternative, alpha, .. }) => {
-                Analysis::TwoSample { test, alternative, alpha }
-            }
-            _ => Analysis::TwoSample { test, alternative: Alternative::Greater, alpha: 0.05 },
-        }
+        let options = match self.two_sample {
+            Some(Analysis::TwoSample { options, .. }) => options,
+            _ => FIRST_TEST,
+        };
+        Analysis::TwoSample { test, options: question::suited(options, test, true) }
     }
 
     fn trend(&self, first: First) -> Analysis {
@@ -400,6 +399,24 @@ impl App {
             Some(Analysis::Trend { alpha, .. }) => Analysis::Trend { first, alpha },
             _ => Analysis::Trend { first, alpha: 0.05 },
         }
+    }
+
+    /// The sample sizes, opened on one of their plans: one document for all of them.
+    fn plan(&mut self, goal: usize) {
+        let is_plan = |d: &Document| matches!(d.content, Content::Sizes(_));
+        let index = self.selected.filter(|&i| is_plan(&self.documents[i]));
+        let index = index.or_else(|| self.documents.iter().position(is_plan)).unwrap_or_else(|| {
+            let name = unique_name("Sample sizes", self.documents.iter().map(|d| d.name.as_str()));
+            self.log(false, format!("{name} opened"));
+            // Not modified: the starting values are nothing to save.
+            let content = Content::Sizes(Box::new(Sizes::new()));
+            self.documents.push(Document::new(name, None, None, content, false));
+            self.documents.len() - 1
+        });
+        if let Content::Sizes(sizes) = &mut self.documents[index].content {
+            sizes.open(goal);
+        }
+        self.selected = Some(index);
     }
 
     /// The dialog of a module on the selected data document.
@@ -746,7 +763,32 @@ impl App {
                         }
                     }
                 });
-                later(ui, "DQOs");
+                ui.menu_button("DQOs Based Sample Sizes", |ui| {
+                    // The places in sample_sizes::GOALS.
+                    if ui.button("Estimate Mean").clicked() {
+                        self.plan(0);
+                    }
+                    ui.menu_button("Hypothesis Tests", |ui| {
+                        ui.menu_button("Single Sample Tests", |ui| {
+                            let tests = ["t Test", "Proportion", "Sign Test", "Wilcoxon Signed Rank"];
+                            for (i, name) in tests.into_iter().enumerate() {
+                                if ui.button(name).clicked() {
+                                    self.plan(1 + i);
+                                }
+                            }
+                        });
+                        ui.menu_button("Two Sample Tests", |ui| {
+                            for (i, name) in ["t Test", "Wilcoxon-Mann-Whitney"].into_iter().enumerate() {
+                                if ui.button(name).clicked() {
+                                    self.plan(5 + i);
+                                }
+                            }
+                        });
+                    });
+                    if ui.button("Acceptance Sampling").clicked() {
+                        self.plan(7);
+                    }
+                });
             });
             ui.menu_button("Graphs", |ui| {
                 let kinds = [
@@ -819,6 +861,7 @@ impl App {
                     ui.menu_button("Full (w/o NDs)", |ui| {
                         for (name, test) in [
                             ("t-Test…", Pick::T),
+                            ("Proportion…", Pick::Proportion),
                             ("Sign Test…", Pick::Sign),
                             ("Wilcoxon Signed Rank…", Pick::SignedRank),
                         ] {
@@ -826,17 +869,17 @@ impl App {
                                 self.ask(self.test1(test), Focus::All, false);
                             }
                         }
-                        later(ui, "Proportion");
                     });
                     ui.menu_button("With NDs", |ui| {
-                        for (name, test) in
-                            [("Sign Test…", Pick::Sign), ("Wilcoxon Signed Rank…", Pick::SignedRank)]
-                        {
+                        for (name, test) in [
+                            ("Proportion…", Pick::Proportion),
+                            ("Sign Test…", Pick::Sign),
+                            ("Wilcoxon Signed Rank…", Pick::SignedRank),
+                        ] {
                             if ui.button(name).clicked() {
                                 self.ask(self.test1(test), Focus::All, true);
                             }
                         }
-                        later(ui, "Proportion");
                     });
                 });
                 ui.menu_button("Two Sample Hypothesis", |ui| {
@@ -1229,6 +1272,10 @@ impl App {
                 Some(Document { content: Content::Graphs(graphs), name, .. }) => {
                     graph_action = graphs::show(ui, name, graphs);
                 }
+                Some(Document { content: Content::Sizes(sizes), name, path, modified, .. }) => {
+                    let saved = path.as_ref().map(|p| format!("Saved as {}", p.display()));
+                    graph_action = sizes::show(ui, name, saved.as_deref(), sizes, modified);
+                }
                 Some(document) => {
                     for text in grid::show(ui, document, active) {
                         self.log(false, text);
@@ -1243,8 +1290,8 @@ impl App {
             match (graph_action, self.selected) {
                 (Some(graphs::Action::Export(format)), Some(i)) => self.export(i, format),
                 (Some(graphs::Action::Copy), Some(i)) => {
-                    let Some(graphs) = self.documents[i].graphs() else { return };
-                    match graphs::copy(ui.ctx(), graphs) {
+                    let Some(picture) = self.documents[i].picture() else { return };
+                    match graphs::copy(ui.ctx(), picture) {
                         Ok(()) => self.log(false, "Graph copied: paste it in a report"),
                         Err(e) => self.fail("Not copied", e),
                     }
@@ -1389,6 +1436,32 @@ mod tests {
             self.frame(vec![]);
         }
 
+        /// Types in the field under `label`, or beside it, in place of its text.
+        fn write(&mut self, label: &str, text: &str) {
+            let shown = self.frame(vec![]);
+            let at = shown.iter().rev().find(|(t, _)| t == label).unwrap_or_else(|| panic!("no {label}")).1;
+            let beside = if label.ends_with(" S") { vec2(200.0, 5.0) } else { vec2(20.0, 30.0) };
+            self.time += 1.0;
+            let click = |pressed| Event::PointerButton {
+                pos: at + beside,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![Event::PointerMoved(at + beside)]);
+            self.frame(vec![click(true)]);
+            self.frame(vec![click(false)]);
+            let all = Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            };
+            self.frame(vec![all, Event::Text(text.into())]);
+            self.frame(vec![]);
+        }
+
         /// The window as a picture of the documents.
         fn save(&mut self, name: &str) {
             self.frame(vec![Event::PointerGone]);
@@ -1449,6 +1522,71 @@ mod tests {
         screen.click("Undo");
         assert_eq!(screen.app.documents[0].table(), Some(&table));
         assert!(!screen.app.documents[0].modified);
+    }
+
+    /// The sample sizes: no data, one document for every plan, computed as the fields change.
+    #[test]
+    fn sample_sizes_follow_the_fields() {
+        let mut screen = Screen::new();
+        screen.height = 1400.0;
+        screen.frame(vec![]);
+        let has = |screen: &mut Screen, text: &str| {
+            let shown = screen.frame(vec![]);
+            assert!(shown.iter().any(|(t, _)| t.starts_with(text)), "no {text}: {shown:?}");
+        };
+        for text in
+            ["Stats/Sample Sizes", "DQOs Based Sample Sizes", "Hypothesis Tests", "Single Sample Tests"]
+        {
+            screen.click(text);
+        }
+        screen.click("Proportion");
+        has(&mut screen, "If the true share is 45%, 87 samples");
+        has(&mut screen, "90% asked for: the exact test needs 98");
+        assert!(!screen.app.documents[0].modified, "nothing typed yet");
+        // The table has the same questions: closed, the only ones are those to choose from.
+        screen.click("All three questions");
+        screen.click("Is the share below P0?");
+        has(&mut screen, "If the true share is 15%, 66 samples");
+        assert!(screen.app.documents[0].modified);
+        // A gray region that ends below 0%: said under its field, and no graph.
+        screen.write("Gray region (Δ)", "0.4");
+        has(&mut screen, "Not feasible: P0 − gray region is below 0.");
+        has(&mut screen, "Not computed: Not feasible");
+        assert!(screen.app.documents[0].picture().unwrap().file(Format::Svg).is_err());
+        screen.write("Gray region (Δ)", "0,15");
+        screen.write("Samples you have or can take", "50");
+        has(&mut screen, "With your 50");
+        let svg = screen.app.documents[0].picture().unwrap().file(Format::Svg).unwrap();
+        assert!(String::from_utf8(svg).unwrap().contains("your 50"));
+
+        // Each question of every plan keeps under its own title, in one column.
+        screen.click("Wilcoxon-Mann-Whitney");
+        has(&mut screen, "46 + 46");
+        let shown = screen.frame(vec![]);
+        let at = |text: &str| shown.iter().find(|(t, _)| t == text).unwrap_or_else(|| panic!("no {text}")).1;
+        let order = ["Question", "What you expect", "Accepted risks", "Your number", "Background", "Export"];
+        assert!(order.windows(2).all(|pair| at(pair[0]).y < at(pair[1]).y), "{shown:?}");
+        assert!(order.iter().all(|title| (at(title).x - at("Question").x).abs() < 1.0));
+
+        // The menu goes back to the same document, which kept its values.
+        for text in ["Stats/Sample Sizes", "DQOs Based Sample Sizes", "Acceptance Sampling"] {
+            screen.click(text);
+        }
+        assert_eq!(screen.app.documents.len(), 1);
+        has(&mut screen, "Check 59 items.");
+        let file = std::env::temp_dir().join(format!("openucl-{}-sizes", std::process::id()));
+        for extension in ["txt", "xlsx"] {
+            let file = file.with_extension(extension);
+            document::save(&screen.app.documents[0].content, None, &file).unwrap();
+            let bytes = std::fs::read(&file).unwrap();
+            std::fs::remove_file(&file).unwrap();
+            if extension == "txt" {
+                let text = String::from_utf8(bytes).unwrap();
+                assert_eq!(text.matches("KEY RESULTS").count(), 3, "the plans opened: {text}");
+                assert!(text.contains("66") && text.contains("With your 50"), "{text}");
+            }
+        }
+        assert!(document::save(&screen.app.documents[0].content, None, &file.with_extension("png")).is_err());
     }
 
     /// The titles of the options, each with its own choices under it.
@@ -1601,7 +1739,7 @@ mod tests {
             text.contains("GOODNESS OF FIT BY TREATMENT") && text.contains("fewer than 3 detects"),
             "{text}"
         );
-        assert!(screen.app.documents[1].graphs().unwrap().file(Format::Svg).unwrap().starts_with(b"<svg"));
+        assert!(screen.app.documents[1].picture().unwrap().file(Format::Svg).unwrap().starts_with(b"<svg"));
 
         // GOF Statistics opens on the summary; counted as detected, nothing on the nondetects.
         screen.click("openucl-");
@@ -1654,7 +1792,7 @@ mod tests {
         screen.click("Residuals of the OLS line");
         has(&mut screen, "Normal Q-Q · Shapiro-Wilk p = ");
         screen.click("Dark");
-        let svg = screen.app.documents[1].graphs().unwrap().file(Format::Svg).unwrap();
+        let svg = screen.app.documents[1].picture().unwrap().file(Format::Svg).unwrap();
         assert!(String::from_utf8(svg).unwrap().contains("residuals of the OLS line"));
         screen.click("Summary");
         has(&mut screen, "values in time");
@@ -1736,7 +1874,7 @@ mod tests {
     #[ignore = "writes docs/images from the ProUCL sample files (PROUCL_DATA)"]
     fn docs_pictures_of_the_trends() {
         let export = |screen: &Screen, name: &str| {
-            let file = screen.app.documents[1].graphs().unwrap().file(Format::Png).unwrap();
+            let file = screen.app.documents[1].picture().unwrap().file(Format::Png).unwrap();
             std::fs::write(images().join(name), file).unwrap();
         };
         let mut wells = with_sample("MW-1-8-9.xls");
@@ -1779,6 +1917,45 @@ mod tests {
         export(&well, "trend.png");
         well.click("Residuals of the OLS line");
         export(&well, "trend-residuals.png");
+    }
+
+    /// The sample sizes, which need no file.
+    #[test]
+    #[ignore = "writes docs/images"]
+    fn docs_picture_of_the_sample_sizes() {
+        let mut screen = Screen::new();
+        style(&screen.ctx);
+        screen.ctx.set_pixels_per_point(1.5);
+        screen.ctx.set_theme(Theme::Light);
+        screen.height = 1150.0;
+        screen.frame(vec![]);
+        for text in
+            ["Stats/Sample Sizes", "DQOs Based Sample Sizes", "Hypothesis Tests", "Single Sample Tests"]
+        {
+            screen.click(text);
+        }
+        screen.click("t Test");
+        screen.write("Samples you have or can take", "12");
+        screen.save("window-sample-sizes.png");
+    }
+
+    /// The question of a test, from the menu to the sheet.
+    #[test]
+    #[ignore = "writes docs/images from the ProUCL sample files (PROUCL_DATA)"]
+    fn docs_picture_of_a_test() {
+        let mut screen = with_sample("SuperFund.xls");
+        for text in ["Statistical Tests", "Single Sample Hypothesis", "Full (w/o NDs)", "t-Test…", "Aluminum"]
+        {
+            screen.click(text);
+        }
+        screen.click("Does the mean exceed");
+        screen.write("Action level", "8000");
+        screen.write("Substantial difference S", "1000");
+        screen.save("window-test.png");
+        screen.click("Compute");
+        wait(&mut screen, 2);
+        let shown = screen.frame(vec![]);
+        assert!(shown.iter().any(|(t, _)| t == "Not shown below 9000"), "{shown:?}");
     }
 
     fn images() -> PathBuf {

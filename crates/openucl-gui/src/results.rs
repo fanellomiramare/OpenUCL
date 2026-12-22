@@ -354,7 +354,9 @@ fn sheet(ui: &mut Ui, sheet: &Sheet, item: (&str, usize)) {
         });
     }
     ui.add_space(6.0);
-    sections(ui, &sheet.sections, item, |name| name.starts_with("goodness of fit"));
+    sections(ui, &sheet.sections, item, |name| {
+        name.starts_with("goodness of fit") || name.ends_with("-sample tests")
+    });
 }
 
 /// The tables, closed but for the ones that `open` names.
@@ -377,7 +379,14 @@ pub fn sections(
 /// The key results, as cards.
 pub fn facts(ui: &mut Ui, key: &[Fact]) {
     // As many cards per row as fit: a row wider than the panel would also widen the text below.
-    let per_row = ((ui.available_width() + 8.0) / (CARD + 28.0)).floor().max(1.0) as usize;
+    let fit = |card: f32| ((ui.available_width() + 8.0) / (card + 28.0)).floor().max(1.0) as usize;
+    // Three stay together, a little narrower, rather than one alone under two.
+    let card = if key.len() == 3 && fit(CARD) == 2 && fit(145.0) >= 3 {
+        ((ui.available_width() + 8.0) / 3.0 - 28.5).floor()
+    } else {
+        CARD
+    };
+    let per_row = fit(card);
     // Four in two rows of two, rather than one alone under three.
     let per_row = if (per_row, key.len()) == (3, 4) { 2 } else { per_row };
     for row in key.chunks(per_row) {
@@ -391,7 +400,7 @@ pub fn facts(ui: &mut Ui, key: &[Fact]) {
                     Tone::Plain => (ui.visuals().faint_bg_color, None),
                 };
                 Frame::new().fill(fill).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
-                    ui.set_width(CARD);
+                    ui.set_width(card);
                     ui.vertical(|ui| {
                         let paint = |text: RichText| match color {
                             Some(c) => text.color(c),

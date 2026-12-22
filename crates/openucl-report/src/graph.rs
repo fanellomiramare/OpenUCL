@@ -13,7 +13,9 @@ use openucl_data::Series;
 use crate::figure::{Align, Figure, Ink, Point, Shape};
 use crate::{Focus, VERSION, gof, num};
 
+mod plan;
 mod trend;
+pub use plan::plan;
 pub use trend::{Band, MOST_LINES, MOST_PANELS, TrendLook};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

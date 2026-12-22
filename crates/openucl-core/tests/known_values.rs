@@ -311,3 +311,66 @@ fn shapiro_wilk_as_proucl_matches_its_output() {
         }
     }
 }
+/// SuperFund.xls, one of ProUCL's example files.
+#[rustfmt::skip]
+const ALUMINUM: [f64; 24] = [6280.0, 3830.0, 3900.0, 5130.0, 9310.0, 15300.0, 9730.0, 7840.0, 10400.0, 16200.0, 6350.0, 10700.0, 15400.0, 12500.0, 2850.0, 9040.0, 2700.0, 1710.0, 3430.0, 6790.0, 11600.0, 4110.0, 7230.0, 4610.0];
+#[rustfmt::skip]
+const IRON: [f64; 20] = [4600.0, 4330.0, 13000.0, 4300.0, 11300.0, 18700.0, 10000.0, 8900.0, 12400.0, 18200.0, 7340.0, 10900.0, 14400.0, 11800.0, 4090.0, 15300.0, 6030.0, 3060.0, 4470.0, 9230.0];
+#[rustfmt::skip]
+const THALLIUM: [f64; 24] = [0.0835, 0.068, 0.155, 0.0665, 0.071, 0.427, 0.352, 0.228, 0.068, 0.456, 0.067, 0.0695, 0.07, 0.214, 0.0665, 0.4355, 0.0675, 0.066, 0.067, 0.068, 0.13, 0.068, 0.095, 0.07];
+
+/// Live ProUCL 5.2 on SuperFund.xls (sign, signed-rank with its z, t with S = 1000) and R 4.6.2
+/// (wilcox.test, exact).
+#[test]
+fn two_sided_tests_and_the_substantial_difference() {
+    let two = Alternative::TwoSided;
+    let data = ALUMINUM.map(Observation::detect);
+    close(one_sample::t_test(&ALUMINUM, 8000.0, two).unwrap().p_value, 0.8107444474968);
+    close(one_sample::sign_test(&data, 8000.0, two).unwrap().p_value, 0.5412561893463);
+    let exact = one_sample::signed_rank_test(&data, 8000.0, two).unwrap();
+    assert_eq!(exact.statistic, 134.0);
+    close(exact.p_value, 0.6634435653687);
+    let z = one_sample::signed_rank_approximation(&data, 8000.0, two).unwrap();
+    close(z.statistic, -0.4428571428571);
+    close(z.p_value, 0.6578690681332);
+    let shifted = IRON.map(|v| v + 1000.0);
+    let less = Alternative::Less;
+    let pooled = two_sample::t_test(&ALUMINUM, &shifted, less).unwrap();
+    close(pooled.statistic, -2.066566103554);
+    close(pooled.p_value, 0.02248839524739);
+    close(two_sample::satterthwaite_test(&ALUMINUM, &shifted, less).unwrap().p_value, 0.02395193776689);
+    let iron = IRON.map(Observation::detect);
+    // At the centre of the distribution the correction must not go past it.
+    let same = two_sample::wmw_test(&iron, &iron, two).unwrap();
+    assert_eq!((same.statistic, same.p_value), (0.0, 1.0));
+}
+
+/// The approximate p of live ProUCL 5.2 (aluminum) and of the TG's Table 6-3 (thallium), and R 4.6.2
+/// (binom.test one-sided; twice the smaller tail).
+#[test]
+fn proportion_test() {
+    let two = Alternative::TwoSided;
+    let test = |data: &[f64], cs, p0, side| {
+        let data: Vec<_> = data.iter().copied().map(Observation::detect).collect();
+        one_sample::proportion_test(&data, cs, p0, side).unwrap()
+    };
+    let aluminum = test(&ALUMINUM, 10000.0, 0.1, two);
+    assert_eq!((aluminum.above, aluminum.n), (7, 24));
+    close(aluminum.exact.p_value, 0.01491229387653);
+    close(test(&ALUMINUM, 10000.0, 0.1, Alternative::Greater).exact.p_value, 0.007456146938263);
+    // Printed by live ProUCL (0.0052757) although n P0 is 2.4.
+    assert!((aluminum.approximate.p_value - 0.0052757).abs() < 1e-7);
+    assert!((aluminum.expected - 2.4).abs() < 1e-12);
+    let thallium = test(&THALLIUM, 0.2, 0.1, two);
+    assert_eq!(thallium.above, 6);
+    assert!((thallium.approximate.p_value - 0.0349).abs() < 5e-5);
+    // ProUCL, zinc of Zn-Cu-two-zones-NDs: 51 of 117 above 15.
+    let zinc: Vec<f64> = (0..117).map(|i| if i < 51 { 20.0 } else { 10.0 }).collect();
+    let z = test(&zinc, 15.0, 0.1, Alternative::Greater).approximate;
+    close(z.statistic, 11.95687089641);
+    close(test(&zinc, 15.0, 0.5, two).exact.p_value, 0.1953490594046);
+    close(test(&[1.0, 2.0], 5.0, 0.5, Alternative::Less).exact.p_value, 0.25);
+    let mixed = [Observation::detect(9.0), Observation::nondetect(5.0)];
+    assert_eq!(one_sample::proportion_test(&mixed, 5.0, 0.5, two).unwrap().above, 1);
+    assert!(one_sample::proportion_test(&mixed, 4.0, 0.5, two).is_err(), "<5 may be above 4");
+}

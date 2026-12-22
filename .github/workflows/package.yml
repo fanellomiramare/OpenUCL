@@ -1,0 +1,127 @@
+name: Package
+
+# Tests on every system asked for, and packages exactly what a release ships.
+on:
+  workflow_call:
+    inputs:
+      systems:
+        description: 'JSON list: package, os, target; second (a universal macOS file), gui_target, rustflags'
+        type: string
+        required: true
+      ref:
+        description: What to build; empty for the commit of the run
+        type: string
+        default: ''
+      cli:
+        type: boolean
+        default: true
+      gui:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  cli:
+    if: inputs.cli
+    name: build & test (${{ matrix.package }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add ${{ matrix.target }} ${{ matrix.second }}
+
+      - name: Test
+        run: cargo test --release --locked --workspace --exclude openucl-gui --target ${{ matrix.target }}
+
+      - name: Package
+        run: |
+          mkdir -p out
+          for target in ${{ matrix.target }} ${{ matrix.second }}; do
+            cargo build --release --locked -p openucl-cli --target "$target"
+          done
+          if [ -n "${{ matrix.second }}" ]; then
+            lipo -create -output out/openucl target/{${{ matrix.target }},${{ matrix.second }}}/release/openucl
+          else
+            cp target/${{ matrix.target }}/release/openucl* out/ && rm -f out/*.d out/*.pdb
+          fi
+          cp LICENSE out/
+          bash .github/third-party-licenses.sh ${{ matrix.target }} ${{ matrix.second }} > out/THIRD-PARTY-LICENSES.txt
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" out/RUST-LIBRARY-LICENSES.html
+          out/openucl ucl examples/x-example-packed.csv
+          cd out
+          if [ "$RUNNER_OS" = Windows ]; then 7z a cli-${{ matrix.package }}.zip openucl.exe LICENSE *-LICENSES.*
+          else zip cli-${{ matrix.package }}.zip openucl LICENSE *-LICENSES.*; fi
+
+      - name: Check that the tag is the version of the program
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$(out/openucl --version | tr -d '\r')" = "openucl ${GITHUB_REF_NAME#v}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.package }}
+          path: out/*.zip
+
+  gui:
+    if: inputs.gui
+    name: gui (${{ matrix.package }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add ${{ matrix.gui_target || matrix.target }} ${{ matrix.second }}
+
+      - name: Test
+        run: cargo test --release --locked -p openucl-gui --target ${{ matrix.gui_target || matrix.target }}
+
+      - name: Package
+        run: |
+          mkdir -p out
+          for target in ${{ matrix.gui_target || matrix.target }} ${{ matrix.second }}; do
+            cargo build --release --locked -p openucl-gui --target "$target"
+          done
+          if [ -n "${{ matrix.second }}" ]; then
+            lipo -create -output out/openucl-gui target/{${{ matrix.gui_target || matrix.target }},${{ matrix.second }}}/release/openucl-gui
+          else
+            cp target/${{ matrix.gui_target || matrix.target }}/release/openucl-gui* out/ && rm -f out/*.d out/*.pdb
+          fi
+          cp LICENSE out/
+          PACKAGE=openucl-gui bash .github/third-party-licenses.sh ${{ matrix.gui_target || matrix.target }} ${{ matrix.second }} > out/THIRD-PARTY-LICENSES.txt
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" out/RUST-LIBRARY-LICENSES.html
+          cd out
+          if [ "$RUNNER_OS" = Windows ]; then 7z a gui-${{ matrix.package }}.zip openucl-gui.exe LICENSE *-LICENSES.*
+          else zip gui-${{ matrix.package }}.zip openucl-gui LICENSE *-LICENSES.*; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-${{ matrix.package }}
+          path: out/*.zip

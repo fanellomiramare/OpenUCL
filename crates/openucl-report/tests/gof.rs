@@ -2,6 +2,7 @@
 //! Tests → With NDs → GOF Statistics, Full Precision, on Zn of Zn-Cu-two-zones-NDs.xls.
 
 use openucl_core::Observation;
+use openucl_core::qq::{Distribution, QqPlot};
 use openucl_data::Series;
 use openucl_report::graph::Nondetects::{self, *};
 use openucl_report::{FULL_PRECISION, Focus, Source, gof, set_digits};
@@ -103,6 +104,17 @@ fn every_treatment_as_proucl() {
         }
     }
     set_digits(6);
+}
+
+/// Using Censored Plot → Lognormal, all of Zn: the panel beside ProUCL's graph.
+#[test]
+fn censored_plot_as_proucl() {
+    let plot = QqPlot::censored(&zinc().observations, Distribution::Lognormal, true).unwrap();
+    let largest = plot.x.iter().copied().fold(f64::MIN, f64::max);
+    for (found, printed) in [(plot.slope, 0.774), (plot.intercept, 2.615), (plot.r, 0.946), (largest, 2.554)]
+    {
+        assert!((found - printed).abs() <= 5e-4, "{found} != {printed}");
+    }
 }
 
 #[test]

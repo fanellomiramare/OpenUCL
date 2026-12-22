@@ -196,9 +196,23 @@ impl Graphs {
         }
     }
 
-    /// The graph shown, as a file.
+    pub fn picture(&self) -> Picture {
+        Picture { figure: self.figure().cloned(), dark: self.dark, stem: self.file_stem() }
+    }
+}
+
+/// The graph on the screen, ready to be exported.
+pub struct Picture {
+    /// Or why there is none.
+    pub figure: Result<Figure, String>,
+    pub dark: bool,
+    /// The name of its file, without the extension.
+    pub stem: String,
+}
+
+impl Picture {
     pub fn file(&self, format: Format) -> Result<Vec<u8>, String> {
-        let figure = self.figure()?;
+        let figure = self.figure.as_ref().map_err(String::clone)?;
         if format == Format::Svg {
             Ok(figure.svg(self.dark).into_bytes())
         } else {
@@ -330,7 +344,7 @@ fn color(ink: Ink, opacity: f64, dark: bool) -> Color32 {
 }
 
 /// The figure as in the files, and what is under the mouse.
-fn paint(ui: &mut Ui, figure: &Figure, dark: bool) {
+pub fn paint(ui: &mut Ui, figure: &Figure, dark: bool) {
     let (rect, response) = ui.allocate_exact_size(size(figure), Sense::hover());
     paint_at(&ui.painter_at(rect), rect, figure, dark);
     if let Some(mouse) = response.hover_pos() {
@@ -736,8 +750,8 @@ pub fn png(picture: &ColorImage) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub fn copy(ctx: &Context, graphs: &Graphs) -> Result<(), String> {
-    ctx.copy_image(picture(graphs.figure()?, graphs.dark));
+pub fn copy(ctx: &Context, shown: Picture) -> Result<(), String> {
+    ctx.copy_image(picture(&shown.figure?, shown.dark));
     Ok(())
 }
 
@@ -791,9 +805,9 @@ mod tests {
     #[test]
     fn the_png_is_the_figure_at_300_dpi() {
         let mut graphs = graphs(Kind::QqPlot);
-        assert!(graphs.file(Format::Png).is_err(), "nothing drawn yet");
+        assert!(graphs.picture().file(Format::Png).is_err(), "nothing drawn yet");
         graphs.update(600.0);
-        let bytes = graphs.file(Format::Png).unwrap();
+        let bytes = graphs.picture().file(Format::Png).unwrap();
         let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes)).read_info().unwrap();
         let info = reader.info();
         assert_eq!((info.width, info.pixel_dims.unwrap().xppu), (1875, 11811));
@@ -806,7 +820,7 @@ mod tests {
         let title =
             (40..85).flat_map(|y| (62..400).map(move |x| (x, y))).filter(|&(x, y)| dark(x, y)).count();
         assert!(title > 500, "{title} dark pixels: the texts are missing");
-        let svg = String::from_utf8(graphs.file(Format::Svg).unwrap()).unwrap();
+        let svg = String::from_utf8(graphs.picture().file(Format::Svg).unwrap()).unwrap();
         assert!(svg.starts_with("<svg") && svg.contains("Cu by Zone: normal Q-Q plot"));
     }
 
@@ -837,7 +851,7 @@ mod tests {
             graphs.shown = shown;
             change(&mut graphs);
             graphs.update(760.0);
-            std::fs::write(images.join(name), graphs.file(Format::Png).unwrap()).unwrap();
+            std::fs::write(images.join(name), graphs.picture().file(Format::Png).unwrap()).unwrap();
         };
         // In the index: 0 all the variables, 1 Cu, 4 Zn, 5 and 6 its two zones.
         draw("box-plot.png", Kind::BoxPlot, 4, |g| g.lines[1].push(("Screening level".into(), "60".into())));

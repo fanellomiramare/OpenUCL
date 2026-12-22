@@ -9,9 +9,10 @@ use openucl_report::workbook::{self, Entry};
 
 use crate::analysis::DataCheck;
 use crate::fit::Fit;
-use crate::graphs::Graphs;
+use crate::graphs::{Graphs, Picture};
 use crate::grid::GridState;
 use crate::results::View;
+use crate::sizes::Sizes;
 use crate::trend::Trends;
 
 #[derive(Clone)]
@@ -19,6 +20,8 @@ pub enum Content {
     Data(Table),
     Results(Results),
     Graphs(Box<Graphs>),
+    /// Sample sizes, which need no data.
+    Sizes(Box<Sizes>),
 }
 
 /// What a module computed: one item per variable and group, in the order of the index.
@@ -100,7 +103,7 @@ impl Document {
         let packed = matches!(&content, Content::Data(table) if table.is_packed());
         let check = match &content {
             Content::Data(table) => DataCheck::new(table, packed),
-            Content::Results(_) | Content::Graphs(_) => DataCheck::default(),
+            _ => DataCheck::default(),
         };
         let (grid, undo, redo) = (GridState::default(), Vec::new(), Vec::new());
         Self { name, path, sheet, content, modified, check, packed, grid, undo, redo, written: false }
@@ -178,11 +181,12 @@ impl Document {
         format.is_some_and(|f| f != Format::Xlsx || self.written)
     }
 
-    /// What Export writes: the graphs, or the plots of the goodness of fit and of the trends.
-    pub fn graphs(&self) -> Option<&Graphs> {
+    /// What Export writes: the graph shown, whatever document it is in.
+    pub fn picture(&self) -> Option<Picture> {
         match &self.content {
-            Content::Graphs(graphs) => Some(graphs),
-            Content::Results(results) => results.plots.as_ref().map(|plots| plots.graphs()),
+            Content::Graphs(graphs) => Some(graphs.picture()),
+            Content::Results(results) => results.plots.as_ref().map(|plots| plots.graphs().picture()),
+            Content::Sizes(sizes) => Some(sizes.picture()),
             Content::Data(_) => None,
         }
     }
@@ -190,7 +194,7 @@ impl Document {
     pub fn table(&self) -> Option<&Table> {
         match &self.content {
             Content::Data(table) => Some(table),
-            Content::Results(_) | Content::Graphs(_) => None,
+            _ => None,
         }
     }
 }
@@ -241,7 +245,7 @@ impl Format {
         matches!(
             (self, content),
             (Self::Xlsx | Self::Csv, Content::Data(_))
-                | (Self::Xlsx | Self::Text, Content::Results(_))
+                | (Self::Xlsx | Self::Text, Content::Results(_) | Content::Sizes(_))
                 | (Self::Png | Self::Svg, Content::Graphs(_))
         )
     }
@@ -252,16 +256,18 @@ impl Format {
 pub fn save(content: &Content, sheet: Option<&str>, path: &Path) -> Result<(), String> {
     let allowed = match content {
         Content::Data(_) => "OpenUCL saves data as .xlsx or .csv files: choose one of the two.",
-        Content::Results(_) => "OpenUCL saves results as .xlsx or .txt files: choose one of the two.",
-        Content::Graphs(_) => "OpenUCL saves graphs as .png or .svg files: choose one of the two.",
+        Content::Results(_) | Content::Sizes(_) => {
+            "OpenUCL saves results as .xlsx or .txt files: choose one of the two."
+        }
+        Content::Graphs(_) => PICTURES,
     };
     let format = Format::of(path).filter(|f| f.fits(content)).ok_or(allowed)?;
-    let partial = path.with_extension("openucl-partial");
-    let written = match (format, content) {
-        (Format::Xlsx, Content::Data(table)) => write_xlsx(table, sheet, &partial),
-        (Format::Csv, Content::Data(table)) => {
-            std::fs::write(&partial, csv(table)).map_err(|e| e.to_string())
-        }
+    if let Content::Sizes(sizes) = content {
+        return save(&Content::Results(sizes.results()), sheet, path);
+    }
+    replace(path, |partial| match (format, content) {
+        (Format::Xlsx, Content::Data(table)) => write_xlsx(table, sheet, partial),
+        (Format::Csv, Content::Data(table)) => std::fs::write(partial, csv(table)).map_err(|e| e.to_string()),
         (Format::Xlsx, Content::Results(results)) => {
             let entries: Vec<Entry> = results
                 .items
@@ -271,16 +277,28 @@ pub fn save(content: &Content, sheet: Option<&str>, path: &Path) -> Result<(), S
                     outcome: item.outcome.as_ref().map_err(String::as_str),
                 })
                 .collect();
-            workbook::write(&partial, &results.module, &results.info, results.header, &entries)
+            workbook::write(partial, &results.module, &results.info, results.header, &entries)
                 .map_err(|e| e.to_string())
         }
-        (_, Content::Results(results)) => std::fs::write(&partial, text(results)).map_err(|e| e.to_string()),
+        (_, Content::Results(results)) => std::fs::write(partial, text(results)).map_err(|e| e.to_string()),
         (format, Content::Graphs(graphs)) => {
-            graphs.file(format).and_then(|bytes| std::fs::write(&partial, bytes).map_err(|e| e.to_string()))
+            graphs.picture().file(format).and_then(|b| std::fs::write(partial, b).map_err(|e| e.to_string()))
         }
-        (_, Content::Data(_)) => unreachable!("refused above"),
-    };
-    let result = written.and_then(|()| std::fs::rename(&partial, path).map_err(|e| e.to_string()));
+        (_, Content::Data(_) | Content::Sizes(_)) => unreachable!("refused or saved above"),
+    })
+}
+
+const PICTURES: &str = "OpenUCL saves graphs as .png or .svg files: choose one of the two.";
+
+/// The graph alone; the document it is in stays as it is.
+pub fn save_picture(picture: &Picture, path: &Path) -> Result<(), String> {
+    let format = Format::of(path).filter(|f| matches!(f, Format::Png | Format::Svg)).ok_or(PICTURES)?;
+    replace(path, |partial| std::fs::write(partial, picture.file(format)?).map_err(|e| e.to_string()))
+}
+
+fn replace(path: &Path, write: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    let partial = path.with_extension("openucl-partial");
+    let result = write(&partial).and_then(|()| std::fs::rename(&partial, path).map_err(|e| e.to_string()));
     if result.is_err() {
         let _ = std::fs::remove_file(&partial);
     }

@@ -115,9 +115,9 @@ fn reports() -> Vec<(String, Report)> {
             let report = outliers::report(&s, &source, 1, half_dl).unwrap();
             out.push((format!("Outliers DL/2 {half_dl} nondetects {nondetects}"), report));
         }
-        for alternative in [Alternative::Greater, Alternative::Less] {
-            let options = TestOptions { alpha: 0.05, alternative };
-            for test in [Pick::T, Pick::Sign, Pick::SignedRank] {
+        for alternative in [Alternative::Greater, Alternative::Less, Alternative::TwoSided] {
+            let options = TestOptions { alpha: 0.05, alternative, difference: 0.0, p0: Some(0.1) };
+            for test in [Pick::T, Pick::Sign, Pick::SignedRank, Pick::Proportion] {
                 let report = hypothesis::one_sample(&s, &source, 5.0, options, test).unwrap();
                 out.push((format!("Test1 {test:?} {alternative:?} nondetects {nondetects}"), report));
             }
@@ -152,6 +152,17 @@ fn reports() -> Vec<(String, Report)> {
 fn value(report: &Report, section: &str, label: &str) -> String {
     let section = report.sheet.sections.iter().find(|s| s.name.starts_with(section)).expect(section);
     section.rows.iter().find(|r| r.cells[0] == label).expect(label).cells[1].clone()
+}
+
+/// 0.1 + 0.2 is 0.30000000000000004: the value 0.3 is equal to the reference, not below it.
+#[test]
+fn the_reference_with_a_substantial_difference_is_a_plain_number() {
+    let mut s = series(false);
+    s.observations = [0.3, 0.1, 0.5, 0.2].map(Observation::detect).to_vec();
+    let options = TestOptions { alpha: 0.05, alternative: Alternative::Less, difference: 0.2, p0: None };
+    let source = Source::of_bytes("test".into(), b"test");
+    let report = hypothesis::one_sample(&s, &source, 0.1, options, Pick::Sign).unwrap();
+    assert!(report.sheet.key.iter().any(|f| f.value == "1 / 2"), "{:?}", report.sheet.key);
 }
 
 #[test]
