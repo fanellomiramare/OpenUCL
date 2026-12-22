@@ -434,7 +434,8 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
          says yes by mistake at most {} times out of 100.",
         if two { " from each side" } else { "" },
         if test.approximate() { "about " } else { "" },
-        (100.0 * power + 1e-9).floor(),
+        // Of the chance as written on its card: 88.96% is 89% there, so 89 times here.
+        ((1000.0 * power).round() / 10.0).floor(),
         percent(alpha)
     );
     let exact = exact.map_or(String::new(), |n| n.to_string());
@@ -464,6 +465,10 @@ mod tests {
         let (words, sheet) = texts(GOALS[2], None);
         assert!(words.starts_with("If the true share is 45%, 87 samples make the test say yes 88 times"));
         assert!(sheet.contains(" * Chance to notice it: 88.9% (90% asked for: the exact test needs 98)"));
+
+        let Goal::Test(plan) = GOALS[2] else { panic!("proportion") };
+        let (words, sheet) = texts(Goal::Test(Plan { alternative: Alternative::Less, ..plan }), None);
+        assert!(words.contains("say yes 89 times") && sheet.contains("Chance to notice it: 89%"), "{sheet}");
 
         let (words, sheet) = texts(GOALS[7], Some(40));
         assert!(words.starts_with("Check 59 items. If none is non-conforming, less than 5% of the lot"));
