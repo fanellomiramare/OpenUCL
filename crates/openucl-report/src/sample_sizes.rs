@@ -295,11 +295,11 @@ fn lot(n: usize, mine: Option<usize>, (confidence, share, allowed): (f64, f64, u
         facts.push(Fact::new(label, reached, "confidence reached", enough(mine >= n)));
     }
     let approximate = sizes(allowed).map_or_else(|_| too_many(), |n| n.1.to_string());
-    let detail = "Scheffé-Tukey chi-square";
-    facts.push(Fact::new("ProUCL's approximation", approximate, detail, Tone::Plain));
+    let detail = "Scheffé-Tukey, Technical Guide 8-17";
+    facts.push(Fact::new("Chi-square approximation", approximate, detail, Tone::Plain));
     let mut table = section(
         "if more non-conforming items are allowed",
-        &["Allowed", "Items to check", "ProUCL's approximation"],
+        &["Allowed", "Items to check", "Chi-square approximation"],
     );
     let mut rows = vec![0, 1, 2, 3, 5, allowed];
     rows.sort_unstable();
@@ -417,7 +417,7 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
         Alternative::TwoSided => format!("{up} or {down}"),
     };
     let truth = match () {
-        () if share && two_sided => {
+        () if share && plan.ends().len() == 2 => {
             format!("is {} points away from {}%", percent(delta), percent(p0))
         }
         () if share => format!("is {}%", percent(plan.ends()[0])),
@@ -438,6 +438,15 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
         ((1000.0 * power).round() / 10.0).floor(),
         percent(alpha)
     );
+    let words = match plan.ends()[..] {
+        [end] if share && two_sided => {
+            let far = if end > p0 { "below" } else { "above" };
+            format!(
+                "{words} On the other side there is nothing to plan for: a share that far {far} P0 cannot be."
+            )
+        }
+        _ => words,
+    };
     let exact = exact.map_or(String::new(), |n| n.to_string());
     Parts { words, facts, sections, cells: [chance(power), exact] }
 }
@@ -469,6 +478,11 @@ mod tests {
         let Goal::Test(plan) = GOALS[2] else { panic!("proportion") };
         let (words, sheet) = texts(Goal::Test(Plan { alternative: Alternative::Less, ..plan }), None);
         assert!(words.contains("say yes 89 times") && sheet.contains("Chance to notice it: 89%"), "{sheet}");
+
+        let far = Plan { alternative: Alternative::TwoSided, delta: 0.4, ..plan };
+        let (words, sheet) = texts(Goal::Test(far), None);
+        assert!(words.starts_with("If the true share is 70%") && words.ends_with("below P0 cannot be."));
+        assert!(sheet.contains("Is the share below P0?          not feasible"), "{sheet}");
 
         let (words, sheet) = texts(GOALS[7], Some(40));
         assert!(words.starts_with("Check 59 items. If none is non-conforming, less than 5% of the lot"));

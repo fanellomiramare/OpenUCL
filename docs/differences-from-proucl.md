@@ -369,8 +369,8 @@ slope](#results).
 ## Differences in the sample sizes
 
 Stats/Sample Sizes → DQOs Based Sample Sizes. The main number comes from the formulas of the Technical Guide (chapter 8), as
-in ProUCL. All the worked examples of the two guides give the same numbers here. On the live program only Estimate Mean
-has been compared so far.
+in ProUCL. All the worked examples of the two guides give the same numbers here, and so do the eight plans on the live
+program, except for one approximation (below).
 
 - **One document for the eight menu entries**, with no dialog: every change is computed at once
   ([example](graphs.md#sample-sizes)).
@@ -383,12 +383,14 @@ has been compared so far.
   was asked for: with whole counts it goes up and down as samples are added, so a smaller size can reach it by luck.
 - **The chances of the Wilcoxon tests are approximate**, and marked "≈": those of the t-test with 16% fewer samples, the
   allowance that the Technical Guide makes.
-- **Plans that cannot be are refused.** When P0 plus or minus the gray region is not between 0 and 1 there is no such
-  share to notice, and OpenUCL says so.
+- **Plans that cannot be.** When P0 plus or minus the gray region is not between 0 and 1 there is no such share to
+  notice. As ProUCL, OpenUCL does not compute that side, and plans a two-sided test for the other one (P0 = 0.3, gray
+  region 0.4: 13 samples); it also says why.
 - **Noether's number for the Wilcoxon-Mann-Whitney test** is the one of the formula. MARSSIM asks to raise it by 20%:
   that is left to the user, as the sheet says.
-- **Acceptance sampling** gives the exact binomial size first, and the chi-square approximation beside it: 93 and 94
-  items when 1 non-conforming item is allowed (95% confidence, 5% of the lot).
+- **Acceptance sampling, chi-square approximation**: with 1 non-conforming item allowed (95% confidence, 5% of the lot)
+  the formula of the Technical Guide (8-17) gives 93.005, so 94 items; ProUCL prints 93. The exact binomial size,
+  which is the one to use, is 93 in both.
 
 The User Guide (2.3) calls the input of the two Wilcoxon plans the standard deviation "of the test statistic". It is the standard
 deviation of the data, as ProUCL's own dialog says.
@@ -444,6 +446,8 @@ not have them.
   ([numbers](#wilcoxon-mann-whitney-test-form-2-and-two-sided)).
 - **Two-sided Wilcoxon signed-rank, sign of z**: z is printed positive also when T+ is below its mean. Aluminum
   against 8000: T+ = 134, mean 150, z printed 0.4428571 instead of −0.4428571. The p-value is right.
+- **Sample size for acceptance sampling**: the chi-square approximation can be one item lower than its own formula
+  ([numbers](#differences-in-the-sample-sizes)).
 - **Outlier tests with DL/2**: "Number Detects" counts the nondetects too (67 and 50
   for Zn by Zone, instead of 51 and 46).
 - **Goodness of fit with nondetects**: the four Anderson-Darling rows have a statistic
@@ -487,7 +491,8 @@ not have them.
   variable and pressing OK closes ProUCL (unhandled .NET exception).
 - **Two modules, one name**: the classical and the nonparametric ANOVA both produce
   ANOVACLASS.xls; Mann-Kendall and Theil-Sen both "Trend Test.gst"; the two time series
-  plots both "Time Series.gst". Other document names follow no common scheme.
+  plots both "Time Series.gst"; the sample sizes for the two-sample t, the Wilcoxon-Mann-Whitney test and acceptance
+  sampling all SizeSStTest.xls, the name of the one-sample t. Other document names follow no common scheme.
 - **Menus change with the data**: General Statistics and other menus
   have a "Full (w/o NDs) / With NDs" level only when the active sheet has `D_` columns, so
   the same command has two paths.

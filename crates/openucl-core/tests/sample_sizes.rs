@@ -43,7 +43,7 @@ fn sizes_of_the_guides() {
     assert_eq!([(5.0, 10.0), (10.0, 25.0)].map(|(e, sd)| mean_size(0.95, sd, e).unwrap()), [18, 26]);
 }
 
-/// Another plan for every test: from the formulas in R.
+/// Another plan for every test: from the formulas in R, and the same on live ProUCL 5.2.
 #[test]
 fn sizes_of_another_plan() {
     let sizes = |test| [Greater, TwoSided].map(|side| plan(test, side, (0.025, 0.2), 4.0, 1.5));
@@ -118,7 +118,9 @@ fn margins_and_impossible_plans() {
     let far = plan(Test::Proportion, Less, (0.025, 0.2), 0.0, 0.4);
     assert!(far.size().unwrap_err().to_string().contains("below 0"));
     assert_eq!(Plan { alternative: Greater, ..far }.size().unwrap(), 11);
-    assert!(Plan { alternative: TwoSided, ..far }.size().is_err());
+    // One side cannot be: live ProUCL plans for the other one.
+    assert_eq!(Plan { alternative: TwoSided, ..far }.size().unwrap(), 13);
+    assert!(Plan { alternative: TwoSided, delta: 0.8, ..far }.size().is_err());
     assert!(Plan { sd: 0.0, ..first(Test::T, Greater) }.size().is_err());
     assert!(Plan { delta: 1e-9, ..first(Test::T, Greater) }.size().is_err());
     assert!(Plan { delta: f64::NAN, ..first(Test::T, Greater) }.size().is_err());

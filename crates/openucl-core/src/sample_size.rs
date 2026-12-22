@@ -79,13 +79,15 @@ impl Plan {
         if !(self.p0 > 0.0 && self.p0 < 1.0) {
             return err("P0 must be between 0 and 1.");
         }
-        for end in self.ends() {
-            if !(0.0..=1.0).contains(&end) {
-                let (sign, side) = if end < 0.0 { ('−', "below 0") } else { ('+', "above 1") };
-                return err(format!("Not feasible: P0 {sign} gray region is {side}."));
-            }
+        if !self.ends().is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let (sign, side) = match self.alternative {
+            Alternative::Less => ('−', "below 0"),
+            Alternative::Greater => ('+', "above 1"),
+            Alternative::TwoSided => ('±', "below 0 and above 1"),
+        };
+        err(format!("Not feasible: P0 {sign} gray region is {side}."))
     }
 
     /// The value of the null hypothesis: P0, or no difference.
@@ -93,14 +95,17 @@ impl Plan {
         if self.test == Test::Proportion { self.p0 } else { 0.0 }
     }
 
-    /// The far ends of the gray region, on the sides that the test looks at.
+    /// The far ends of the gray region, on the sides that the test looks at. Not a share below 0 or
+    /// above 1, which cannot be: a two-sided test is then planned for the other side, as ProUCL does.
     pub fn ends(&self) -> Vec<f64> {
         let (low, high) = (self.null() - self.delta, self.null() + self.delta);
-        match self.alternative {
+        let mut ends = match self.alternative {
             Alternative::Less => vec![low],
             Alternative::Greater => vec![high],
             Alternative::TwoSided => vec![low, high],
-        }
+        };
+        ends.retain(|end| self.test != Test::Proportion || (0.0..=1.0).contains(end));
+        ends
     }
 
     /// Alpha for each side that the test looks at.

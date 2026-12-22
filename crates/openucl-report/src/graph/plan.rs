@@ -162,7 +162,14 @@ fn test(goal: &Goal, plan: &Plan, n: usize, mine: Option<usize>, width: f64) -> 
         () => format!("true {what} {} {} the level", away(x), if x > 0.0 { "above" } else { "below" }),
     };
     let ends = plan.ends();
-    let gray = ends.iter().fold((null, null), |(a, b), e| (a.min(*e), b.max(*e)));
+    let mut gray = match side {
+        Alternative::Greater => (null, null + delta),
+        Alternative::Less => (null - delta, null),
+        Alternative::TwoSided => (null - delta, null + delta),
+    };
+    if share {
+        gray = (gray.0.max(0.0), gray.1.min(1.0));
+    }
     let own = plan.with(n);
     let mut dots: Vec<_> = ends.iter().map(|x| (0, *x, own.at(*x))).collect();
     dots.push((0, null, own.at(null)));
