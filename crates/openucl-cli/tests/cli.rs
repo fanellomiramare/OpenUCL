@@ -226,6 +226,57 @@ fn a_worksheet_is_chosen_by_name() {
 }
 
 #[test]
+fn every_command_explains_itself() {
+    let (code, general, _) = run(&["--help"]);
+    assert_eq!(code, 0);
+    assert!(!general.contains('{'), "{general}");
+    let commands = general.split("commands:\n").nth(1).unwrap().split("\n\n").next().unwrap();
+    let names: Vec<&str> = commands
+        .lines()
+        .filter(|l| !l.starts_with("   "))
+        .filter_map(|l| l.split_whitespace().next())
+        .collect();
+    assert_eq!(names.len(), 11, "{names:?}");
+    for name in names {
+        let (code, help, errors) = run(&[name, "--help"]);
+        assert_eq!((code, errors.as_str()), (0, ""), "{name}");
+        assert!(help.starts_with(&format!("openucl {name} <file>")), "{help}");
+        assert!(help.contains(&format!("examples:\n  openucl {name} ")), "{help}");
+        assert_eq!(run(&["help", name]).1, help);
+        assert_eq!(run(&[name, "wells.csv", "-h"]).1, help);
+    }
+    let ucl = run(&["ucl", "--help"]).1;
+    assert!(ucl.contains("--boot <n>") && !ucl.contains("--coverage"), "{ucl}");
+    assert_eq!(run(&["help"]).1, general);
+    assert_eq!(run(&[]).1, general);
+    assert_eq!(run(&["help", "nope"]).0, 2);
+    assert_eq!(run(&["nope", "--help"]).0, 2);
+}
+
+#[test]
+fn no_result_at_all_has_its_exit_code() {
+    let folder = Folder::new("nothing");
+    let constant = folder.file("constant.csv", "p;x;v\nA;Zn;\"4;4;4;4\"\nB;Zn;\"1;2\"\n");
+    let censored = folder.file("censored.csv", "p;x;v\nA;Zn;\"<1;<2;<3\"\n");
+    let mixed = folder.file("mixed.csv", "p;x;v\nA;Zn;\"4;4;4;4\"\nB;Zn;\"1;2;4;7\"\n");
+    let out = folder.0.join("out").display().to_string();
+    let (code, text, errors) = run(&["ucl", &constant, "-o", &out]);
+    assert_eq!(code, 1, "{errors}");
+    assert!(text.contains("(0 processed, 2 skipped"), "{text}");
+    assert!(errors.contains("skipped: all 4 values are identical"), "{errors}");
+    assert!(errors.ends_with("error: no series gave a result\n"), "{errors}");
+    // The reasons stay in the summary.
+    assert!(folder.read("out/constant_ucl_summary.csv").contains("fewer than 3 detects"));
+    assert_eq!(run(&["summary", &censored]).0, 1);
+    assert_eq!(run(&["gof", &censored]).0, 1);
+    assert_eq!(run(&["gof", &censored, "--gamma"]).0, 1);
+    // One result is enough.
+    for command in ["ucl", "gof", "summary"] {
+        assert_eq!(run(&[command, &mixed]).0, 0, "{command}");
+    }
+}
+
+#[test]
 fn errors_have_their_exit_code() {
     let folder = Folder::new("errors");
     let input = folder.file("wells.csv", PACKED);

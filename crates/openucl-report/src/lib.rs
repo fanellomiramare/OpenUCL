@@ -14,6 +14,7 @@ pub mod gof;
 pub mod hypothesis;
 pub mod listing;
 pub mod outliers;
+pub mod parallel;
 pub mod sheet;
 pub mod stats;
 pub mod trend;
@@ -127,6 +128,10 @@ thread_local! {
 /// [`FULL_PRECISION`] when the window asks for it (decision #113).
 pub fn set_digits(digits: usize) {
     DIGITS.set(digits);
+}
+
+fn digits() -> usize {
+    DIGITS.get()
 }
 
 /// The window's Full Precision; ProUCL's shows 7 decimals.

@@ -14,6 +14,7 @@ use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
 use openucl_data::{Imputed, Model, Reading, Selection, Series, Table};
 use openucl_report::hypothesis::{self, Sample, TestOptions};
+use openucl_report::parallel::in_parallel;
 use openucl_report::ucl::{self, UclOptions};
 use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend};
 
@@ -1658,24 +1659,29 @@ pub fn start(
     let (progress, stop) = (done.clone(), cancel.clone());
     std::thread::spawn(move || {
         openucl_report::set_digits(digits);
-        let mut items = Vec::new();
-        for (name, s) in series {
-            if stop.load(Ordering::Relaxed) {
-                let _ = sender.send(None);
-                ctx.request_repaint();
-                return;
-            }
+        let compute = |(name, s): &(String, Work)| {
             // A fault in one series is reported there; the others still get their result.
-            let outcome = catch_unwind(AssertUnwindSafe(|| analysis.report(&s, &source, focus)))
+            let outcome = catch_unwind(AssertUnwindSafe(|| analysis.report(s, &source, focus)))
                 .unwrap_or_else(|_| Err("internal error while computing: please report it".into()));
-            let identification = match &s {
+            let identification = match s {
                 Work::One(s) => openucl_report::identification(s),
                 Work::Groups(_) | Work::Pair(..) => vec![name.clone()],
             };
-            items.push(Item { name, identification, outcome });
-            progress.fetch_add(1, Ordering::Relaxed);
+            Item { name: name.clone(), identification, outcome }
+        };
+        let items: Option<Vec<Item>> = std::thread::scope(|scope| {
+            let count = |item| {
+                progress.fetch_add(1, Ordering::Relaxed);
+                ctx.request_repaint();
+                (!stop.load(Ordering::Relaxed)).then_some(item)
+            };
+            in_parallel(scope, &series, compute).map(count).collect()
+        });
+        let Some(items) = items else {
+            let _ = sender.send(None);
             ctx.request_repaint();
-        }
+            return;
+        };
         let module = analysis.title(focus);
         // Several results open on their summary.
         let shown = (items.len() == 1).then_some(0);
@@ -1767,6 +1773,38 @@ mod tests {
         };
         let expected = table.impute("Zn", Some("Zone"), Model::Lognormal).unwrap();
         assert_eq!(columns, [("LnROS_Zn".to_string(), expected)]);
+    }
+
+    #[test]
+    fn many_series_come_in_their_order_and_cancel_stops_them() {
+        let choices = Choices {
+            packed: true,
+            unread: None,
+            variables: vec!["Zn".into()],
+            group: None,
+            use_nondetects: true,
+            analysis: Analysis::Ucl(UclOptions::default()),
+            focus: Focus::All,
+            time: None,
+            samples: None,
+        };
+        let begin = |count: usize| {
+            let data = table();
+            let one = data.series(&Selection { value_columns: vec!["Zn".into()], ..Default::default() });
+            let one = one.unwrap().remove(0);
+            let series = (0..count).map(|i| (format!("MW-{i}"), Work::One(one.clone()))).collect();
+            let source = Source::of_bytes("a.csv".into(), b"");
+            start("UCL".into(), series, source, &choices, 6, Context::default())
+        };
+        let results = begin(200).finished.recv().unwrap().expect("not cancelled");
+        let names: Vec<String> = results.items.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, (0..200).map(|i| format!("MW-{i}")).collect::<Vec<_>>());
+        assert!(results.items.iter().all(|i| i.outcome.is_ok()));
+
+        let job = begin(50_000);
+        job.cancel.store(true, Ordering::Relaxed);
+        assert!(job.finished.recv().unwrap().is_none());
+        assert!(job.done.load(Ordering::Relaxed) < 25_000);
     }
 
     #[test]

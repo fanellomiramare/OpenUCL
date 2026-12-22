@@ -1,4 +1,5 @@
-//! The `openucl` command. Exit codes: 0 done, 2 unknown command, 3 input or option error.
+//! The `openucl` command. Exit codes: 0 done, 1 no series gave a result, 2 unknown command,
+//! 3 input or option error.
 
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
@@ -11,19 +12,19 @@ use openucl_data::{Cell, Series};
 use openucl_report::batch::Batch;
 use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::listing::{self, Line};
+use openucl_report::parallel::in_parallel;
 use openucl_report::sheet::{Row, Sheet};
 use openucl_report::ucl::{UclOptions, gamma_level};
 use openucl_report::{
     Focus, Pick, Report, Source, btv, identification, num, outliers, series_name, trend, ucl,
 };
 
+mod help;
 mod options;
 
 use options::{Options, left_out};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-const USAGE: &str = include_str!("usage.txt");
 
 fn main() -> ExitCode {
     let mut out = io::stdout().lock();
@@ -44,36 +45,52 @@ fn run(out: &mut dyn Write) -> Result<ExitCode> {
     let args = std::env::args_os().skip(1).map(|a| a.into_string());
     let args: Vec<String> =
         args.collect::<std::result::Result<_, _>>().map_err(|a| format!("unreadable argument {a:?}"))?;
-    let Some((command, rest)) = args.split_first() else {
-        write!(out, "openucl {}\n{USAGE}", openucl_report::VERSION)?;
-        return Ok(ExitCode::SUCCESS);
+    let asks_help = |arg: &String| arg == "-h" || arg == "--help";
+    let (name, rest) = match args.as_slice() {
+        [] => ("help", &[][..]),
+        [help, ..] if asks_help(help) => ("help", &[][..]),
+        [name, rest @ ..] => (name.as_str(), rest),
     };
-    let options = |accepted: &[&str]| Options::parse(rest, accepted);
+    let (name, wants_help) = match (name, rest) {
+        ("--version", _) => {
+            writeln!(out, "openucl {}", openucl_report::VERSION)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        ("help", []) => {
+            write!(out, "{}", help::general())?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        ("help", [name, ..]) => (name.as_str(), true),
+        _ => (name, rest.iter().any(asks_help)),
+    };
+    let Some(command) = help::command(name) else {
+        eprintln!("error: unknown command '{name}' (see openucl --help)");
+        return Ok(ExitCode::from(2));
+    };
+    if wants_help {
+        write!(out, "{}", command.help())?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let options = Options::parse(rest, command)?;
     let mut job = Job { out, arguments: rest.join(" ") };
-    match command.as_str() {
-        "-h" | "--help" => write!(job.out, "openucl {}\n{USAGE}", openucl_report::VERSION)?,
-        "--version" => writeln!(job.out, "openucl {}", openucl_report::VERSION)?,
-        "summary" => job.summary(&options(&["--out"])?)?,
-        "gof" => job.gof(&options(&["--alpha", "--lognormal", "--gamma", "--out"])?)?,
-        "ndstats" => job.nondetect_estimates(&options(&["--out"])?)?,
-        "ucl" => job.ucl(&options(&["--alpha", "--boot", "--seed", "--out", "--bundle", "--workbook"])?)?,
-        "btv" => job.btv(&options(&["--alpha", "--coverage", "--k", "--out", "--bundle", "--workbook"])?)?,
-        "outlier" => job.outliers(&options(&["--max-outliers", "--out", "--bundle", "--workbook"])?)?,
-        "test1" => {
-            job.one_sample(&options(&["--cs", "--alpha", "--lower", "--out", "--bundle", "--workbook"])?)?
-        }
-        "test2" => {
-            let accepted =
-                ["--group-a", "--group-b", "--alpha", "--lower", "--out", "--bundle", "--workbook"];
-            job.two_sample(&options(&accepted)?)?;
-        }
-        "anova" => job.anova(&options(&["--alpha", "--out", "--bundle", "--workbook"])?)?,
-        "trend" => job.trend(&options(&["--alpha", "--time-col", "--out", "--bundle", "--workbook"])?)?,
-        "dump" => job.dump(&options(&[])?)?,
-        _ => {
-            eprintln!("error: unknown command '{command}' (see openucl --help)");
-            return Ok(ExitCode::from(2));
-        }
+    let run = match command.name {
+        "summary" => Job::summary,
+        "gof" => Job::gof,
+        "ndstats" => Job::nondetect_estimates,
+        "ucl" => Job::ucl,
+        "btv" => Job::btv,
+        "outlier" => Job::outliers,
+        "test1" => Job::one_sample,
+        "test2" => Job::two_sample,
+        "anova" => Job::anova,
+        "trend" => Job::trend,
+        "dump" => Job::dump,
+        other => unreachable!("{other} has no function"),
+    };
+    let done = run(&mut job, &options)?;
+    if done == 0 {
+        eprintln!("error: no series gave a result");
+        return Ok(ExitCode::from(1));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -89,6 +106,7 @@ struct Item {
     left_out: usize,
 }
 
+/// Every command returns how many results it gave.
 struct Job<'a> {
     out: &'a mut dyn Write,
     /// As typed, for the summaries.
@@ -96,12 +114,12 @@ struct Job<'a> {
 }
 
 impl Job<'_> {
-    fn summary(&mut self, o: &Options) -> Result<()> {
+    fn summary(&mut self, o: &Options) -> Result<usize> {
         let title = "DESCRIPTIVE STATISTICS (detected values)";
         self.listing(o, "summary", title, &listing::SUMMARY_HEADER, &[], listing::summary)
     }
 
-    fn gof(&mut self, o: &Options) -> Result<()> {
+    fn gof(&mut self, o: &Options) -> Result<usize> {
         let alpha = level(o)?;
         match (o.has("--lognormal"), o.has("--gamma")) {
             (true, true) => Err("--gamma and --lognormal are mutually exclusive".into()),
@@ -140,13 +158,13 @@ impl Job<'_> {
         }
     }
 
-    fn nondetect_estimates(&mut self, o: &Options) -> Result<()> {
+    fn nondetect_estimates(&mut self, o: &Options) -> Result<usize> {
         let title = "ESTIMATES WITH NONDETECTS";
         let notes = ["KM = Kaplan-Meier (TG eq. 4-1..4-3); LROS, GROS = robust ROS (TG section 4.5).".into()];
         self.listing(o, "ndstats", title, &listing::NONDETECT_HEADER, &notes, listing::nondetect_estimates)
     }
 
-    fn ucl(&mut self, o: &Options) -> Result<()> {
+    fn ucl(&mut self, o: &Options) -> Result<usize> {
         let default = Bootstrap::default();
         let options = UclOptions {
             cc: 1.0 - level(o)?,
@@ -158,7 +176,7 @@ impl Job<'_> {
         self.reports(o, "ucl", &ucl::HEADER, |s, source| ucl::report(s, source, options, Focus::All))
     }
 
-    fn btv(&mut self, o: &Options) -> Result<()> {
+    fn btv(&mut self, o: &Options) -> Result<usize> {
         let default = BtvOptions::default();
         let above_zero = f64::MIN_POSITIVE;
         let options = BtvOptions {
@@ -169,12 +187,12 @@ impl Job<'_> {
         self.reports(o, "btv", &btv::HEADER, |s, source| btv::report(s, source, options, Focus::All))
     }
 
-    fn outliers(&mut self, o: &Options) -> Result<()> {
+    fn outliers(&mut self, o: &Options) -> Result<usize> {
         let max = o.number("--max-outliers", 1..=10, "a whole number from 1 to 10")?.unwrap_or(1);
         self.reports(o, "outlier", &outliers::HEADER, |s, source| outliers::report(s, source, max, false))
     }
 
-    fn one_sample(&mut self, o: &Options) -> Result<()> {
+    fn one_sample(&mut self, o: &Options) -> Result<usize> {
         let cs = o.number("--cs", f64::MIN..=f64::MAX, "a number")?;
         let cs = cs.ok_or("--cs <value>, the comparison value, is required")?;
         let options = test_options(o)?;
@@ -184,7 +202,7 @@ impl Job<'_> {
         })
     }
 
-    fn two_sample(&mut self, o: &Options) -> Result<()> {
+    fn two_sample(&mut self, o: &Options) -> Result<usize> {
         let options = test_options(o)?;
         let groups = (o.text("--group-a"), o.text("--group-b"));
         let columns = o.all("--value-col");
@@ -237,7 +255,7 @@ impl Job<'_> {
         self.write(o, "test2", &hypothesis::TWO_SAMPLE_HEADER, [item].into_iter())
     }
 
-    fn anova(&mut self, o: &Options) -> Result<()> {
+    fn anova(&mut self, o: &Options) -> Result<usize> {
         let alpha = level(o)?;
         let file = o.file()?;
         let source = o.source(file)?;
@@ -269,12 +287,12 @@ impl Job<'_> {
         self.write(o, "anova", &hypothesis::ANOVA_HEADER, items.into_iter())
     }
 
-    fn trend(&mut self, o: &Options) -> Result<()> {
+    fn trend(&mut self, o: &Options) -> Result<usize> {
         let alpha = level(o)?;
         self.reports(o, "trend", &trend::HEADER, |s, source| trend::report(s, source, alpha, Pick::All))
     }
 
-    fn dump(&mut self, o: &Options) -> Result<()> {
+    fn dump(&mut self, o: &Options) -> Result<usize> {
         let table = o.table(o.file()?)?;
         writeln!(self.out, "columns ({}): {}", table.columns.len(), table.columns.join(" | "))?;
         writeln!(self.out, "rows: {}", table.rows.len())?;
@@ -287,7 +305,7 @@ impl Job<'_> {
             let cells: Vec<String> = row.iter().map(show).collect();
             writeln!(self.out, "{i:>4}: {}", cells.join(" | "))?;
         }
-        Ok(())
+        Ok(1)
     }
 
     /// One sheet per series.
@@ -296,19 +314,19 @@ impl Job<'_> {
         o: &Options,
         command: &'static str,
         header: &[&'static str],
-        report: impl Fn(&Series, &Source) -> std::result::Result<Report, String>,
-    ) -> Result<()> {
+        report: impl Fn(&Series, &Source) -> std::result::Result<Report, String> + Send + Sync,
+    ) -> Result<usize> {
         let file = o.file()?;
         let source = o.source(file)?;
         let series = o.series(file)?;
-        let items = series.iter().map(|s| Item {
+        let item = |s: &Series| Item {
             point: s.point.clone(),
             parameter: s.parameter.clone(),
             identification: identification(s),
             report: report(s, &source),
             left_out: s.left_out,
-        });
-        self.write(o, command, header, items)
+        };
+        std::thread::scope(|scope| self.write(o, command, header, in_parallel(scope, &series, item)))
     }
 
     /// Prints the sheets, or writes them with the summary in the --out folder. A series
@@ -319,7 +337,7 @@ impl Job<'_> {
         command: &'static str,
         header: &[&'static str],
         items: impl Iterator<Item = Item>,
-    ) -> Result<()> {
+    ) -> Result<usize> {
         let mut batch = self.batch(o, command, header)?;
         let mut kept: Vec<(String, std::result::Result<Report, String>)> = Vec::new();
         let (mut done, mut skipped) = (0, 0);
@@ -371,7 +389,7 @@ impl Job<'_> {
             None => String::new(),
         };
         writeln!(self.out, "({done} processed{skipped}{files})")?;
-        Ok(())
+        Ok(done)
     }
 
     /// One table with a row per series.
@@ -383,14 +401,16 @@ impl Job<'_> {
         header: &[&'static str],
         notes: &[String],
         line: impl Fn(&Series) -> Line,
-    ) -> Result<()> {
+    ) -> Result<usize> {
         let file = o.file()?;
         let mut sheet = Sheet::new(title, vec![("input", o.source(file)?.to_string())]);
         let series = o.series(file)?;
         let mut batch = self.batch(o, command, header)?;
         let section = sheet.section(format!("{} series", series.len()), header);
+        let mut done = 0;
         for s in &series {
             let (mut cells, mut warnings) = line(s);
+            done += usize::from(cells.len() > identification(s).len());
             warn(&s.point, &s.parameter, &warnings);
             if let Some(b) = &mut batch {
                 warnings.extend((s.left_out > 0).then(|| left_out(s.left_out)));
@@ -405,7 +425,7 @@ impl Job<'_> {
         if let Some(b) = batch {
             writeln!(self.out, "(summary: {})", b.finish(&self.arguments, series.len())?.display())?;
         }
-        Ok(())
+        Ok(done)
     }
 
     fn batch(&self, o: &Options, command: &'static str, header: &[&'static str]) -> Result<Option<Batch>> {

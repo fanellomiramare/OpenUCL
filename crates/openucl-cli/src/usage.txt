@@ -2,22 +2,10 @@ Open-source reimplementation of the ProUCL 5.2 statistical methods
 (not affiliated with or endorsed by the U.S. EPA)
 
 usage: openucl <command> <file> [options]
+       openucl <command> --help    the options of one command, with examples
 
 commands:
-  summary <file>        descriptive statistics of every series
-  gof <file>            goodness of fit of every series: Shapiro-Wilk and Lilliefors,
-                        or the gamma tests with --gamma
-  ndstats <file>        estimates with nondetects: DL/2, Kaplan-Meier, LROS, GROS
-  ucl <file>            UCLs of the mean with the ProUCL 5.2 recommendation
-  btv <file>            background threshold values: percentiles, UPL, UTL, USL
-  outlier <file>        Dixon (n <= 25) and Rosner (n >= 25) outlier tests
-  test1 <file>          one-sample tests against --cs: t, sign, Wilcoxon
-  test2 <file> [file]   two-sample tests: t, Satterthwaite, WMW, F; Gehan and Tarone-Ware
-                        with nondetects. Two files, or one file with --group-a/--group-b,
-                        or one file with two --value-col
-  anova <file>          one-way ANOVA and Kruskal-Wallis across the groups of a parameter
-  trend <file>          Mann-Kendall, Theil-Sen and least squares trend of every series
-  dump <file>           the table as it is read
+{commands}
 
 input formats:
   packed (default)      one series per row: point, parameter, "v1;v2;<dl;..."
@@ -34,10 +22,9 @@ input options:
   --group-col <name>    long: group column, one series per group
   --nd-flag-col <name>  long: column flagging the nondetects; once for all the variables,
                         or once for each --value-col, in the same order
-  --nd-flag-value <s>   long: flag value of the nondetects (default ND; 0 for a ProUCL
-                        D_ column holding 0/1)
+  --nd-flag-value <s>   long: flag value of the nondetects (default: 0 in a ProUCL D_ column
+                        holding 0/1, ND in any other)
   --dl-col <name>       long: detection limits (default: the value column holds them)
-  --time-col <name>     long: times of the observations, for trend (default: file order)
 
 reading of the values:
   <0.5                  a nondetect with detection limit 0.5, in both formats
@@ -46,23 +33,14 @@ reading of the values:
   blank in a D_ column  beside a value: a nondetect, as in ProUCL
 
 options:
-  --alpha <x>           significance level, 1 - confidence (default 0.05)
-  --lognormal, --gamma  gof: distribution to test instead of the normal
-  --boot <n>            ucl: bootstrap runs (default 2000)
-  --seed <n>            ucl: bootstrap seed (default 381)
-  --coverage <x>        btv: coverage of percentiles and tolerance limits (default 0.95)
-  --k <n>               btv: future comparisons of the simultaneous UPL (default 1, as ProUCL)
-  --max-outliers <n>    outlier: suspected outliers of Rosner's test, 1 to 10 (default 1, as ProUCL)
-  --cs <x>              test1: comparison value
-  --lower               test1, test2: the alternative is "less than" (TG Form 2)
-  --group-a, --group-b  test2: the two groups to compare
-  --out <dir>, -o <dir> write the sheets in <dir>/<command>/ and a summary, as CSV and
-                        XLSX, in <dir>
-  --bundle              with --out: all the sheets in one file
-  --workbook            with --out: also one Excel workbook, as the window saves it, with a
-                        summary linked to one worksheet per result (not for summary, gof
-                        and ndstats, whose summary is all there is)
-  --version, --help
+{options}
+
+exit codes:
+  0                     done; the series skipped are in the warnings and in the summary
+  1                     no series gave a result
+  2                     unknown command
+  3                     error in the file or in the options; also test2 and anova without
+                        the groups to compare
 
 examples:
   openucl ucl wells.csv -o results
