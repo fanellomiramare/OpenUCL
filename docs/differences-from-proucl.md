@@ -197,8 +197,7 @@ on every sheet, so its own results can be reproduced.
 Goodness-of-Fit Tests → With NDs → Using Censored Plot draws the detects only, at quantiles that count
 the nondetects. ProUCL ranks each nondetect at its detection limit, as if it had been measured
 there: a nondetect below 10 is placed above a detected 9, although it may be smaller. Reproduced on a live run
-(the table below) and on Figure 4-11 of the Technical Guide (slope 2.64, intercept 0.576, R 0.994). The panel of
-the graph also calls "Minimum Censored Quantile" what is the largest one (2.554 for Zn).
+(the table below) and on Figure 4-11 of the Technical Guide (slope 2.64, intercept 0.576, R 0.994).
 
 OpenUCL uses the plotting positions for several detection limits (Helsel and Cohn 1988), the same as in the ROS
 methods of both programs, so its line is the one that LROS imputes from. With one detection limit below every
@@ -448,6 +447,10 @@ not have them.
   against 8000: T+ = 134, mean 150, z printed 0.4428571 instead of −0.4428571. The p-value is right.
 - **Sample size for acceptance sampling**: the chi-square approximation can be one item lower than its own formula
   ([numbers](#differences-in-the-sample-sizes)).
+- **Censored Q-Q plot**: with several detection limits, each nondetect is ranked as if it had been measured at its limit,
+  so slope, intercept and R are off ([numbers](#censored-q-q-plot)).
+- **Censored Q-Q plot, wrong label**: "Minimum Censored Quantile" is the largest quantile. Lognormal, Zn in
+  Zn-Cu-two-zones-NDs: 2.554, the last point on the right of the graph.
 - **Outlier tests with DL/2**: "Number Detects" counts the nondetects too (67 and 50
   for Zn by Zone, instead of 51 and 46).
 - **Goodness of fit with nondetects**: the four Anderson-Darling rows have a statistic
