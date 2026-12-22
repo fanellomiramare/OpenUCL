@@ -108,14 +108,16 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 
 ## Graphs made for reports
 
-[![Box plots of zinc in two zones, with every value beside the box](docs/images/box-plot.png)](docs/graphs.md)
-
 Every value in sight, nondetects always marked, conventions written in the figure. Box plots,
 histograms and Q-Q plots whose options sit beside the graph and change it at once, saved as PNG at
 300 dpi or as SVG. A goodness of fit that puts every distribution and every treatment of the nondetects in
-one table, each cell with its Q-Q plot. And trends in time, well by well, with real dates:
+one table, each cell with its Q-Q plot. And trends in time, well by well, with real dates.
 
-[![Manganese in three wells, one panel each, with the trend lines and the result of the test](docs/images/trend-wells.png)](docs/graphs.md#trend)
+<p align="center">
+  <a href="docs/graphs.md#box-plot"><img src="docs/images/box-plot.png" width="250" alt="Box plots of zinc in two zones, with every value beside the box"></a>
+  <a href="docs/graphs.md#q-q-plot"><img src="docs/images/qq-plot.png" width="250" alt="Lognormal Q-Q plot of zinc in two zones, with 95% bands"></a>
+  <a href="docs/graphs.md#trend"><img src="docs/images/trend.png" width="172" alt="A decreasing trend in time, with the Theil-Sen and OLS lines and the OLS bands"></a>
+</p>
 
 **👉 [See the graphs, with examples and the window](docs/graphs.md)**
 
