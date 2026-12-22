@@ -5,6 +5,7 @@
 pub mod anova;
 pub mod btv;
 pub mod censored;
+pub mod date;
 pub mod decision;
 pub mod format;
 pub mod gamma;

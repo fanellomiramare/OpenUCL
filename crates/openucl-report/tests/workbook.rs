@@ -2,7 +2,7 @@
 
 use openucl_core::btv::BtvOptions;
 use openucl_core::{Alternative, Observation};
-use openucl_data::{Cell, Series, Table};
+use openucl_data::{Cell, Clock, Series, Table};
 use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::workbook::{Entry, write};
 use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend, ucl};
@@ -25,6 +25,7 @@ fn series(nondetects: bool) -> Series {
         missing: 0,
         left_out: 0,
         times: vec![],
+        clock: Default::default(),
         rows: vec![],
     }
 }
@@ -55,6 +56,7 @@ fn random_136() -> Series {
         missing: 0,
         left_out: 0,
         times: vec![],
+        clock: Default::default(),
         rows: vec![],
     }
 }
@@ -138,13 +140,10 @@ fn reports() -> Vec<(String, Report)> {
         }
         let mut timed = series(nondetects);
         timed.times = (0..15).map(|i| f64::from(i / 2)).collect();
-        for test in [Pick::MannKendall, Pick::TheilSen] {
-            out.push((
-                format!("Trend {test:?} nondetects {nondetects}"),
-                trend::report(&s, &source, 0.05, test).unwrap(),
-            ));
-            let report = trend::report(&timed, &source, 0.05, test).unwrap();
-            out.push((format!("Trend {test:?} with times, nondetects {nondetects}"), report));
+        for clock in [Clock::Events, Clock::Numbers, Clock::Dates] {
+            timed.clock = clock;
+            let report = trend::report(&timed, &source, 0.05, clock != Clock::Events).unwrap();
+            out.push((format!("Trend {clock:?} nondetects {nondetects}"), report));
         }
     }
     out

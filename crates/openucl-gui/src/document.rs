@@ -12,6 +12,7 @@ use crate::fit::Fit;
 use crate::graphs::Graphs;
 use crate::grid::GridState;
 use crate::results::View;
+use crate::trend::Trends;
 
 #[derive(Clone)]
 pub enum Content {
@@ -33,8 +34,23 @@ pub struct Results {
     /// The item shown in the window; None: the summary.
     pub shown: Option<usize>,
     pub view: View,
-    /// Goodness of fit: its plots and choices.
-    pub fit: Option<Box<Fit>>,
+    /// Goodness of fit and trends: their graphs and choices.
+    pub plots: Option<Box<Plots>>,
+}
+
+#[derive(Clone)]
+pub enum Plots {
+    Fit(Fit),
+    Trend(Trends),
+}
+
+impl Plots {
+    pub fn graphs(&self) -> &Graphs {
+        match self {
+            Plots::Fit(fit) => &fit.graphs,
+            Plots::Trend(trends) => &trends.graphs,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -162,11 +178,11 @@ impl Document {
         format.is_some_and(|f| f != Format::Xlsx || self.written)
     }
 
-    /// What Export writes: the graphs, or the plots of the goodness of fit.
+    /// What Export writes: the graphs, or the plots of the goodness of fit and of the trends.
     pub fn graphs(&self) -> Option<&Graphs> {
         match &self.content {
             Content::Graphs(graphs) => Some(graphs),
-            Content::Results(results) => results.fit.as_ref().map(|fit| &fit.graphs),
+            Content::Results(results) => results.plots.as_ref().map(|plots| plots.graphs()),
             Content::Data(_) => None,
         }
     }

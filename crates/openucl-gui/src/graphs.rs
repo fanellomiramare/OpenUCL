@@ -1,13 +1,16 @@
 //! The graphs of a document: their index on the left, the figure with its numbers in the
 //! middle, the options on the right, that change it at once.
 
+use std::cell::OnceCell;
+
 use eframe::egui::*;
+use openucl_core::trend::Trend;
 use openucl_data::Series;
 use openucl_report::Focus;
 use openucl_report::figure::{self, Figure, Ink, Point, SERIES};
 use openucl_report::graph::{Drawing, Group, Kind, Look, Nondetects, Subject, draw};
 
-use crate::document::Format;
+use crate::document::{Format, Item};
 use crate::{amber, red, title};
 
 /// The graphs of one kind on the variables of a data document.
@@ -33,6 +36,8 @@ pub struct Graphs {
     /// The reference lines as they are written, for each variable and, last, for the graph with
     /// all of them: a limit of one says nothing on another.
     lines: Vec<Vec<(String, String)>>,
+    /// The trend of each series, computed when its graph is first drawn.
+    trends: Vec<Vec<OnceCell<Result<Trend, String>>>>,
     /// The figure on the screen, and what it was drawn from.
     drawn: Option<(usize, Look, f64, Result<Drawing, String>)>,
 }
@@ -67,7 +72,7 @@ impl Graphs {
             entries.push(Entry { title: format!("{name}{by_text}"), variable: Some(i), group: None });
             if by.is_some() && groups.len() > 1 {
                 entries.extend((0..groups.len()).map(|g| Entry {
-                    title: format!("{name} · {}", groups[g].point),
+                    title: format!("{name} · {}", group_name(kind, by.as_deref(), &groups[g])),
                     variable: Some(i),
                     group: Some(g),
                 }));
@@ -77,6 +82,7 @@ impl Graphs {
         let shown = usize::from(variables.len() > 1);
         let lines = vec![Vec::new(); variables.len() + 1];
         let look = Look::default();
+        let trends = variables.iter().map(|(_, groups)| vec![OnceCell::new(); groups.len()]).collect();
         Self {
             kind,
             file,
@@ -89,6 +95,7 @@ impl Graphs {
             look,
             dark: false,
             lines,
+            trends,
             drawn: None,
         }
     }
@@ -101,6 +108,32 @@ impl Graphs {
     /// "Box plot - Zn by Zone"
     pub fn file_stem(&self) -> String {
         format!("{} - {}", self.kind.label(), self.entries[self.shown].title.replace(" · ", " - "))
+    }
+
+    /// The results of an entry of the index: one series, or the groups of a variable.
+    pub fn items(&self, entry: &Entry) -> std::ops::Range<usize> {
+        let variable = entry.variable.unwrap_or(0);
+        let first: usize = self.variables[..variable].iter().map(|(_, groups)| groups.len()).sum();
+        match entry.group {
+            Some(group) => first + group..first + group + 1,
+            None => first..first + self.variables[variable].1.len(),
+        }
+    }
+
+    /// Shows the entry with that result alone.
+    pub fn open(&mut self, item: usize) {
+        let own = |entry: &Entry| entry.variable.is_some() && self.items(entry) == (item..item + 1);
+        if let Some(entry) = self.entries.iter().position(own) {
+            self.shown = entry;
+        }
+    }
+
+    /// Whether the scale in use is logarithmic, and whether it can be.
+    pub fn scale(&self) -> (bool, bool) {
+        match &self.drawn {
+            Some((.., Ok(drawing))) => (drawing.log, drawing.can_log),
+            _ => (false, true),
+        }
     }
 
     fn lines_shown(&self) -> usize {
@@ -133,7 +166,7 @@ impl Graphs {
                 }
                 let name = match (self.by.is_some(), every) {
                     (false, _) => variable.clone(),
-                    (true, false) => series.point.clone(),
+                    (true, false) => group_name(self.kind, self.by.as_deref(), series),
                     (true, true) => format!("{variable} · {}", series.point),
                 };
                 // A group keeps its colour in every graph, but for one that has it twice.
@@ -142,7 +175,9 @@ impl Graphs {
                     (true, true) => groups.len(),
                     (true, false) => g,
                 };
-                groups.push(Group { name, color, series });
+                let fit = || openucl_report::trend::compute(series, self.look.trend.alpha);
+                let trend = (self.kind == Kind::Trend).then(|| self.trends[v][g].get_or_init(fit));
+                groups.push(Group { name, color, series, trend });
             }
         }
         let axis = entry.variable.map_or("Value", |v| self.variables[v].0.as_str());
@@ -169,6 +204,16 @@ impl Graphs {
         } else {
             png(&picture(figure, self.dark))
         }
+    }
+}
+
+/// The name of a group; in the trends, which have no axis with the groups, a number says of what.
+fn group_name(kind: Kind, by: Option<&str>, series: &Series) -> String {
+    match by {
+        Some(by) if kind == Kind::Trend && series.point.parse::<f64>().is_ok() => {
+            format!("{by} {}", series.point)
+        }
+        _ => series.point.clone(),
     }
 }
 
@@ -223,6 +268,43 @@ pub fn show(ui: &mut Ui, name: &str, graphs: &mut Graphs) -> Option<Action> {
         });
     });
     action
+}
+
+/// The index of the results that have graphs; None in `shown` is the summary.
+pub fn index(ui: &mut Ui, graphs: &mut Graphs, items: &[Item], shown: &mut Option<usize>) {
+    Panel::left("results index").resizable(true).default_size(150.0).show(ui, |ui| {
+        ui.weak("Results");
+        if items.len() > 1 && ui.add(Button::selectable(shown.is_none(), "Summary")).clicked() {
+            *shown = None;
+        }
+        // Without the graph of every variable together: they are different quantities.
+        let entries = &graphs.entries;
+        let first = entries.iter().take_while(|e| e.variable.is_none()).count();
+        let height = ui.spacing().interact_size.y;
+        let rows = entries.len() - first;
+        ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, height, rows, |ui, visible| {
+            for i in visible.map(|i| i + first) {
+                let entry = &graphs.entries[i];
+                let (variable, groups) = &graphs.variables[entry.variable.unwrap_or(0)];
+                let text = match entry.group {
+                    Some(group) => {
+                        format!("      {}", group_name(graphs.kind, graphs.by.as_deref(), &groups[group]))
+                    }
+                    None if groups.len() > 1 => format!("{variable} · all groups"),
+                    None => entry.title.clone(),
+                };
+                let failed = entry.group.is_some() || groups.len() == 1;
+                let failed =
+                    failed && items.get(graphs.items(entry).start).is_some_and(|i| i.outcome.is_err());
+                let text = if failed { RichText::new(text).color(red(ui)) } else { RichText::new(text) };
+                let chosen = shown.is_some() && graphs.shown == i;
+                let button = ui.add(Button::selectable(chosen, text).truncate());
+                if button.on_hover_text(&entry.title).clicked() {
+                    (graphs.shown, *shown) = (i, Some(0));
+                }
+            }
+        });
+    });
 }
 
 /// The graph shown with its numbers, or why there is none.
@@ -341,6 +423,17 @@ fn paint_at(painter: &Painter, rect: Rect, figure: &Figure, dark: bool) {
 /// The numbers of the figure, series by series.
 fn numbers(ui: &mut Ui, drawing: &Drawing, dark: bool) {
     ui.add_space(8.0);
+    // The trend of one series has its numbers in the results.
+    if !drawing.rows.is_empty() {
+        rows(ui, drawing, dark);
+    }
+    for note in &drawing.notes {
+        ui.add(Label::new(RichText::new(note).color(amber(ui))).wrap());
+    }
+    ui.add_space(8.0);
+}
+
+fn rows(ui: &mut Ui, drawing: &Drawing, dark: bool) {
     Grid::new("graph numbers").striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
         for (i, column) in drawing.columns.iter().enumerate() {
             let name = RichText::new(*column).strong();
@@ -366,10 +459,6 @@ fn numbers(ui: &mut Ui, drawing: &Drawing, dark: bool) {
             ui.end_row();
         }
     });
-    for note in &drawing.notes {
-        ui.add(Label::new(RichText::new(note).color(amber(ui))).wrap());
-    }
-    ui.add_space(8.0);
 }
 
 /// A title with its choices in a frame of their own.
@@ -385,10 +474,7 @@ pub fn group(ui: &mut Ui, name: &str, content: impl FnOnce(&mut Ui)) {
 }
 
 fn options(ui: &mut Ui, graphs: &mut Graphs) {
-    let (log, can_log) = match &graphs.drawn {
-        Some((.., Ok(drawing))) => (drawing.log, drawing.can_log),
-        _ => (false, true),
-    };
+    let (log, can_log) = graphs.scale();
     let lines = graphs.lines_shown();
     let look = &mut graphs.look;
     let kind = graphs.kind;
@@ -441,6 +527,7 @@ fn options(ui: &mut Ui, graphs: &mut Graphs) {
             ui.checkbox(&mut look.line, "Best fit line");
             ui.checkbox(&mut look.band, "95% band");
         }
+        Kind::Trend => {}
     });
     let nondetects = graphs.variables.iter().flat_map(|(_, all)| all).flat_map(|s| &s.observations);
     if nondetects.clone().any(|o| o.nondetect) {
@@ -668,7 +755,8 @@ mod tests {
                 .collect(),
             missing: 0,
             left_out: 0,
-            times: vec![],
+            times: (1..=9).map(f64::from).collect(),
+            clock: Default::default(),
             rows: (1..=9).collect(),
         };
         let groups = vec![series("A", 1.0), series("B/C", 30.0)];

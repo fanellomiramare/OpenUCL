@@ -48,6 +48,7 @@ fn series(observations: Vec<Observation>) -> Series {
         missing: 0,
         left_out: 0,
         times: vec![],
+        clock: Default::default(),
         rows,
     }
 }

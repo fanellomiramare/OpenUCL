@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use calamine::{Data, Reader};
-use openucl_core::Observation;
+use openucl_core::{Observation, date};
 
-use crate::{DataError, MISSING_CODE, Result, Series, detect_separator, parse_number, split_line};
+use crate::{Clock, DataError, MISSING_CODE, Result, Series, detect_separator, parse_number, split_line};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
@@ -82,7 +82,7 @@ struct Notes {
     blank_flags: Vec<usize>,
     /// "<0.5" flagged as detected.
     contradicted: Vec<usize>,
-    /// Without a number in the time column.
+    /// Without a number or a date in the time column.
     no_time: Vec<usize>,
 }
 
@@ -101,7 +101,8 @@ pub struct Selection {
     pub nd_flag_value: Option<String>,
     /// Detection limits of the nondetects. None: the value column carries them, as in ProUCL.
     pub detection_limit_column: Option<String>,
-    /// Times of the observations, for trends; a row without a time is missing.
+    /// Times of the observations, for trends: numbers, or dates such as 2026-01-31. A row without
+    /// one is missing.
     pub time_column: Option<String>,
 }
 
@@ -212,6 +213,12 @@ impl Table {
         columns.map(|c| self.columns[c].clone()).collect()
     }
 
+    /// Whether one of the first 100 filled cells is a date.
+    pub fn holds_dates(&self, column: usize) -> bool {
+        let texts = (0..self.rows.len()).map(|row| self.text(row, column)).filter(|text| !text.is_empty());
+        texts.take(100).any(|text| date::parse(&text).is_some())
+    }
+
     /// ProUCL's status column of a variable, when it marks some nondetects: "D_" and the
     /// name of the variable, with values 0 or blank (nondetect) and 1.
     pub fn status_column(&self, variable: &str) -> Option<&str> {
@@ -292,6 +299,11 @@ impl Table {
         let group = optional(&selection.group_column)?;
         let limit = optional(&selection.detection_limit_column)?;
         let time = optional(&selection.time_column)?;
+        let clock = match time {
+            Some(column) if self.holds_dates(column) => Clock::Dates,
+            Some(_) => Clock::Numbers,
+            None => Clock::Events,
+        };
         let flags = selection.nd_flag_columns.iter().map(|name| {
             let column = self.column_index(name)?;
             let marker = match &selection.nd_flag_value {
@@ -325,6 +337,7 @@ impl Table {
                     missing: 0,
                     left_out: 0,
                     times: Vec::new(),
+                    clock,
                     rows: Vec::new(),
                 }));
                 series.len() - values.len()
@@ -364,18 +377,20 @@ impl Table {
                     }
                     Reading::Blank => None,
                 };
-                let at = time.map(|t| self.number(row, t));
-                if observation.is_some() && at == Some(None) {
+                let at = match (time, clock) {
+                    (Some(t), Clock::Dates) => date::parse(&self.text(row, t)),
+                    (Some(t), _) => self.number(row, t),
+                    (None, _) => Some((target.observations.len() + target.missing + 1) as f64),
+                };
+                if observation.is_some() && at.is_none() {
                     notes.no_time.push(number);
                 }
-                let (Some(observation), false) = (observation, at == Some(None)) else {
+                let (Some(observation), Some(at)) = (observation, at) else {
                     target.missing += 1;
                     target.left_out += usize::from(reading != Reading::Blank);
                     continue;
                 };
-                if let Some(Some(t)) = at {
-                    target.times.push(t);
-                }
+                target.times.push(at);
                 target.observations.push(observation);
                 target.rows.push(row + 1);
             }
@@ -463,8 +478,8 @@ impl Notes {
         );
         say(
             &self.no_time,
-            &format!("value of {name} has no number in {time} and is left out"),
-            &format!("values of {name} have no number in {time} and are left out"),
+            &format!("value of {name} has no number or date in {time} and is left out"),
+            &format!("values of {name} have no number or date in {time} and are left out"),
         );
         out
     }

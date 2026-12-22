@@ -112,8 +112,10 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 
 Every value in sight, nondetects always marked, conventions written in the figure. Box plots,
 histograms and Q-Q plots whose options sit beside the graph and change it at once, saved as PNG at
-300 dpi or as SVG. And a goodness of fit that puts every distribution and every treatment of the nondetects in
-one table, each cell with its Q-Q plot.
+300 dpi or as SVG. A goodness of fit that puts every distribution and every treatment of the nondetects in
+one table, each cell with its Q-Q plot. And trends in time, well by well, with real dates:
+
+[![Manganese in three wells, one panel each, with the trend lines and the result of the test](docs/images/trend-wells.png)](docs/graphs.md#trend)
 
 **👉 [See the graphs, with examples and the window](docs/graphs.md)**
 
@@ -129,6 +131,7 @@ one table, each cell with its Q-Q plot.
 | Many results | one long sheet, one block under the other | a summary with a row per result, to sort, filter and click through to each sheet; saved as one workbook with links |
 | Graphs | reference lines and nondetects chosen in a dialog before the graph, saved as .bmp | options beside the graph; every value and every nondetect in sight; .png at 300 dpi and .svg ([examples](docs/graphs.md)) |
 | Goodness of fit with nondetects | 19 menu entries, one output each | one document: a table of every distribution and treatment, a click away from its Q-Q plot and tests ([example](docs/graphs.md#goodness-of-fit)) |
+| Trend | numbers only as time; a time series plot of several wells needs the same number of values in each | real dates, with slopes per year; wells of any length, on one graph or a panel each; a summary with a row per well ([example](docs/graphs.md#trend)) |
 | Automation | none | full CLI, documented exit codes, scriptable |
 | Data check | the number of missing values | also which cells are left out and why; nondetects and cells left out are colored in the grid |
 | Editing the data | cut, copy, paste, one column name at a time | also undo and redo, insert and delete rows and columns, fill a selection; a renamed variable keeps its `D_` column; nondetects and cells left out are marked again at every change |
@@ -200,9 +203,10 @@ The tests run in CI on all three systems.
   (t, Satterthwaite, F, Wilcoxon-Mann-Whitney, and with nondetects Tarone-Ware and Gehan);
   several groups (one-way ANOVA, Kruskal-Wallis). The rank and sign tests account for the
   nondetects as the Technical Guide asks; t, F and ANOVA use the detected values only
-- **Trend** — Mann-Kendall, Theil-Sen, OLS, on a time column or in file order
-- **Graphs** — box plots, histograms and Q-Q plots, by group and for several variables, in the
-  window ([examples](docs/graphs.md))
+- **Trend** — Mann-Kendall (exact p below 23 values without ties), Theil-Sen, OLS with its
+  residuals; on dates, on numbers or on events in file order
+- **Graphs** — box plots, histograms, Q-Q plots and trends in time, by group and for several variables,
+  in the window ([examples](docs/graphs.md))
 - **Workbooks** — results saved as .xlsx from the window hold a Summary sheet with one row and a link
   per result, then one sheet per result, laid out as on screen, with sections that fold
   with Excel's +/− and numbers stored as numbers. ProUCL stacks every result in one sheet
@@ -216,7 +220,7 @@ The tests run in CI on all three systems.
 
 ### Current limits
 
-- In ProUCL but not yet here: time series and trend graphs, the proportion test, two-sided
+- In ProUCL but not yet here: the proportion test, two-sided
   tests, tests with a substantial difference, sample size calculations.
 - In the window but not in the command line: graphs; goodness of fit on imputed or substituted
   nondetects (the command line uses the detects); imputed nondetects as new columns; full
@@ -237,10 +241,10 @@ The tests run in CI on all three systems.
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
 | 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results; computation on every core |
-| 5 | Graphs | Q-Q plots, box plots, histograms, time series | 🔄 v0.23: [box plots, histograms, Q-Q plots, goodness of fit with nondetects](docs/graphs.md) |
+| 5 | Graphs | Q-Q plots, box plots, histograms, time series | ✅ v0.23: [box plots, histograms, Q-Q plots, goodness of fit with nondetects, trends](docs/graphs.md) |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 
-The window computes every module of the command line. Next come the trend graphs, the functions still
+The window computes every module of the command line. Next come the functions still
 missing ([current limits](#current-limits)) and the validation campaign that leads to
 1.0.0-beta.
 

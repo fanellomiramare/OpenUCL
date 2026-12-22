@@ -301,6 +301,26 @@ Examples and a full comparison: [Graphs](graphs.md).
   reservation once the nondetects are imputed by the lognormal itself.
 - **Normal ROS can impute zero or negative values.** The gamma and the lognormal are then "not defined".
 
+## Differences in the trend analysis
+
+- **One document for OLS Regression, Mann-Kendall, Theil-Sen and Time Series Plot.** Each entry opens it on its own
+  view, with the others one click away. On MW-28 (Trend-MW-28-Real-data) the OLS line, its table and its bands are
+  ProUCL's.
+- **Dates can be the time**, in the window and with `--time-col`; slopes are then per year of 365.25 days. ProUCL's
+  User Guide asks for a numeric copy of the date column.
+- **Without a time column the events are numbered from 1**, and a missing value keeps its place, as on ProUCL's time
+  series plot. Up to v0.22 OpenUCL counted from 0 and closed the gaps: intercepts change, and so do slopes where
+  values are missing.
+- **Which Mann-Kendall p decides.** ProUCL prints a tabulated and an approximate p. OpenUCL computes the exact p below
+  23 values without ties and concludes from it, as the Technical Guide asks; otherwise from the approximation.
+  The sheet states which one was used.
+- **Wells need not have the same number of values.** ProUCL's time series plot of several groups asks for it.
+- **The residuals of the OLS line are drawn**, in time and in a normal Q-Q plot, with their Shapiro-Wilk test.
+- **Warnings** appear when a line goes below zero within the data, and when Mann-Kendall and OLS disagree.
+
+Two errors of ProUCL are corrected here: [Mann-Kendall with repeated times, and the upper limit of the Theil-Sen
+slope](#results).
+
 ## Where the Technical Guide and the ProUCL program disagree
 
 OpenUCL follows the program in these cases:

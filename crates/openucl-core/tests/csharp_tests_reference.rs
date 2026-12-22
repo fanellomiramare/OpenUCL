@@ -111,7 +111,7 @@ fn compute(kind: &str, parameters: &str, samples: &[Vec<Observation>]) -> Result
             let (r, mk) = (t.regression, t.mann_kendall);
             // The reference p is two-sided; the engine gives ProUCL's one-sided p.
             let sen = t.theil_sen.map(|ts| ts.slope).unwrap();
-            let mut v = list(&[("s", mk.s), ("z", mk.z), ("p", 2.0 * mk.p_value), ("sen", sen)]);
+            let mut v = list(&[("s", mk.s), ("z", mk.z), ("p", 2.0 * mk.approximate), ("sen", sen)]);
             v.extend(list(&[("slope", r.slope), ("int", r.intercept), ("r2", r.r2), ("ols_p", r.p_value)]));
             v
         }

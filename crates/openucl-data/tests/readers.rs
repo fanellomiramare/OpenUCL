@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use openucl_core::Observation;
 use openucl_data::packed::{self, PackedOptions};
-use openucl_data::{Cell, Model, Reading, Selection, Series, Table, TableOptions};
+use openucl_data::{Cell, Clock, Model, Reading, Selection, Series, Table, TableOptions};
 
 fn file(name: &str, content: &[u8]) -> PathBuf {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -142,7 +142,7 @@ fn a_long_table_keeps_inline_nondetects_and_names_what_it_leaves_out() {
     );
     let (s, notes) = t.series_and_notes(&Selection { time_column: Some("Day".into()), ..selection }).unwrap();
     assert_eq!((s[0].observations.len(), s[0].times.len(), s[0].left_out), (6, 6, 4));
-    assert_eq!(notes[4], "1 value of Zn has no number in Day and is left out (row 9)");
+    assert_eq!(notes[4], "1 value of Zn has no number or date in Day and is left out (row 9)");
 }
 
 #[test]
@@ -281,4 +281,26 @@ fn a_packed_file_is_recognised_and_read_as_the_command_line_reads_it() {
     // Ordinary data are not packed, whatever the names of their columns.
     let t = packed::read_table(&file("long.csv", b"Well;Zone;Zn\nA;B, C;1,5\nA;B;<2\n")).unwrap();
     assert!(!t.is_packed() && !t.may_be_packed());
+}
+
+#[test]
+fn times_are_events_that_leave_room_for_the_missing_values_numbers_or_dates() {
+    let content = "Well,Date,Day,Zn\nA,2024-01-31,1.5,5\nB,2024-02-29,2,6\nA,2024-03-31,3,NS\nA,31/04/2024,x,7\nA,,5,8\n";
+    let t = table("times.csv", content);
+    let read = |group: Option<&str>, time: Option<&str>| {
+        let selection = Selection {
+            value_columns: vec!["Zn".into()],
+            group_column: group.map(String::from),
+            time_column: time.map(String::from),
+            ..Default::default()
+        };
+        t.series(&selection).unwrap().into_iter().map(|s| (s.clock, s.times)).collect::<Vec<_>>()
+    };
+    assert_eq!(read(None, None), [(Clock::Events, vec![1.0, 2.0, 4.0, 5.0])]);
+    assert_eq!(read(Some("Well"), None), [(Clock::Events, vec![1.0, 3.0, 4.0]), (Clock::Events, vec![1.0])]);
+    assert_eq!(read(None, Some("Day")), [(Clock::Numbers, vec![1.5, 2.0, 5.0])]);
+    assert_eq!(read(None, Some("Date")), [(Clock::Dates, vec![45322.0, 45351.0])]);
+    assert!(t.holds_dates(1) && !t.holds_dates(2));
+    let packed = packed("times-packed.csv", "point;parameter;values\nMW-1;TCE;5|NA|7\n");
+    assert_eq!(packed[0].as_ref().unwrap().times, [1.0, 3.0]);
 }

@@ -1,14 +1,14 @@
 # Graphs
 
-Box plots, histograms and Q-Q plots made to be read, and to go straight into a report: every
+Box plots, histograms, Q-Q plots and trends made to be read, and to go straight into a report: every
 value in sight, the nondetects always marked, the conventions written in the figure itself.
 
-Every picture on this page was made by OpenUCL, without retouching, from
-`Zn-Cu-two-zones-NDs.xls`, one of ProUCL's own example files: zinc and copper in the
-groundwater of two zones, with nondetects.
+Every picture on this page was made by OpenUCL, without retouching, from ProUCL's own example
+files. Most show `Zn-Cu-two-zones-NDs.xls`: zinc and copper in the groundwater of two zones, with
+nondetects.
 
 - [Box plot](#box-plot) · [Histogram](#histogram) · [Q-Q plot](#q-q-plot)
-- [Goodness of fit](#goodness-of-fit) · [In the window](#in-the-window) · [Files for a report](#files-for-a-report)
+- [Goodness of fit](#goodness-of-fit) · [Trend](#trend) · [In the window](#in-the-window) · [Files for a report](#files-for-a-report)
 - [Compared with ProUCL](#compared-with-proucl) · [How they are computed](#how-they-are-computed)
 
 ## Box plot
@@ -69,6 +69,39 @@ And a summary has a row per series, to sort and to click through:
 
 ![Summary of the goodness of fit of copper and zinc in two zones](images/window-gof-summary.png)
 
+## Trend
+
+Is the concentration going down? OLS Regression, Mann-Kendall, Theil-Sen and Time Series Plot open one document,
+each on its own view: the values in time, the two lines, and the answer of the test in words.
+
+![A decreasing trend in well MW-28, with the Theil-Sen and OLS lines and the OLS bands](images/trend.png)
+
+Where a line goes below zero, the area is shaded: a straight line no longer describes the data there, and the
+window says from which time. It also warns when Mann-Kendall and the OLS line disagree.
+
+The bands are a choice: the limits of the Theil-Sen slope, the confidence of the OLS line, or the prediction of a
+single value.
+
+**Several wells** go on one graph or in a panel each, whatever the number of values of each well:
+
+![Manganese in three wells, one panel each, with the result of the test beside each name](images/trend-wells.png)
+
+A summary has a row per well, with a small graph of its values, the direction found and the slopes:
+
+![Summary of the trends of three wells](images/window-trend-summary.png)
+
+**Real dates** work as they are, and the slopes are then per year:
+
+![The trend of uranium on a date column, in the window](images/window-trend.png)
+
+**The residuals of the OLS line** show whether its p-value can be trusted. They should scatter around zero with
+no pattern in time, and follow a normal distribution. Those of MW-28 pass the test of normality, but the graph in
+time shows what the test cannot see: they curve, so the decrease is not a straight line.
+
+![Residuals of the OLS line of MW-28, in time and in a normal Q-Q plot](images/trend-residuals.png)
+
+The scale starts linear, because on a logarithmic one a straight line looks curved.
+
 ## In the window
 
 **1. Choose.** Graphs → Box Plot, Histogram or Q-Q Plots asks only for the variables and the group
@@ -92,7 +125,7 @@ graph stays white, ready for the report, until you choose otherwise.
 Under the graph are its numbers. The mouse over a point gives the value and its row in
 the data, to find an outlier in the file.
 
-The scale is logarithmic from the start when the values span more than 100 times, and the panel
+Except for trends, the scale is logarithmic from the start when the values span more than 100 times, and the panel
 says so; one click changes it.
 
 ## Files for a report
@@ -114,6 +147,9 @@ back.
 | Nondetects in a histogram | in the bars like the other values, counted in the side panel | hatched in the bars |
 | Q-Q plot | best fit line | line and 95% band |
 | Goodness of fit with nondetects | 19 menu entries, one output each | one document: every distribution and treatment, compared in a table |
+| Time of a trend | numbers only | dates, numbers, or events in file order |
+| Several wells in time | same number of values in each | any number of values; one graph or a panel each |
+| Residuals of the OLS line | a table | a table, a graph in time and a Q-Q plot |
 | Scale | linear | linear or logarithmic, chosen from the data and always stated |
 | Options | nondetects and reference lines in a dialog before the graph; mean, median, normal curve and number of bins beside it | all beside the graph, at once |
 | Reference lines | up to 4 | as many as needed, labels kept apart |
@@ -134,5 +170,10 @@ back.
   writes ProUCL's line beside its own ([why](differences-from-proucl.md#censored-q-q-plot)).
 - **95% band**: 1.96 pointwise standard errors of an order statistic around the line. It guides the eye; the
   decision belongs to the [goodness-of-fit tests](../README.md#what-openucl-computes-today).
+- **Trend lines**: Theil-Sen passes through the median time and the median value, after averaging the values
+  of the same time; its limits are Gilbert's. The OLS bands are the usual Student's t ones, and hold if the residuals
+  are normal.
+- **Trend test**: Mann-Kendall, one-sided. Below 23 values without ties the p is exact; otherwise it is the normal
+  approximation.
 - **Fitted curves**: maximum likelihood for the gamma; mean and standard deviation, of the values or of
   their logarithms, for the normal and the lognormal.

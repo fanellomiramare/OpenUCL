@@ -8,7 +8,8 @@ use std::path::Path;
 use openucl_core::Observation;
 
 use crate::{
-    DataError, MISSING_CODE, Result, Series, Table, TableOptions, detect_separator, parse_number, split_line,
+    Clock, DataError, MISSING_CODE, Result, Series, Table, TableOptions, detect_separator, parse_number,
+    split_line,
 };
 
 #[derive(Debug, Clone)]
@@ -133,20 +134,23 @@ fn parse_row(fields: &[String], value_separator: Option<char>) -> std::result::R
         return Err("empty parameter (column 2)".into());
     }
     let separator = value_separator.unwrap_or_else(|| detect_value_separator(values));
-    let mut observations = Vec::new();
+    let (mut observations, mut times) = (Vec::new(), Vec::new());
     let (mut missing, mut left_out) = (0, 0);
     for token in values.split(separator) {
         match parse_token(token)? {
-            Some(o) => observations.push(o),
+            Some(o) => {
+                observations.push(o);
+                times.push((observations.len() + missing) as f64);
+            }
             None => {
                 missing += 1;
                 left_out += usize::from(!token.trim().is_empty());
             }
         }
     }
-    let times = Vec::new();
+    let (rows, clock) = (Vec::new(), Clock::Events);
     let (point, parameter) = (point.into(), parameter.into());
-    Ok(Series { point, parameter, observations, missing, left_out, times, rows: Vec::new() })
+    Ok(Series { point, parameter, observations, missing, left_out, times, clock, rows })
 }
 
 /// `<DL` is a nondetect; an empty token, NA, ND, NaN or 1E31 and over is a missing value (None).

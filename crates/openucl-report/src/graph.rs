@@ -1,5 +1,5 @@
-//! The graphs of ProUCL's Graphs menu: box plots, histograms and Q-Q plots of one or more
-//! series, drawn as a [`Figure`] with the table of its numbers.
+//! The graphs of ProUCL's Graphs menu, and of its trends: box plots, histograms, Q-Q plots and
+//! values in time of one or more series, drawn as a [`Figure`] with the table of its numbers.
 
 use openucl_core::Observation;
 use openucl_core::censored::Ros;
@@ -13,11 +13,16 @@ use openucl_data::Series;
 use crate::figure::{Align, Figure, Ink, Point, Shape};
 use crate::{Focus, VERSION, gof, num};
 
+mod trend;
+pub use trend::{Band, MOST_LINES, MOST_PANELS, TrendLook};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     BoxPlot,
     Histogram,
     QqPlot,
+    /// Its groups need their trends.
+    Trend,
 }
 
 impl Kind {
@@ -26,6 +31,7 @@ impl Kind {
             Kind::BoxPlot => "Box plot",
             Kind::Histogram => "Histogram",
             Kind::QqPlot => "Q-Q plot",
+            Kind::Trend => "Trend",
         }
     }
 }
@@ -92,6 +98,7 @@ pub struct Look {
     pub tests: Option<f64>,
     /// Reference lines: name and value.
     pub marks: Vec<(String, f64)>,
+    pub trend: TrendLook,
 }
 
 impl Default for Look {
@@ -110,6 +117,7 @@ impl Default for Look {
             censored: false,
             tests: None,
             marks: Vec::new(),
+            trend: TrendLook::default(),
         }
     }
 }
@@ -128,7 +136,7 @@ pub fn most_series(kind: Kind) -> usize {
     match kind {
         Kind::BoxPlot => 60,
         Kind::Histogram => 6,
-        Kind::QqPlot => 8,
+        Kind::QqPlot | Kind::Trend => 8,
     }
 }
 
@@ -138,6 +146,8 @@ pub struct Group<'a> {
     /// Its colour, the same in every graph of the document.
     pub color: usize,
     pub series: &'a Series,
+    /// Its trend, for the graph of the trend.
+    pub trend: Option<&'a Result<openucl_core::trend::Trend, String>>,
 }
 
 /// What a graph is about.
@@ -235,6 +245,10 @@ impl<'a> Set<'a> {
 
 /// Draws the groups; the reason when there is nothing to draw.
 pub fn draw(kind: Kind, subject: &Subject, groups: &[Group], look: &Look) -> Result<Drawing, String> {
+    if kind == Kind::Trend {
+        let subject = Subject { width: subject.width.max(NARROWEST), ..*subject };
+        return trend::draw(&subject, groups, look);
+    }
     let most = most_series(kind);
     if groups.len() > most {
         return Err(format!(
@@ -310,6 +324,7 @@ pub fn draw(kind: Kind, subject: &Subject, groups: &[Group], look: &Look) -> Res
             let rows = rows.collect();
             (qq_plot(subject, &plots, look), columns, rows)
         }
+        Kind::Trend => unreachable!("drawn above"),
     };
     Ok(Drawing { figure, columns, rows, notes, log, can_log })
 }
@@ -485,13 +500,21 @@ fn point(figure: &mut Figure, center: Point, radius: f64, set: &Set, item: &Item
 
 /// The grid and the names of the vertical axis.
 fn value_axis(figure: &mut Figure, axis: &str, scale: Scale, right: f64) {
-    for tick in scale.ticks(6.0) {
+    grid(figure, scale, right);
+    value_name(figure, axis, scale.log, (scale.from + scale.to) / 2.0);
+}
+
+/// The horizontal lines with their values: about six, fewer in a low panel.
+fn grid(figure: &mut Figure, scale: Scale, right: f64) {
+    for tick in scale.ticks(((scale.from - scale.to) / 45.0).min(6.0)) {
         let y = scale.at(tick);
         figure.line([LEFT, y], [right, y], (Ink::Grid, 1.0));
         figure.text([LEFT - 8.0, y], label(tick), Ink::Weak, Align::End);
     }
-    let name = format!("{}{}", short(axis, 50), if scale.log { " (log scale)" } else { "" });
-    let middle = (scale.from + scale.to) / 2.0;
+}
+
+fn value_name(figure: &mut Figure, axis: &str, log: bool, middle: f64) {
+    let name = format!("{}{}", short(axis, 50), if log { " (log scale)" } else { "" });
     figure.text([14.0, middle], name, Ink::Text, Align::Middle).vertical = true;
 }
 
@@ -961,6 +984,7 @@ mod tests {
             missing: 0,
             left_out: 0,
             times: vec![],
+            clock: Default::default(),
             rows: (1..=values.len()).collect(),
         }
     }
@@ -970,7 +994,7 @@ mod tests {
 
     fn drawn(kind: Kind, all: &[Series], look: &Look) -> Result<Drawing, String> {
         let groups: Vec<Group> = (all.iter().enumerate())
-            .map(|(color, series)| Group { name: format!("G{color}"), color, series })
+            .map(|(color, series)| Group { name: format!("G{color}"), color, series, trend: None })
             .collect();
         let drawing = draw(kind, &SUBJECT, &groups, look)?;
         let svg = drawing.figure.svg(false);

@@ -11,8 +11,8 @@ use openucl_report::graph::Nondetects;
 use openucl_report::sheet::Section;
 
 use crate::document::Results;
-use crate::graphs::{Action, Entry, Graphs, background, export, graph, group};
-use crate::results::{facts, head, summary, table};
+use crate::graphs::{Action, Graphs, background, export, graph, group, index};
+use crate::results::{Extra, facts, head, summary, table};
 use crate::{amber, blue, green, pale_blue, red};
 
 #[derive(Clone)]
@@ -56,24 +56,6 @@ impl Fit {
         let all = graphs.variables.iter().flat_map(|(_, groups)| groups);
         let nondetects = all.flat_map(|s| &s.observations).any(|o| o.nondetect);
         Self { graphs, alpha, nondetects, computed: None }
-    }
-
-    /// The results of an entry of the index: one series, or the groups of a variable.
-    fn items(&self, entry: &Entry) -> std::ops::Range<usize> {
-        let variable = entry.variable.unwrap_or(0);
-        let first: usize = self.graphs.variables[..variable].iter().map(|(_, groups)| groups.len()).sum();
-        match entry.group {
-            Some(group) => first + group..first + group + 1,
-            None => first..first + self.graphs.variables[variable].1.len(),
-        }
-    }
-
-    /// Opens the entry with that result alone.
-    fn open(&mut self, item: usize) {
-        let own = |entry: &Entry| entry.variable.is_some() && self.items(entry) == (item..item + 1);
-        if let Some(entry) = self.graphs.entries.iter().position(own) {
-            self.graphs.shown = entry;
-        }
     }
 
     fn compute(&mut self) {
@@ -141,40 +123,16 @@ impl Fit {
     }
 }
 
-pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results) -> Option<Action> {
+pub fn show(
+    ui: &mut Ui,
+    name: &str,
+    saved: Option<&str>,
+    results: &mut Results,
+    fit: &mut Fit,
+) -> Option<Action> {
     head(ui, name, saved, results);
-    let Results { items, header, shown, view, fit, .. } = results;
-    let fit = fit.as_mut()?;
-    Panel::left("fit index").resizable(true).default_size(150.0).show(ui, |ui| {
-        ui.weak("Results");
-        if items.len() > 1 && ui.add(Button::selectable(shown.is_none(), "Summary")).clicked() {
-            *shown = None;
-        }
-        // Without the graph of every variable together: they are different quantities.
-        let entries = &fit.graphs.entries;
-        let first = entries.iter().take_while(|e| e.variable.is_none()).count();
-        let height = ui.spacing().interact_size.y;
-        let rows = entries.len() - first;
-        ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, height, rows, |ui, visible| {
-            for i in visible.map(|i| i + first) {
-                let entry = &fit.graphs.entries[i];
-                let (variable, groups) = &fit.graphs.variables[entry.variable.unwrap_or(0)];
-                let text = match entry.group {
-                    Some(group) => format!("      {}", groups[group].point),
-                    None if groups.len() > 1 => format!("{variable} · all groups"),
-                    None => entry.title.clone(),
-                };
-                let failed = entry.group.is_some() || groups.len() == 1;
-                let failed = failed && items.get(fit.items(entry).start).is_some_and(|i| i.outcome.is_err());
-                let text = if failed { RichText::new(text).color(red(ui)) } else { RichText::new(text) };
-                let chosen = shown.is_some() && fit.graphs.shown == i;
-                let button = ui.add(Button::selectable(chosen, text).truncate());
-                if button.on_hover_text(&entry.title).clicked() {
-                    (fit.graphs.shown, *shown) = (i, Some(0));
-                }
-            }
-        });
-    });
+    let Results { items, header, shown, view, .. } = results;
+    index(ui, &mut fit.graphs, items, shown);
     let mut action = None;
     if shown.is_some() || fit.nondetects {
         Panel::right("fit options").resizable(false).exact_size(230.0).show(ui, |ui| {
@@ -192,9 +150,10 @@ pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results)
     CentralPanel::default().show(ui, |ui| {
         if shown.is_none() {
             let first = gof::first_column(fit.graphs.look.nondetects);
-            *shown = summary(ui, name, items, header, view, Some(first..first + 3));
+            let extra = Extra { columns: (first..first + 3).map(|c| (c, None)).collect(), graph: None };
+            *shown = summary(ui, name, items, header, view, Some(extra));
             if let Some(item) = *shown {
-                fit.open(item);
+                fit.graphs.open(item);
             }
             return;
         }
@@ -203,7 +162,7 @@ pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results)
         ScrollArea::both().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
             let entry = &fit.graphs.entries[fit.graphs.shown];
             ui.label(RichText::new(&entry.title).strong().size(16.0));
-            let of = fit.items(entry);
+            let of = fit.graphs.items(entry);
             let alone = of.len() == 1;
             for item in items.get(of).into_iter().flatten() {
                 match &item.outcome {
