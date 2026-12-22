@@ -74,7 +74,15 @@ ProUCL's own files open directly, for example its Oahu data with nondetects:
 ./openucl ucl Oahu.xls --value-col Arsenic --nd-flag-col D_Arsenic
 ```
 
-`./openucl --help` lists every command and option.
+`./openucl --help` lists every command and option, `./openucl ucl --help` those of one
+command, with examples. For scripts, the exit code says how it went:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | done; the series skipped are in the warnings and in the summary |
+| 1 | no series gave a result |
+| 2 | unknown command |
+| 3 | error in the file or in the options; also `test2` and `anova` without the groups to compare |
 
 Older releases and changelogs: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
@@ -103,9 +111,9 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 |---|---|---|
 | Platform | Windows only | Windows, macOS, Linux |
 | Data layout | one series per column | one series per **row** (packed values) + classic layout; the window recognises which one a file has |
-| Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time, from the window or the command line |
+| Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time, from the window or the command line, on every core: the UCLs of 10 000 series take about 8 seconds on a 16-thread computer |
 | Many results | one long sheet, one block under the other | a summary with a row per result, to sort, filter and click through to each sheet; saved as one workbook with links |
-| Automation | none | full CLI, exit codes, scriptable |
+| Automation | none | full CLI, documented exit codes, scriptable |
 | Data check | the number of missing values | also which cells are left out and why; nondetects and cells left out are colored in the grid |
 | Editing the data | cut, copy, paste, one column name at a time | also undo and redo, insert and delete rows and columns, fill a selection; a renamed variable keeps its `D_` column; nondetects and cells left out are marked again at every change |
 | Reproducibility | fixed output sheets | self-documenting sheets: command, options, seed, input hash |

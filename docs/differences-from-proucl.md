@@ -214,6 +214,12 @@ names another.
   links.
 - **A result that fails does not hide.** It keeps its row in the summary, with the reason, and
   can be listed on its own.
+- **Many series at once.** They are computed on every core of the computer: the UCLs of 10 000
+  series, each with 2000 bootstrap runs, take about 8 seconds on a 16-thread one. The results
+  and their order do not depend on the number of cores.
+- **Scripts know how it went.** ProUCL has no command line. OpenUCL ends with 0 when it is done,
+  1 when no series gave a result, 2 for an unknown command and 3 for an error in the file or in
+  the options.
 
 ## Differences in editing the data
 

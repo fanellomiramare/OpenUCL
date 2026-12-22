@@ -8,6 +8,8 @@ use openucl_data::packed::{self, PackedOptions};
 use openucl_data::{Selection, Series, Table, TableOptions};
 use openucl_report::{Source, series_name};
 
+use crate::help::Command;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const FLAGS: [&str; 7] =
@@ -33,8 +35,7 @@ pub struct Options {
 }
 
 impl Options {
-    /// `accepted`: the options of the command, besides those of the input.
-    pub fn parse(args: &[String], accepted: &[&str]) -> Result<Self> {
+    pub fn parse(args: &[String], command: &Command) -> Result<Self> {
         let mut options = Self { files: Vec::new(), given: Vec::new() };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -43,8 +44,8 @@ impl Options {
                 options.files.push(arg.into());
                 continue;
             }
-            if !INPUT.contains(&name) && !accepted.contains(&name) {
-                return Err(format!("unexpected option '{arg}' (see openucl --help)").into());
+            if !INPUT.contains(&name) && !command.options.contains(&name) {
+                return Err(format!("unexpected option '{arg}' (see openucl {} --help)", command.name).into());
             }
             let value = if FLAGS.contains(&name) {
                 String::new()
