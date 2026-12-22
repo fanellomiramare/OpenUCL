@@ -26,13 +26,14 @@ command runs.
   like the column separator of the file (`;`, `,` or tab; `--col-sep` to force it).
 - **Nondetects** are written with a leading `<` followed by the detection/reporting limit:
   `<0.68`. This is equivalent to ProUCL's separate "ND flag" + "detection limit" columns.
-  The long layout has no `<`: its nondetects are in a flag column, see
+  The long layout reads `<` too, besides its flag column, see
   [below](#nondetects-in-the-long-layout).
-- **Missing values**: empty slots (`;;`), `NA`, `ND` or `NaN` are skipped. In the results,
+- **Missing values**: empty slots (`;;`), `NA`, `ND`, `NaN` or `1E31` and over (ProUCL's code
+  of a missing value) are skipped; those not empty are reported as warnings. In the results,
   `n` counts the observations kept, nondetects included, and `nd` the nondetects.
 - Non-finite numbers (`Infinity`, or an overflow such as `1e999`) are not data: in the packed
   format they stop the read with an error naming the token; in long-format files the cell is
-  skipped as missing.
+  left out and reported.
 - Decimal separator: `.` by default; `,` accepted when the value separator is not `,`.
   The auto-detection handles decimal commas (`1,2;0,8;2,1` → three values); only a
   single value such as `1,5` is ambiguous (read as two values) — set `--value-sep`
@@ -56,11 +57,16 @@ openucl anova data.xls --group-col Zone --value-col Zn --value-col Cu --nd-flag-
   for `--nd-flag-value`.
 - The value column holds the detection limit of a nondetect, as in ProUCL. If the limits
   are in a column of their own, name it with `--dl-col`.
+- A value written `<0.5` is a nondetect with detection limit 0.5, whatever the flags say.
+- A blank cell of a `D_` column beside a value marks a nondetect, as in ProUCL.
+- Any other text among the values, and `1E31` and over, is left out: a warning gives the text
+  and the row, counted from 1 under the header, as `openucl dump` shows them.
 - If a variable has a `D_` column with nondetects and the command does not use it, a
   warning says so: without it, the detection limits count as detected values.
 
 A CSV file is read in the long layout with `--long`, or when one of the options above is
-given; `.xls` and `.xlsx` files always are.
+given; `.xls` and `.xlsx` files always are. `--sheet <name>` selects a worksheet, by name or
+number; without it the first is read, with a warning when others hold data.
 
 ## Example (semicolon-separated CSV, packed)
 

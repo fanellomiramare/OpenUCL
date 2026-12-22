@@ -19,7 +19,7 @@ use openucl_report::{
 
 mod options;
 
-use options::Options;
+use options::{Options, left_out};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -82,6 +82,8 @@ struct Item {
     /// Cells of the summary when there is no report.
     identification: Vec<String>,
     report: std::result::Result<Report, String>,
+    /// Values of the series that are not blank but missing.
+    left_out: usize,
 }
 
 struct Job<'a> {
@@ -185,7 +187,7 @@ impl Job<'_> {
         let columns = o.all("--value-col");
         let mut headers = Vec::new();
         for file in &o.files {
-            headers.push(("input", source_text(file)?));
+            headers.push(("input", o.source(file)?.to_string()));
         }
         let [first, second] = match (o.files.as_slice(), groups) {
             ([a, b], (None, None)) => {
@@ -227,6 +229,7 @@ impl Job<'_> {
             parameter: format!("{} vs {}", first.name, second.name),
             identification: vec![],
             report: Ok(report),
+            left_out: 0,
         };
         self.write(o, "test2", &hypothesis::TWO_SAMPLE_HEADER, [item].into_iter())
     }
@@ -234,7 +237,7 @@ impl Job<'_> {
     fn anova(&mut self, o: &Options) -> Result<()> {
         let alpha = level(o)?;
         let file = o.file()?;
-        let source = Source::new(file)?;
+        let source = o.source(file)?;
         let series = o.series(file)?;
         let mut parameters: Vec<&str> = Vec::new();
         for s in &series {
@@ -251,6 +254,7 @@ impl Job<'_> {
                     parameter: parameter.into(),
                     identification: vec![parameter.into()],
                     report: hypothesis::anova(&groups, &source, alpha, Pick::All),
+                    left_out: groups.iter().map(|s| s.left_out).sum(),
                 }
             })
             .collect();
@@ -292,13 +296,14 @@ impl Job<'_> {
         report: impl Fn(&Series, &Source) -> std::result::Result<Report, String>,
     ) -> Result<()> {
         let file = o.file()?;
-        let source = Source::new(file)?;
+        let source = o.source(file)?;
         let series = o.series(file)?;
         let items = series.iter().map(|s| Item {
             point: s.point.clone(),
             parameter: s.parameter.clone(),
             identification: identification(s),
             report: report(s, &source),
+            left_out: s.left_out,
         });
         self.write(o, command, header, items)
     }
@@ -315,7 +320,7 @@ impl Job<'_> {
         let mut batch = self.batch(o, command, header)?;
         let (mut done, mut skipped) = (0, 0);
         for item in items {
-            let (cells, warnings) = match item.report {
+            let (cells, mut warnings) = match item.report {
                 Ok(report) => {
                     match &mut batch {
                         Some(b) => b.write_sheet(&item.point, &item.parameter, &report.sheet)?,
@@ -331,6 +336,8 @@ impl Job<'_> {
             };
             warn(&item.point, &item.parameter, &warnings);
             if let Some(b) = &mut batch {
+                // Already on the terminal, from the reading of the file.
+                warnings.extend((item.left_out > 0).then(|| left_out(item.left_out)));
                 b.row(cells, &warnings);
             }
         }
@@ -358,14 +365,15 @@ impl Job<'_> {
         line: impl Fn(&Series) -> Line,
     ) -> Result<()> {
         let file = o.file()?;
-        let mut sheet = Sheet::new(title, vec![("input", source_text(file)?)]);
+        let mut sheet = Sheet::new(title, vec![("input", o.source(file)?.to_string())]);
         let series = o.series(file)?;
         let mut batch = self.batch(o, command, header)?;
         let section = sheet.section(format!("{} series", series.len()), header);
         for s in &series {
-            let (mut cells, warnings) = line(s);
+            let (mut cells, mut warnings) = line(s);
             warn(&s.point, &s.parameter, &warnings);
             if let Some(b) = &mut batch {
+                warnings.extend((s.left_out > 0).then(|| left_out(s.left_out)));
                 b.row(cells.clone(), &warnings);
             }
             cells.resize(header.len(), String::new());
@@ -390,10 +398,6 @@ fn warn(point: &str, parameter: &str, warnings: &[String]) {
     for warning in warnings {
         eprintln!("warning: {}: {warning}", series_name(point, parameter));
     }
-}
-
-fn source_text(file: &Path) -> Result<String> {
-    Ok(Source::new(file)?.to_string())
 }
 
 /// --alpha, in the range where every method is defined.

@@ -172,6 +172,37 @@ on every sheet, so its own results can be reproduced.
 - **GROS**: both programs raise imputed values below 0.01 to 0.01. OpenUCL never raises
   one above the detection limit of that nondetect.
 
+## Differences in reading the data
+
+What each cell counts as, in a table with one observation per row. ProUCL's rules are those
+of its User Guide, section 1.2.4.
+
+| Cell | ProUCL 5.2 | OpenUCL |
+|---|---|---|
+| `<0.5` among the values | text: discarded as a missing value | nondetect with detection limit 0.5, with or without a `D_` column |
+| other text (`ND`, `3.2 J`, `three`) | discarded as a missing value | left out too, and reported: text, row and reason |
+| `1E31` and over | missing | the same, and reported |
+| blank `D_` cell beside a value | nondetect | the same, and reported |
+| `D_` column with values other than 0 and 1, or without its variable | not checked here | not used, and reported |
+
+**Why `<0.5` matters.** Laboratories report nondetects this way, and they are the lowest
+values: discarding them raises the mean and its UCL. With the 13 nondetects of ProUCL's
+Oahu arsenic data (n = 24) written as `<`, OpenUCL suggests the same 95% UCL as with the
+`D_` column, 1.23 (KM t). On the 11 detected values alone the suggestion is 1.76
+(Student's t), 43% higher.
+
+**Nothing is left out in silence.** ProUCL prints how many values are missing. OpenUCL also
+says which ones and why: the window colors the cells, with the reason on hover, and lists
+the first texts and rows above the data ("Data check"); its dialogs count them beside each
+variable; the command line prints the same list as warnings; the key results of a single
+series give their number. Two of ProUCL's 28 example files hold such cells
+(Theil-Sen-with missing-vals, Time-series-by-groups). Laboratory qualifiers such as `J` are not interpreted, because their meaning changes
+from one laboratory to another.
+
+A CSV row shorter than the header is reported as well, and a workbook with data on several
+worksheets warns the command line's user that only the first is read, unless `--sheet`
+names another.
+
 ## Where the Technical Guide and the ProUCL program disagree
 
 OpenUCL follows the program in these cases:

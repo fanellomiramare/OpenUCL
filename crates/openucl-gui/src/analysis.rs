@@ -11,7 +11,7 @@ use eframe::egui::*;
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
-use openucl_data::{Selection, Series, Table};
+use openucl_data::{Reading, Selection, Series, Table};
 use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::ucl::{self, UclOptions};
 use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend};
@@ -449,10 +449,32 @@ impl Analysis {
 
 pub struct Variable {
     pub name: String,
-    /// Cells with a number.
+    /// Cells with a number, or a "<0.5".
     pub values: usize,
-    /// ProUCL's status column of the variable and the nondetects it marks.
-    pub nondetects: Option<(String, usize)>,
+    /// Written "<0.5".
+    pub below: usize,
+    /// ProUCL's status column of the variable and the other nondetects it marks.
+    pub flagged: Option<(String, usize)>,
+    /// Cells with something that is not a value.
+    pub left_out: usize,
+}
+
+impl Variable {
+    fn has_nondetects(&self) -> bool {
+        self.below > 0 || self.flagged.is_some()
+    }
+
+    /// The nondetects and what marks them, in words; None without any.
+    fn nondetects(&self) -> Option<String> {
+        match (self.below, &self.flagged) {
+            (0, None) => None,
+            (0, Some((column, count))) => Some(format!("{count}, from column {column}")),
+            (below, None) => Some(format!("{below}, written with <")),
+            (below, Some((column, count))) => {
+                Some(format!("{} ({below} with <, {count} from {column})", below + count))
+            }
+        }
+    }
 }
 
 /// The numeric columns, without the "D_" columns that flag another column.
@@ -462,41 +484,90 @@ pub fn variables(table: &Table) -> Vec<Variable> {
     columns
         .map(|name| {
             let column = table.column_index(&name).expect("listed by the table");
-            let numbers = (0..table.rows.len()).filter(|&row| table.number(row, column).is_some());
-            let values = numbers.clone().count();
-            let nondetects = table.status_column(&name).map(|status| {
-                let flag = table.column_index(status).expect("listed by the table");
-                (status.to_string(), numbers.filter(|&row| table.text(row, flag) == "0").count())
-            });
-            Variable { name, values, nondetects }
+            let status = table.status_column(&name).map(String::from);
+            let index = status.as_ref().map(|s| table.column_index(s).expect("listed by the table"));
+            let (mut values, mut below, mut flagged, mut left_out) = (0, 0, 0, 0);
+            for row in 0..table.rows.len() {
+                match table.reading(row, column) {
+                    Reading::Blank => {}
+                    Reading::Text | Reading::MissingCode => left_out += 1,
+                    Reading::Below(_) => (values, below) = (values + 1, below + 1),
+                    Reading::Value(_) => {
+                        values += 1;
+                        flagged += usize::from(table.is_nondetect(row, column, index));
+                    }
+                }
+            }
+            Variable { name, values, below, flagged: status.map(|s| (s, flagged)), left_out }
         })
         .collect()
 }
 
-/// The D_ columns that mark no nondetects, and why, in words: a status column of ProUCL
-/// names another column and holds 0 (nondetect) and 1.
-pub fn unused_flags(table: &Table) -> Vec<String> {
-    let mut out = Vec::new();
-    for (i, column) in table.columns.iter().enumerate() {
-        let name = column.trim();
-        let Some(rest) =
-            name.get(2..).filter(|_| name.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("D_")))
-        else {
-            continue;
-        };
-        if table.column_index(rest).is_err() {
-            out.push(format!("{name} is not used: there is no column {rest}."));
-            continue;
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mark {
+    Nondetect,
+    LeftOut,
+}
+
+/// How the data are read, for the grid; computed once, when the data change.
+#[derive(Default)]
+pub struct DataCheck {
+    /// What needs attention, in words; empty when the data are clean.
+    pub notes: Vec<String>,
+    pub left_out: usize,
+    pub nondetects: bool,
+    /// For every column: whether it is a variable, and its status column.
+    columns: Vec<Option<Option<usize>>>,
+}
+
+impl DataCheck {
+    pub fn new(table: &Table) -> Self {
+        let mut check = Self { columns: vec![None; table.columns.len()], ..Self::default() };
+        for variable in variables(table) {
+            check.left_out += variable.left_out;
+            check.nondetects |= variable.has_nondetects();
+            let flag = variable.flagged.map(|(column, _)| column);
+            let index = |name: &str| table.column_index(name).expect("listed by the table");
+            check.columns[index(&variable.name)] = Some(flag.as_deref().map(index));
+            let selection = Selection {
+                value_columns: vec![variable.name],
+                nd_flag_columns: flag.into_iter().collect(),
+                ..Selection::default()
+            };
+            check
+                .notes
+                .extend(table.series_and_notes(&selection).map(|(_, notes)| notes).unwrap_or_default());
         }
-        let texts = (0..table.rows.len()).map(|row| table.text(row, i));
-        if let Some(other) = texts.into_iter().find(|v| !v.is_empty() && v != "0" && v != "1") {
-            out.push(format!(
-                "{name} is not used: it holds values other than 0 and 1, such as \"{other}\". Every {rest} \
-                 value counts as detected."
-            ));
+        check.notes.extend(table.unused_flags());
+        check.notes.extend(table.short_rows_note());
+        check
+    }
+
+    pub fn title(&self) -> String {
+        match self.left_out {
+            0 => "Data check".into(),
+            n => format!("Data check: {n} cell{} left out", plural(n)),
         }
     }
-    out
+
+    /// The mark of a cell and its reason.
+    pub fn mark(&self, table: &Table, row: usize, column: usize) -> Option<(Mark, String)> {
+        let status = (*self.columns.get(column)?)?;
+        Some(match table.reading(row, column) {
+            Reading::Below(limit) => (Mark::Nondetect, format!("Nondetect, detection limit {limit}")),
+            Reading::Value(_) if table.is_nondetect(row, column, status) => {
+                let status = status?;
+                let text = table.text(row, status);
+                let text = if text.is_empty() { "blank" } else { &text };
+                (Mark::Nondetect, format!("Nondetect: {} is {text}", table.columns[status].trim()))
+            }
+            Reading::Text => (Mark::LeftOut, "Left out: not a number".into()),
+            Reading::MissingCode => {
+                (Mark::LeftOut, "Left out: 1E31 and over means missing, as in ProUCL".into())
+            }
+            Reading::Blank | Reading::Value(_) => return None,
+        })
+    }
 }
 
 /// "D_Zn" when "Zn" is a column too.
@@ -662,7 +733,7 @@ impl ModuleDialog {
             },
             two: TwoSamples::default(),
             time: None,
-            unused_flags: unused_flags(table),
+            unused_flags: table.unused_flags(),
         }
     }
 
@@ -671,7 +742,7 @@ impl ModuleDialog {
     }
 
     fn any_nondetects(&self) -> bool {
-        self.variables.iter().any(|v| v.nondetects.is_some())
+        self.variables.iter().any(Variable::has_nondetects)
     }
 
     fn selected(&self) -> Vec<&str> {
@@ -797,6 +868,20 @@ impl ModuleDialog {
         Ok(Samples::Groups { variable, column: column.name.clone(), first, second })
     }
 
+    fn no_nondetects(&self) -> String {
+        format!(
+            "{} has no nondetects (no D_ columns, no values written with <): every value counts as detected.",
+            self.file
+        )
+    }
+
+    /// The variables chosen for a two-sample test.
+    fn two_variables(&self) -> Vec<&Variable> {
+        let two = &self.two;
+        let chosen = if two.by_group { [two.variable, None] } else { [two.first, two.second] };
+        chosen.into_iter().flatten().map(|i| &self.variables[i]).collect()
+    }
+
     fn samples_step(&mut self, ui: &mut Ui) {
         step(ui, "1 · Samples");
         ui.horizontal(|ui| {
@@ -881,7 +966,7 @@ impl ModuleDialog {
                 .collect();
             let on = shown.iter().filter(|&&i| self.chosen[i]).count();
             ScrollArea::vertical().max_height(200.0).auto_shrink([false, true]).show(ui, |ui| {
-                Grid::new("variables").num_columns(3).striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
+                Grid::new("variables").num_columns(4).striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
                     let mut all = !shown.is_empty() && on == shown.len();
                     let label = if query.is_empty() {
                         "Select all".to_string()
@@ -899,6 +984,7 @@ impl ModuleDialog {
                     }
                     ui.label(RichText::new("Values").strong());
                     ui.label(RichText::new("Nondetects").strong());
+                    ui.label(RichText::new("Left out").strong());
                     ui.end_row();
                     for &i in &shown {
                         let variable = &self.variables[i];
@@ -908,9 +994,15 @@ impl ModuleDialog {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(variable.values.to_string())
                         });
-                        match &variable.nondetects {
-                            Some((column, count)) => ui.label(format!("{count}, from column {column}")),
+                        match variable.nondetects() {
+                            Some(text) => ui.label(text),
                             None => ui.weak("none"),
+                        };
+                        match variable.left_out {
+                            0 => ui.weak("none"),
+                            n => ui
+                                .colored_label(crate::amber(ui), n.to_string())
+                                .on_hover_text("Cells that are not values: see Data check above the data."),
                         };
                         ui.end_row();
                     }
@@ -935,12 +1027,12 @@ impl ModuleDialog {
                 count += &format!(" ({hidden} not shown by the search, still selected)");
             }
             ui.weak(count);
-            if self.any_nondetects() {
+            if self.variables.iter().any(|v| v.flagged.is_some()) {
                 ui.weak(
                     "The D_ columns in use mark nondetects (0 = nondetect) and are not listed as variables.",
                 );
-            } else if self.unused_flags.is_empty() {
-                ui.weak(format!("{} has no D_ columns: every value counts as detected.", self.file));
+            } else if !self.any_nondetects() && self.unused_flags.is_empty() {
+                ui.weak(self.no_nondetects());
             }
             problem(ui, self.problems.variables);
         }
@@ -954,7 +1046,12 @@ impl ModuleDialog {
         let (two, anova) = (self.analysis.is_two_sample(), self.analysis.is_anova());
         step(ui, if two { "2 · Nondetects" } else { "2 · Groups and nondetects" });
         if two && !self.any_nondetects() && self.unused_flags.is_empty() {
-            ui.weak(format!("{} has no D_ columns: every value counts as detected.", self.file));
+            ui.weak(self.no_nondetects());
+        }
+        for variable in two.then(|| self.two_variables()).into_iter().flatten().filter(|v| v.left_out > 0) {
+            let (n, name) = (variable.left_out, &variable.name);
+            let text = format!("{name}: {n} cell{} left out, see Data check above the data.", plural(n));
+            ui.colored_label(crate::amber(ui), text);
         }
         for note in &self.unused_flags {
             ui.add(Label::new(RichText::new(note).color(crate::red(ui))).wrap());
@@ -991,7 +1088,11 @@ impl ModuleDialog {
                 ui.vertical(|ui| {
                     ui.weak("Nondetects");
                     let text = |on: bool| {
-                        if on { "Use the D_ columns" } else { "Ignore them: every value is detected" }
+                        if on {
+                            "Use them, as marked in the data"
+                        } else {
+                            "Ignore them: every value is detected"
+                        }
                     };
                     ComboBox::from_id_salt("nondetects")
                         .width(280.0)
@@ -1000,6 +1101,9 @@ impl ModuleDialog {
                             ui.selectable_value(&mut self.use_nondetects, true, text(true));
                             ui.selectable_value(&mut self.use_nondetects, false, text(false));
                         });
+                    if !self.use_nondetects && self.variables.iter().any(|v| v.below > 0) {
+                        ui.weak("A value written <0.5 counts as 0.5, detected.");
+                    }
                 });
             }
         });
@@ -1120,7 +1224,12 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
             time_column: choices.time.clone(),
             ..Selection::default()
         };
-        table.series(&selection).map_err(|e| e.0)
+        let mut series = table.series(&selection).map_err(|e| e.0)?;
+        if !choices.use_nondetects {
+            // The values written "<0.5" too, as the ones of the D_ columns.
+            series.iter_mut().flat_map(|s| &mut s.observations).for_each(|o| o.nondetect = false);
+        }
+        Ok::<_, String>(series)
     };
     let sample = |s: Series, name: String| Sample { name, observations: s.observations };
     match &choices.samples {
@@ -1188,7 +1297,7 @@ pub fn start(
     let cancel = Arc::new(AtomicBool::new(false));
     let (analysis, focus) = (choices.analysis, choices.focus);
     let nondetects = if choices.use_nondetects {
-        "from the D_ columns"
+        "as marked in the data: D_ columns and values written with <"
     } else {
         "ignored: every value counted as detected"
     };
@@ -1240,7 +1349,11 @@ mod tests {
             })
             .collect();
         rows[11][0] = Cell::Empty;
-        Table { columns: vec!["Zn".into(), "D_Zn".into(), "Zone".into(), "Cu".into()], rows }
+        Table {
+            columns: vec!["Zn".into(), "D_Zn".into(), "Zone".into(), "Cu".into()],
+            rows,
+            short_rows: vec![],
+        }
     }
 
     #[test]
@@ -1249,8 +1362,9 @@ mod tests {
         let names: Vec<&str> = found.iter().map(|v| v.name.as_str()).collect();
         assert_eq!(names, ["Zn", "Cu"]);
         assert_eq!(found[0].values, 11);
-        assert_eq!(found[0].nondetects, Some(("D_Zn".to_string(), 3)));
-        assert_eq!(found[1].nondetects, None);
+        assert_eq!(found[0].nondetects().as_deref(), Some("3, from column D_Zn"));
+        assert_eq!(found[1].nondetects(), None);
+        assert!(DataCheck::new(&table()).notes.is_empty());
     }
 
     #[test]
@@ -1276,17 +1390,36 @@ mod tests {
     }
 
     #[test]
-    fn d_columns_that_mark_nothing_are_named_with_the_reason() {
+    fn the_grid_marks_nondetects_and_cells_left_out_as_they_are_computed() {
         let mut table = table();
-        table.columns.extend(["D_Cu".into(), "D_Zinc".into()]);
-        for (i, row) in table.rows.iter_mut().enumerate() {
-            row.push(Cell::Number(if i == 3 { 2.0 } else { 1.0 }));
-            row.push(Cell::Number(0.0));
+        for (row, text) in [(1, "<0.5"), (2, "3.2 J"), (3, "1E31")] {
+            table.rows[row][0] = Cell::Text(text.into());
         }
-        let notes = unused_flags(&table);
-        assert_eq!(notes.len(), 2, "D_Zn is used: {notes:?}");
-        assert!(notes[0].starts_with("D_Cu is not used: it holds values other than 0 and 1, such as \"2\""));
-        assert_eq!(notes[1], "D_Zinc is not used: there is no column Zinc.");
+        table.rows[5][1] = Cell::Empty;
+        let check = DataCheck::new(&table);
+        assert_eq!((check.left_out, check.notes.len()), (2, 4), "{:?}", check.notes);
+        let marks: Vec<Option<Mark>> = (0..7).map(|r| check.mark(&table, r, 0).map(|m| m.0)).collect();
+        let (nd, out) = (Some(Mark::Nondetect), Some(Mark::LeftOut));
+        assert_eq!(marks, [nd, nd, out, out, nd, nd, None]);
+        assert_eq!(check.mark(&table, 0, 1), None, "the flags are not variables");
+        assert_eq!(variables(&table)[0].nondetects().as_deref(), Some("5 (1 with <, 4 from D_Zn)"));
+
+        let mut choices = Choices {
+            variables: vec!["Zn".into()],
+            group: None,
+            use_nondetects: true,
+            analysis: Analysis::Stats { log: false },
+            focus: Focus::All,
+            time: None,
+            samples: None,
+        };
+        let count = |choices: &Choices| match &series(&table, choices).unwrap()[0].1 {
+            Work::One(s) => (s.observations.len(), s.observations.iter().filter(|o| o.nondetect).count()),
+            _ => panic!("one series"),
+        };
+        assert_eq!(count(&choices), (9, 5));
+        choices.use_nondetects = false;
+        assert_eq!(count(&choices), (9, 0));
     }
 
     #[test]

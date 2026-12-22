@@ -7,7 +7,7 @@ use std::path::Path;
 
 use openucl_core::Observation;
 
-use crate::{DataError, Result, Series, detect_separator, parse_number, split_line};
+use crate::{DataError, MISSING_CODE, Result, Series, detect_separator, parse_number, split_line};
 
 #[derive(Debug, Clone)]
 pub struct PackedOptions {
@@ -73,17 +73,21 @@ fn parse_row(fields: &[String], value_separator: Option<char>) -> std::result::R
     }
     let separator = value_separator.unwrap_or_else(|| detect_value_separator(values));
     let mut observations = Vec::new();
-    let mut missing = 0;
+    let (mut missing, mut left_out) = (0, 0);
     for token in values.split(separator) {
         match parse_token(token)? {
             Some(o) => observations.push(o),
-            None => missing += 1,
+            None => {
+                missing += 1;
+                left_out += usize::from(!token.trim().is_empty());
+            }
         }
     }
-    Ok(Series { point: point.into(), parameter: parameter.into(), observations, missing, times: Vec::new() })
+    let times = Vec::new();
+    Ok(Series { point: point.into(), parameter: parameter.into(), observations, missing, left_out, times })
 }
 
-/// `<DL` is a nondetect; an empty token, NA, ND or NaN is a missing value (None).
+/// `<DL` is a nondetect; an empty token, NA, ND, NaN or 1E31 and over is a missing value (None).
 fn parse_token(token: &str) -> std::result::Result<Option<Observation>, String> {
     let token = token.trim().trim_matches('"').trim();
     if token.is_empty() || ["NA", "ND", "NaN"].iter().any(|m| token.eq_ignore_ascii_case(m)) {
@@ -94,6 +98,7 @@ fn parse_token(token: &str) -> std::result::Result<Option<Observation>, String> 
         None => (token, false),
     };
     match parse_number(number) {
+        Some(value) if value >= MISSING_CODE => Ok(None),
         Some(value) => Ok(Some(Observation { value, nondetect })),
         None => Err(format!("'{number}' is not a valid number")),
     }

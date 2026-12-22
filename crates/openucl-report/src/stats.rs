@@ -6,6 +6,7 @@ use openucl_core::sample::{kurtosis, mean, median, percentile, scaled_mad, skewn
 use openucl_data::Series;
 
 use crate::sheet::{Fact, Sheet, Tone};
+use crate::ucl::values_fact;
 use crate::{
     Report, Source, cell, detect_cells, identification, nondetect_percent, nondetects, num, series_header,
 };
@@ -50,13 +51,7 @@ pub fn report(s: &Series, source: &Source, log: bool) -> Result<Report, String> 
     let (m, sd, middle) = (mean(&detects), standard_deviation(&detects), median(detects.clone()));
     let km = (nd > 0).then(|| KaplanMeier::compute(&s.observations).ok()).flatten();
 
-    let missing = if s.missing > 0 { format!("; {} missing", s.missing) } else { String::new() };
-    let counts = if nd == 0 {
-        format!("all detected{missing}")
-    } else {
-        format!("{n} detected, {nd} ND ({}%){missing}", nondetect_percent(s))
-    };
-    sheet.key.push(Fact::new("Values", s.observations.len().to_string(), counts, Tone::Plain));
+    sheet.key.push(values_fact(s));
     sheet.key.push(match &km {
         Some(k) => Fact::new("KM mean", num(k.mean), format!("KM sd {}", num(k.sd)), Tone::Plain),
         None if nd > 0 => Fact::new("KM mean", "-", "not computed", Tone::Plain),
@@ -95,6 +90,9 @@ pub fn report(s: &Series, source: &Source, log: bool) -> Result<Report, String> 
     let section = sheet.section(name, &columns);
     section.row(["number", &n.to_string()]);
     section.row(["missing", &s.missing.to_string()]);
+    if s.left_out > 0 {
+        section.row(["of which not blank", &s.left_out.to_string()]);
+    }
     section.row(["minimum", &num(low)]);
     section.row(["maximum", &num(high)]);
     section.row(["mean", &num(m)]);

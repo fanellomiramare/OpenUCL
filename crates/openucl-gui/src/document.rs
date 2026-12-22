@@ -7,6 +7,8 @@ use openucl_data::{Cell, Table};
 use openucl_report::Report;
 use openucl_report::workbook::{self, Entry};
 
+use crate::analysis::DataCheck;
+
 #[derive(Clone)]
 pub enum Content {
     Data(Table),
@@ -45,9 +47,25 @@ pub struct Document {
     pub content: Content,
     /// Changes not saved yet.
     pub modified: bool,
+    /// Of the data; empty for results.
+    pub check: DataCheck,
 }
 
 impl Document {
+    pub fn new(
+        name: String,
+        path: Option<PathBuf>,
+        sheet: Option<String>,
+        content: Content,
+        modified: bool,
+    ) -> Self {
+        let check = match &content {
+            Content::Data(table) => DataCheck::new(table),
+            Content::Results(_) => DataCheck::default(),
+        };
+        Self { name, path, sheet, content, modified, check }
+    }
+
     /// Same file and same sheet: opening it again selects it instead.
     pub fn is_source(&self, path: &Path, sheet: Option<&str>) -> bool {
         self.path.as_deref() == Some(path) && self.sheet.as_deref() == sheet
@@ -206,6 +224,7 @@ pub fn csv(table: &Table) -> String {
 pub fn display(cell: &Cell) -> String {
     match cell {
         Cell::Empty => String::new(),
+        Cell::Number(v) if v.abs() >= 1e15 => format!("{v:E}"),
         Cell::Number(v) => v.to_string(),
         Cell::Text(t) => t.clone(),
     }
@@ -223,11 +242,13 @@ mod tests {
                 vec![Cell::Number(0.0030725), Cell::Text("Basin \"Trough\"".into())],
                 vec![Cell::Empty, Cell::Text("A".into())],
             ],
+            short_rows: vec![],
         }
     }
 
     #[test]
     fn names_are_unique_and_say_the_sheet() {
+        assert_eq!([1e31, 0.0030725].map(|v| display(&Cell::Number(v))), ["1E31", "0.0030725"]);
         let taken = ["a.xls", "a.xls (2)"];
         assert_eq!(unique_name("a.xls", taken.iter().copied()), "a.xls (3)");
         assert_eq!(unique_name("b.xls", taken.iter().copied()), "b.xls");

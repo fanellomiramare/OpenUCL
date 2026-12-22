@@ -6,12 +6,14 @@ use std::str::FromStr;
 
 use openucl_data::packed::{self, PackedOptions};
 use openucl_data::{Selection, Series, Table, TableOptions};
+use openucl_report::{Source, series_name};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const FLAGS: [&str; 6] = ["--no-header", "--long", "--bundle", "--lower", "--lognormal", "--gamma"];
 /// Accepted by every command.
-const INPUT: [&str; 10] = [
+const INPUT: [&str; 11] = [
+    "--sheet",
     "--col-sep",
     "--value-sep",
     "--no-header",
@@ -108,23 +110,54 @@ impl Options {
     }
 
     pub fn table(&self, file: &Path) -> Result<Table> {
-        let options =
-            TableOptions { separator: self.separator("--col-sep")?, has_header: !self.has("--no-header") };
+        let options = TableOptions {
+            separator: self.separator("--col-sep")?,
+            has_header: !self.has("--no-header"),
+            sheet: self.text("--sheet"),
+        };
+        if options.sheet.is_none() {
+            let names = Table::sheet_names(file)?;
+            let holds_data = |&i: &usize| Table::read_sheet(file, i).is_ok_and(|t| !t.rows.is_empty());
+            if (1..names.len()).any(|i| holds_data(&i)) {
+                eprintln!(
+                    "warning: {} has {} worksheets ({}): only the first is read; --sheet <name> selects \
+                     another",
+                    file.display(),
+                    names.len(),
+                    names.join(", ")
+                );
+            }
+        }
         Ok(Table::read(file, &options)?)
+    }
+
+    /// The input as named on the sheets.
+    pub fn source(&self, file: &Path) -> Result<Source> {
+        let mut source = Source::new(file)?;
+        if let Some(sheet) = self.text("--sheet") {
+            source.name += &format!(", worksheet {sheet}");
+        }
+        Ok(source)
     }
 
     /// Every series of `file`; an unreadable row stops the command before any result.
     pub fn series(&self, file: &Path) -> Result<Vec<Series>> {
         let extension = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
         let long = ["xls", "xlsx", "xlsm"].contains(&extension.as_str())
-            || ["--long", "--value-col", "--group-col", "--nd-flag-col"].iter().any(|o| self.has(o));
+            || ["--long", "--sheet", "--value-col", "--group-col", "--nd-flag-col"]
+                .iter()
+                .any(|o| self.has(o));
         if !long {
             let options = PackedOptions {
                 separator: self.separator("--col-sep")?,
                 value_separator: self.separator("--value-sep")?,
                 has_header: !self.has("--no-header"),
             };
-            return Ok(packed::read(file, options)?.collect::<std::result::Result<_, _>>()?);
+            let series: Vec<Series> = packed::read(file, options)?.collect::<std::result::Result<_, _>>()?;
+            for s in series.iter().filter(|s| s.left_out > 0) {
+                eprintln!("warning: {}: {}", series_name(&s.point, &s.parameter), left_out(s.left_out));
+            }
+            return Ok(series);
         }
         let table = self.table(file)?;
         let mut selection = Selection {
@@ -158,6 +191,19 @@ impl Options {
                 );
             }
         }
-        Ok(table.series(&selection)?)
+        for note in table.unused_flags().into_iter().chain(table.short_rows_note()) {
+            eprintln!("warning: {note}");
+        }
+        let (series, notes) = table.series_and_notes(&selection)?;
+        for note in notes {
+            eprintln!("warning: {note}");
+        }
+        Ok(series)
     }
+}
+
+/// What is missing from a series though its cells are not blank, in words.
+pub fn left_out(count: usize) -> String {
+    let values = if count == 1 { "value" } else { "values" };
+    format!("{count} {values} left out: not a number, or 1E31 and over")
 }

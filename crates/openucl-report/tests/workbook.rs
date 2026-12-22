@@ -18,7 +18,14 @@ fn series(nondetects: bool) -> Series {
             },
         )
         .collect();
-    Series { point: "Alluvial Fan".into(), parameter: "Zn".into(), observations, missing: 0, times: vec![] }
+    Series {
+        point: "Alluvial Fan".into(),
+        parameter: "Zn".into(),
+        observations,
+        missing: 0,
+        left_out: 0,
+        times: vec![],
+    }
 }
 
 /// random-136 of the reference data (n = 60): normal for OpenUCL at 0.01, not for ProUCL 5.2.
@@ -40,7 +47,14 @@ const RANDOM_136: [f64; 60] = [
 
 fn random_136() -> Series {
     let observations = RANDOM_136.iter().map(|v| Observation::detect(*v)).collect();
-    Series { point: String::new(), parameter: "random-136".into(), observations, missing: 0, times: vec![] }
+    Series {
+        point: String::new(),
+        parameter: "random-136".into(),
+        observations,
+        missing: 0,
+        left_out: 0,
+        times: vec![],
+    }
 }
 
 /// Every filled cell of a worksheet, row by row, as the text it shows.

@@ -98,6 +98,7 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 | Data layout | one series per column | one series per **row** (packed values) + classic layout |
 | Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time |
 | Automation | none | full CLI, exit codes, scriptable |
+| Data check | the number of missing values | also which cells are left out and why; nondetects and cells left out are colored in the grid |
 | Reproducibility | fixed output sheets | self-documenting sheets: command, options, seed, input hash |
 | License | free, closed source | open source (Apache-2.0) |
 | Distribution | Windows installer | one executable per system, nothing to install |
@@ -117,6 +118,7 @@ uses the correct method and says so:
 | Rosner outlier test | the first stage divides by n instead of n − 1 | sample standard deviation at every stage | ProUCL's first statistic is 2% too high at n = 25, 0.9% at n = 56 |
 | Wilcoxon-Mann-Whitney, Form 2 | continuity correction of Form 1, in the wrong direction | correction in the direction of the test, as in R | ProUCL's p slightly too low: 2.13E-5 instead of 2.32E-5 in the Technical Guide's Table 6-7 |
 | Dixon, Wilcoxon signed-rank | tables of critical values; normal approximation for the signed-rank test above n = 20 | exact distributions (Dixon n ≤ 25, signed-rank n ≤ 1000) | same statistics on live output; the critical values and so p can differ slightly |
+| Values written `<0.5` in a data column | discarded as text, like any missing value | nondetects with detection limit 0.5 | without its 13 nondetects, the suggested UCL of ProUCL's Oahu arsenic data is 1.76 instead of 1.23 |
 | Bootstrap UCLs | its own random generator | xoshiro256**, seed printed on every sheet | small random differences: usually under 1%, up to 5% for bootstrap-t |
 
 Figures, checks and smaller differences:
@@ -134,6 +136,10 @@ the earlier C# one on about 140 000 values, and the differences found are listed
 [v0.17.0 release notes](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.0).
 The tests run in CI on all three systems.
 
+- **Data reading** — CSV, XLS and XLSX; nondetects from ProUCL's `D_` columns, from a flag
+  column with a separate detection limit, or written `<0.5`. Cells that cannot be used are
+  always reported, never dropped in silence
+  ([rules](docs/differences-from-proucl.md#differences-in-reading-the-data))
 - **Descriptive statistics**
 - **Goodness of fit** — normal and lognormal (Shapiro-Wilk, Lilliefors), gamma
   (Anderson-Darling, Kolmogorov-Smirnov)

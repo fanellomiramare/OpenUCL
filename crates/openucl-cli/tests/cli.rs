@@ -167,6 +167,49 @@ fn an_unused_status_column_is_reported() {
 }
 
 #[test]
+fn values_left_out_are_reported_on_the_terminal_the_sheet_and_the_summary() {
+    let folder = Folder::new("leftout");
+    let long = folder.file(
+        "long.csv",
+        "Zn;D_Zn;D_Cu\n12.5;1;0\n<0.5;;\nND;;\n3.2 J;1;\n8;1;\n1E31;1;\n0.8;;\n1;0;\n6;1;\n7;1;\n",
+    );
+    let out = folder.0.join("out").display().to_string();
+    let args = ["ucl", &long, "--value-col", "Zn", "--nd-flag-col", "D_Zn", "-o", &out];
+    let (code, _, errors) = run(&args);
+    assert_eq!(code, 0, "{errors}");
+    for expected in [
+        "warning: D_Cu is not used: there is no column Cu.",
+        "warning: Zn: 2 cells are not numbers and are left out: \"ND\" (row 3), \"3.2 J\" (row 4)",
+        "warning: 1 value of Zn is 1E31 or more and counts as missing, as in ProUCL (row 6)",
+        "warning: 1 blank in D_Zn beside a value of Zn marks a nondetect, as in ProUCL (row 7)",
+    ] {
+        assert!(errors.contains(expected), "{expected}\n{errors}");
+    }
+    assert!(folder.read("out/ucl/Zn.txt").contains("4 detected, 3 ND (42.86%); 3 left out"));
+    assert!(folder.read("out/long_ucl_summary.csv").contains("3 values left out"));
+
+    let packed = folder.file("packed.csv", "p;x;v\nA;Zn;\"1;2;NA;1E31;4\"\n");
+    let (_, text, errors) = run(&["summary", &packed]);
+    assert!(errors.contains("warning: A / Zn: 2 values left out"), "{errors}");
+    assert!(!text.contains("E+3") && !text.contains("e30"), "{text}");
+}
+
+#[test]
+fn a_worksheet_is_chosen_by_name() {
+    let book =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../openucl-data/tests/data/two-sheets-typed-numbers.xlsx");
+    let (_, first, errors) = run(&["dump", book]);
+    assert!(first.contains("Aluminum"));
+    assert!(errors.contains("has 2 worksheets (Alluminio, Trend): only the first is read"), "{errors}");
+    let (code, text, errors) = run(&["trend", book, "--sheet", "Trend", "--value-col", "Value"]);
+    assert_eq!((code, errors.as_str()), (0, ""));
+    assert!(text.contains("worksheet Trend"));
+    let folder = Folder::new("sheet");
+    assert_eq!(run(&["ucl", book, "--sheet", "Zinc"]).0, 3);
+    assert_eq!(run(&["ucl", &folder.file("wells.csv", PACKED), "--sheet", "1"]).0, 3);
+}
+
+#[test]
 fn errors_have_their_exit_code() {
     let folder = Folder::new("errors");
     let input = folder.file("wells.csv", PACKED);

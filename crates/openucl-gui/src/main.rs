@@ -13,7 +13,7 @@ use eframe::egui::*;
 use egui_extras::{Column, TableBuilder};
 use openucl_data::{Cell, Table, TableOptions};
 
-use analysis::{Analysis, Answer, Job, ModuleDialog};
+use analysis::{Analysis, Answer, DataCheck, Job, Mark, ModuleDialog};
 use document::{Content, Document, base_name, display, unique_name};
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
@@ -186,17 +186,13 @@ impl App {
             self.fail("No data", format!("{name} has no rows of data under the header."));
         }
         self.log(false, format!("{name} opened: {}, from {}", size(&table), path.display()));
-        for note in analysis::unused_flags(&table) {
-            self.log(true, format!("{name}: {note}"));
-        }
         let content = Content::Data(table);
-        self.documents.push(Document {
-            name,
-            path: Some(path.to_path_buf()),
-            sheet,
-            content,
-            modified: false,
-        });
+        let document = Document::new(name, Some(path.to_path_buf()), sheet, content, false);
+        if !document.check.notes.is_empty() {
+            let text = format!("{}: {}, listed above the data", document.name, document.check.title());
+            self.log(true, text);
+        }
+        self.documents.push(document);
         self.selected = Some(self.documents.len() - 1);
     }
 
@@ -264,7 +260,7 @@ impl App {
         let content = source.content.clone();
         let sheet = source.sheet.clone();
         self.log(false, format!("{name} created (not saved yet)"));
-        self.documents.push(Document { name, path: None, sheet, content, modified: true });
+        self.documents.push(Document::new(name, None, sheet, content, true));
         self.selected = Some(self.documents.len() - 1);
     }
 
@@ -416,7 +412,7 @@ impl App {
         }
         self.log(failed > 0, text);
         let content = Content::Results(results);
-        self.documents.push(Document { name, path: None, sheet: None, content, modified: true });
+        self.documents.push(Document::new(name, None, None, content, true));
         self.selected = Some(self.documents.len() - 1);
     }
 
@@ -954,9 +950,11 @@ fn size(table: &Table) -> String {
 }
 
 /// Background and border of a grid cell.
-fn cell_frame(ui: &mut Ui, head: bool) {
+fn cell_frame(ui: &mut Ui, head: bool, mark: Option<Color32>) {
     let rect = ui.max_rect().expand2(vec2(4.0, 2.0));
-    let fill = if head {
+    let fill = if let Some(mark) = mark {
+        mark
+    } else if head {
         shade(ui, [0xee, 0xf2, 0xf0], [0x2c, 0x33, 0x30])
     } else {
         shade(ui, [0xff; 3], [0x1e, 0x22, 0x20])
@@ -965,11 +963,45 @@ fn cell_frame(ui: &mut Ui, head: bool) {
     ui.painter().rect(rect, 0.0, fill, Stroke::new(1.0, line), StrokeKind::Middle);
 }
 
-fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table) {
+/// What the check of the data found, above the grid; nothing when the data are clean.
+fn data_check(ui: &mut Ui, name: &str, check: &DataCheck) {
+    if !check.notes.is_empty() {
+        Frame::new().fill(pale_amber(ui)).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
+            let title = RichText::new(check.title()).strong().color(amber(ui));
+            CollapsingHeader::new(title).id_salt(("check", name)).default_open(true).show(ui, |ui| {
+                ScrollArea::vertical().max_height(160.0).auto_shrink([false, true]).show(ui, |ui| {
+                    for note in &check.notes {
+                        ui.add(Label::new(RichText::new(note).color(amber(ui))).wrap());
+                    }
+                });
+            });
+        });
+        ui.add_space(4.0);
+    }
+    if check.nondetects || check.left_out > 0 {
+        ui.horizontal(|ui| {
+            let shown = [
+                (check.nondetects, pale_blue(ui), blue(ui), "nondetect"),
+                (check.left_out > 0, pale_amber(ui), amber(ui), "left out"),
+            ];
+            for (_, fill, line, text) in shown.into_iter().filter(|s| s.0) {
+                let (rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                ui.painter().rect(rect, 2.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+                ui.weak(text);
+                ui.add_space(8.0);
+            }
+            ui.weak("·  the reason shows on hover");
+        });
+        ui.add_space(2.0);
+    }
+}
+
+fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table, check: &DataCheck) {
     let source = path.map_or_else(|| "not saved yet".to_string(), |p| p.display().to_string());
     title(ui, name);
     ui.weak(format!("{}   ·   {source}", size(table)));
     ui.add_space(4.0);
+    data_check(ui, name, check);
     // Wide enough for the header and the first rows; truncated text shows whole on hover.
     let width = |column: usize| {
         let cells =
@@ -985,10 +1017,10 @@ fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table) {
         }
         builder
             .header(24.0, |mut header| {
-                header.col(|ui| cell_frame(ui, true));
+                header.col(|ui| cell_frame(ui, true, None));
                 for name in &table.columns {
                     header.col(|ui| {
-                        cell_frame(ui, true);
+                        cell_frame(ui, true, None);
                         ui.add(Label::new(RichText::new(name).strong()).truncate());
                     });
                 }
@@ -998,7 +1030,7 @@ fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table) {
                     let index = row.index();
                     let cells = &table.rows[index];
                     row.col(|ui| {
-                        cell_frame(ui, true);
+                        cell_frame(ui, true, None);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(6.0);
                             ui.weak((index + 1).to_string());
@@ -1006,18 +1038,30 @@ fn grid(ui: &mut Ui, name: &str, path: Option<&Path>, table: &Table) {
                     });
                     for column in 0..table.columns.len() {
                         let cell = cells.get(column).unwrap_or(&Cell::Empty);
-                        row.col(|ui| {
-                            cell_frame(ui, false);
+                        let mark = check.mark(table, index, column);
+                        let (_, response) = row.col(|ui| {
+                            let color = mark.as_ref().map(|(mark, _)| match mark {
+                                Mark::Nondetect => (pale_blue(ui), blue(ui)),
+                                Mark::LeftOut => (pale_amber(ui), amber(ui)),
+                            });
+                            cell_frame(ui, false, color.map(|(fill, _)| fill));
+                            let mut text = RichText::new(display(cell));
+                            if let Some((_, color)) = color {
+                                text = text.color(color);
+                            }
                             let align = if matches!(cell, Cell::Number(_)) { Align::Max } else { Align::Min };
                             ui.with_layout(
                                 Layout::left_to_right(Align::Center)
                                     .with_main_align(align)
                                     .with_main_justify(true),
                                 |ui| {
-                                    ui.add(Label::new(display(cell)).truncate());
+                                    ui.add(Label::new(text).truncate());
                                 },
                             );
                         });
+                        if let Some((_, reason)) = mark {
+                            response.on_hover_text(reason);
+                        }
                     }
                 });
             });
@@ -1053,11 +1097,11 @@ impl eframe::App for App {
         CentralPanel::default().show(ui, |ui| {
             self.progress(ui);
             match self.selected.and_then(|i| self.documents.get_mut(i)) {
-                Some(document) => match &mut document.content {
-                    Content::Data(table) => grid(ui, &document.name, document.path.as_deref(), table),
+                Some(Document { content, name, path, check, .. }) => match content {
+                    Content::Data(table) => grid(ui, name, path.as_deref(), table, check),
                     Content::Results(results) => {
-                        let saved = document.path.as_ref().map(|p| format!("Saved as {}", p.display()));
-                        results::show(ui, &document.name, saved.as_deref(), results);
+                        let saved = path.as_ref().map(|p| format!("Saved as {}", p.display()));
+                        results::show(ui, name, saved.as_deref(), results);
                     }
                 },
                 None => {
@@ -1125,4 +1169,30 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(test)]
+#[test]
+fn the_reason_of_a_mark_shows_on_hover() {
+    let row = |text: &str| vec![Cell::Text(text.into())];
+    let table = Table { columns: vec!["Zn".into()], rows: vec![row("1"), row("3.2 J")], short_rows: vec![] };
+    let check = DataCheck::new(&table);
+    let ctx = Context::default();
+    let frame = |time: f64, events: Vec<Event>| {
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0)));
+        let input = RawInput { screen_rect, time: Some(time), events, ..Default::default() };
+        let output = ctx.run_ui(input, |ui| grid(ui, "a.csv", None, &table, &check));
+        let texts = output.shapes.into_iter().filter_map(|s| match s.shape {
+            Shape::Text(t) => Some((t.galley.text().to_string(), t.pos)),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    frame(0.0, vec![]);
+    let shown = frame(1.0, vec![]);
+    let cell = shown.iter().find(|(text, _)| text == "3.2 J").expect("in the grid").1 + vec2(3.0, 3.0);
+    frame(3.0, vec![Event::PointerMoved(cell)]);
+    frame(4.0, vec![]);
+    let shown = frame(5.0, vec![]);
+    assert!(shown.iter().any(|(text, _)| text == "Left out: not a number"), "{shown:?}");
 }
