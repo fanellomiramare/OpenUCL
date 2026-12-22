@@ -1776,6 +1776,38 @@ mod tests {
     }
 
     #[test]
+    fn many_series_come_in_their_order_and_cancel_stops_them() {
+        let choices = Choices {
+            packed: true,
+            unread: None,
+            variables: vec!["Zn".into()],
+            group: None,
+            use_nondetects: true,
+            analysis: Analysis::Ucl(UclOptions::default()),
+            focus: Focus::All,
+            time: None,
+            samples: None,
+        };
+        let begin = |count: usize| {
+            let data = table();
+            let one = data.series(&Selection { value_columns: vec!["Zn".into()], ..Default::default() });
+            let one = one.unwrap().remove(0);
+            let series = (0..count).map(|i| (format!("MW-{i}"), Work::One(one.clone()))).collect();
+            let source = Source::of_bytes("a.csv".into(), b"");
+            start("UCL".into(), series, source, &choices, 6, Context::default())
+        };
+        let results = begin(200).finished.recv().unwrap().expect("not cancelled");
+        let names: Vec<String> = results.items.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, (0..200).map(|i| format!("MW-{i}")).collect::<Vec<_>>());
+        assert!(results.items.iter().all(|i| i.outcome.is_ok()));
+
+        let job = begin(50_000);
+        job.cancel.store(true, Ordering::Relaxed);
+        assert!(job.finished.recv().unwrap().is_none());
+        assert!(job.done.load(Ordering::Relaxed) < 25_000);
+    }
+
+    #[test]
     fn the_index_goes_variable_by_variable_then_group() {
         let choices = Choices {
             packed: false,

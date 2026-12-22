@@ -111,7 +111,7 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 |---|---|---|
 | Platform | Windows only | Windows, macOS, Linux |
 | Data layout | one series per column | one series per **row** (packed values) + classic layout; the window recognises which one a file has |
-| Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time, from the window or the command line, on every core: the UCLs of 10 000 series take about 8 seconds on a 16-thread computer |
+| Scale | one Excel sheet at a time | batch over every series of a file, thousands at a time, from the window or the command line, on every core: the UCLs of 10 000 series take about 7 seconds on a 16-thread computer |
 | Many results | one long sheet, one block under the other | a summary with a row per result, to sort, filter and click through to each sheet; saved as one workbook with links |
 | Automation | none | full CLI, documented exit codes, scriptable |
 | Data check | the number of missing values | also which cells are left out and why; nondetects and cells left out are colored in the grid |
@@ -215,12 +215,13 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.21: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.22: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results; computation on every core |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 
-The statistical engine and the command line are complete. Next come the desktop GUI,
-graphs and the validation campaign that leads to 1.0.0-beta.
+The window computes every module of the command line. Next come graphs, the functions still
+missing ([current limits](#current-limits)) and the validation campaign that leads to
+1.0.0-beta.
 
 Version-by-version changelog: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
