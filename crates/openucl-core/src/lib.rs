@@ -20,6 +20,7 @@ pub mod outliers;
 pub mod qq;
 pub mod rng;
 pub mod sample;
+pub mod sample_size;
 pub mod special;
 pub mod student_t;
 mod sw1965;

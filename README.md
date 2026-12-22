@@ -24,7 +24,7 @@ referenced only to document methodological interoperability.*
 
 Each release has two executables per system, built and tested by CI: the command line
 and the window, a preview that computes UCLs/EPCs, background values, general statistics,
-goodness of fit, outlier tests, hypothesis tests, ANOVA and trend, and draws
+goodness of fit, outlier tests, hypothesis tests, ANOVA, trend and minimum sample sizes, and draws
 [graphs](docs/graphs.md). 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
 
 | System | Command line | Window (preview) | Notes |
@@ -40,7 +40,8 @@ goodness of fit, outlier tests, hypothesis tests, ANOVA and trend, and draws
 > values (all methods, or one distribution at a time), general statistics, goodness of fit,
 > outlier tests, hypothesis tests, ANOVA and trend, each in a new document that saves as
 > .xlsx or text. It also draws box plots, histograms, Q-Q plots and
-> trends in time ([examples](docs/graphs.md)). The earlier .NET
+> trends in time ([examples](docs/graphs.md)), and tells how many samples a study needs
+> ([example](docs/graphs.md#sample-sizes)). The earlier .NET
 > window, which only computed outlier sheets, remains in
 > [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
 
@@ -134,6 +135,7 @@ one table, each cell with its Q-Q plot. And trends in time, well by well, with r
 | Graphs | reference lines and nondetects chosen in a dialog before the graph, saved as .bmp | options beside the graph; every value and every nondetect in sight; .png at 300 dpi and .svg ([examples](docs/graphs.md)) |
 | Goodness of fit with nondetects | 19 menu entries, one output each | one document: a table of every distribution and treatment, a click away from its Q-Q plot and tests ([example](docs/graphs.md#goodness-of-fit)) |
 | Trend | numbers only as time; a time series plot of several wells needs the same number of values in each | real dates, with slopes per year; wells of any length, on one graph or a panel each; a summary with a row per well ([example](docs/graphs.md#trend)) |
+| Sample sizes | a dialog per case, one number as the answer | one document, computed as you type: the answer in words, the chance to notice a difference on a graph, and what the samples you can afford would give ([example](docs/graphs.md#sample-sizes)) |
 | Automation | none | full CLI, documented exit codes, scriptable |
 | Data check | the number of missing values | also which cells are left out and why; nondetects and cells left out are colored in the grid |
 | Editing the data | cut, copy, paste, one column name at a time | also undo and redo, insert and delete rows and columns, fill a selection; a renamed variable keeps its `D_` column; nondetects and cells left out are marked again at every change |
@@ -156,6 +158,7 @@ uses the correct method and says so:
 | Rosner outlier test | the first stage divides by n instead of n − 1 | sample standard deviation at every stage | ProUCL's first statistic is 2% too high at n = 25, 0.9% at n = 56 |
 | Wilcoxon-Mann-Whitney, Form 2 | continuity correction of Form 1, in the wrong direction | correction in the direction of the test, as in R | ProUCL's p slightly too low: 2.13E-5 instead of 2.32E-5 in the Technical Guide's Table 6-7 |
 | Proportion test | normal approximation, even where the guide asks for the exact test | exact binomial test, the approximation beside it | aluminum of SuperFund above 10000, P0 = 0.1: p 0.0053 instead of the exact 0.0149 |
+| Sample size for the proportion test | normal approximation only | the same number, and beside it the one for the exact test | with ProUCL's starting values, 87 samples reach 88.9% instead of the 90% asked for; it takes 98 |
 | Wilcoxon-Mann-Whitney, two-sided | no continuity correction, unlike its one-sided forms | the same correction in every form, as in R | p 0.00393 instead of 0.00396 on zinc of Zn-Cu-two-zones-NDs |
 | Dixon, Wilcoxon signed-rank | tables of critical values; normal approximation for the signed-rank test above n = 20 | exact distributions (Dixon n ≤ 25, signed-rank n ≤ 1000) | same statistics on live output; the critical values and so p can differ slightly |
 | Values written `<0.5` in a data column | discarded as text, like any missing value | nondetects with detection limit 0.5 | without its 13 nondetects, the suggested UCL of ProUCL's Oahu arsenic data is 1.76 instead of 1.23 |
@@ -212,6 +215,9 @@ The tests run in CI on all three systems.
   residuals; on dates, on numbers or on events in file order
 - **Graphs** — box plots, histograms, Q-Q plots and trends in time, by group and for several variables,
   in the window ([examples](docs/graphs.md))
+- **Minimum sample sizes** — ProUCL's eight DQO plans: to estimate a mean, for the t, proportion, sign and
+  Wilcoxon signed-rank tests, for the two-sample t and Wilcoxon-Mann-Whitney tests, and for acceptance sampling;
+  in the window ([example](docs/graphs.md#sample-sizes))
 - **Workbooks** — results saved as .xlsx from the window hold a Summary sheet with one row and a link
   per result, then one sheet per result, laid out as on screen, with sections that fold
   with Excel's +/− and numbers stored as numbers. ProUCL stacks every result in one sheet
@@ -225,8 +231,7 @@ The tests run in CI on all three systems.
 
 ### Current limits
 
-- In ProUCL but not yet here: sample size calculations.
-- In the window but not in the command line: graphs; goodness of fit on imputed or substituted
+- In the window but not in the command line: graphs; minimum sample sizes; goodness of fit on imputed or substituted
   nondetects (the command line uses the detects); imputed nondetects as new columns; full
   precision (10 significant digits), where the command line prints 6.
 
@@ -246,11 +251,11 @@ The tests run in CI on all three systems.
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
 | 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results; computation on every core |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ✅ v0.23: [box plots, histograms, Q-Q plots, goodness of fit with nondetects, trends](docs/graphs.md) |
+| 5 | Sample sizes | the eight DQO plans, with exact sizes and power curves | ✅ v0.24: [in the window](docs/graphs.md#sample-sizes) |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 
-The window computes every module of the command line. Next come the functions still
-missing ([current limits](#current-limits)) and the validation campaign that leads to
-1.0.0-beta.
+The window computes every module of the command line. Next comes the validation campaign that
+leads to 1.0.0-beta.
 
 Version-by-version changelog: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 

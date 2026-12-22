@@ -366,6 +366,33 @@ where values are tied.
 Two errors of ProUCL are corrected here: [Mann-Kendall with repeated times, and the upper limit of the Theil-Sen
 slope](#results).
 
+## Differences in the sample sizes
+
+Stats/Sample Sizes → DQOs Based Sample Sizes. The main number comes from the formulas of the Technical Guide (chapter 8), as
+in ProUCL. All the worked examples of the two guides give the same numbers here. On the live program only Estimate Mean
+has been compared so far.
+
+- **One document for the eight menu entries**, with no dialog: every change is computed at once
+  ([example](graphs.md#sample-sizes)).
+- **The size for the exact test is beside the number of the formula**, with the chance that the formula's number really
+  gives. For the t tests (noncentral t distribution) the two almost always agree. For the proportion test the formula is a
+  normal approximation and can fall short: with ProUCL's starting values (false rejection 5%, false acceptance 10%,
+  P0 = 0.3, gray region 0.15) it asks for 87 samples, which notice the difference 88.9% of the times, not 90%. It takes
+  98. OpenUCL then shows the chance in amber, and the exact size.
+- **The exact size of the binomial tests** (proportion and sign) is the one from which the chance never falls below what
+  was asked for: with whole counts it goes up and down as samples are added, so a smaller size can reach it by luck.
+- **The chances of the Wilcoxon tests are approximate**, and marked "≈": those of the t-test with 16% fewer samples, the
+  allowance that the Technical Guide makes.
+- **Plans that cannot be are refused.** When P0 plus or minus the gray region is not between 0 and 1 there is no such
+  share to notice, and OpenUCL says so.
+- **Noether's number for the Wilcoxon-Mann-Whitney test** is the one of the formula. MARSSIM asks to raise it by 20%:
+  that is left to the user, as the sheet says.
+- **Acceptance sampling** gives the exact binomial size first, and the chi-square approximation beside it: 93 and 94
+  items when 1 non-conforming item is allowed (95% confidence, 5% of the lot).
+
+The User Guide (2.3) calls the input of the two Wilcoxon plans the standard deviation "of the test statistic". It is the standard
+deviation of the data, as ProUCL's own dialog says.
+
 ## Where the Technical Guide and the ProUCL program disagree
 
 OpenUCL follows the program in these cases:

@@ -17,6 +17,7 @@ pub mod hypothesis;
 pub mod listing;
 pub mod outliers;
 pub mod parallel;
+pub mod sample_sizes;
 pub mod sheet;
 pub mod stats;
 pub mod trend;

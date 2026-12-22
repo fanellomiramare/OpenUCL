@@ -4,20 +4,19 @@ use crate::special::{beta_i, ln_gamma};
 use crate::student_t::bisect;
 use crate::{Result, err, normal};
 
-/// Quantile of the noncentral t with `df` degrees of freedom and noncentrality `delta`;
-/// NaN unless 0 < p < 1.
+/// P(T <= t) of the noncentral t with `df` degrees of freedom and noncentrality `delta`.
+pub fn cdf(t: f64, df: f64, delta: f64) -> f64 {
+    let p = if t < 0.0 { 1.0 - from_zero(df, -delta)(-t) } else { from_zero(df, delta)(t) };
+    p.clamp(0.0, 1.0)
+}
+
+/// The CDF for t >= 0.
 ///
 /// For t >= 0 and λ = δ²/2 the CDF is Φ(-δ) plus half the sum over j of
 /// e^-λ λ^j/j! I_x(j+1/2, ν/2) + δ/√2 e^-λ λ^j/Γ(j+3/2) I_x(j+1, ν/2), x = t²/(t²+ν)
 /// (Lenth 1989, AS 243). The terms are summed around j = λ, where the weights peak.
-pub fn quantile(p: f64, df: f64, delta: f64) -> f64 {
-    if !(p > 0.0 && p < 1.0) {
-        return f64::NAN;
-    }
+fn from_zero(df: f64, delta: f64) -> impl Fn(f64) -> f64 {
     let at_zero = normal::cdf(-delta);
-    if p < at_zero {
-        return -quantile(1.0 - p, df, -delta);
-    }
     let lambda = 0.5 * delta * delta;
     let reach = 12.0 * lambda.sqrt();
     let first = (lambda - reach).max(0.0) as usize;
@@ -35,7 +34,10 @@ pub fn quantile(p: f64, df: f64, delta: f64) -> f64 {
         (first..=last).rev().map(term).collect()
     };
     let series = [terms(0.5, 1.0), terms(1.0, delta / 2f64.sqrt())];
-    let cdf = |t: f64| {
+    move |t: f64| {
+        if t == 0.0 {
+            return at_zero;
+        }
         let x = t * t / (t * t + df);
         let (ln_x, ln_rest) = (x.ln(), b * (1.0 - x).ln());
         let sum = |terms: &Vec<[f64; 3]>| {
@@ -47,7 +49,18 @@ pub fn quantile(p: f64, df: f64, delta: f64) -> f64 {
             terms.iter().map(add).sum::<f64>()
         };
         at_zero + 0.5 * series.iter().map(sum).sum::<f64>()
-    };
+    }
+}
+
+/// Quantile of the noncentral t; NaN unless 0 < p < 1.
+pub fn quantile(p: f64, df: f64, delta: f64) -> f64 {
+    if !(p > 0.0 && p < 1.0) {
+        return f64::NAN;
+    }
+    if p < normal::cdf(-delta) {
+        return -quantile(1.0 - p, df, -delta);
+    }
+    let cdf = from_zero(df, delta);
     let mut hi = 2.0 * delta.abs() + 10.0;
     while cdf(hi) < p {
         hi *= 2.0;

@@ -8,7 +8,7 @@ files. Most show `Zn-Cu-two-zones-NDs.xls`: zinc and copper in the groundwater o
 nondetects.
 
 - [Box plot](#box-plot) · [Histogram](#histogram) · [Q-Q plot](#q-q-plot)
-- [Goodness of fit](#goodness-of-fit) · [Trend](#trend) · [In the window](#in-the-window) · [Files for a report](#files-for-a-report)
+- [Goodness of fit](#goodness-of-fit) · [Trend](#trend) · [Sample sizes](#sample-sizes) · [In the window](#in-the-window) · [Files for a report](#files-for-a-report)
 - [Compared with ProUCL](#compared-with-proucl) · [How they are computed](#how-they-are-computed)
 
 ## Box plot
@@ -101,6 +101,23 @@ time shows what the test cannot see: they curve, so the decrease is not a straig
 ![Residuals of the OLS line of MW-28, in time and in a normal Q-Q plot](images/trend-residuals.png)
 
 The scale starts linear, because on a logarithmic one a straight line looks curved.
+
+## Sample sizes
+
+How many samples does a study need? Stats/Sample Sizes → DQOs Based Sample Sizes answers without a data file and
+without a dialog. The question and the numbers are on the right; the answer follows each change, in words, in numbers
+and as a graph.
+
+![Minimum sample size for a t-test in the window: the answer in words, its numbers, and the chance of a yes for every true mean](images/window-sample-sizes.png)
+
+The curve is the chance that the test answers yes, for every true mean. In the gray region the truth is too close to the
+action level to be told apart, so that is where a test may well miss it. Write how many samples you have, or can afford,
+and a second curve shows what they give: here 12 samples instead of 21 would notice the difference 70 times out of 100
+instead of 90.
+
+The table below answers the usual doubt: the standard deviation is often only a guess, and the size changes a lot with
+it. The graph exports like the others; File → Save As writes the plans you opened to a workbook or a text file.
+[How the sizes are computed, and where they differ from ProUCL](differences-from-proucl.md#differences-in-the-sample-sizes).
 
 ## In the window
 
