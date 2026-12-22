@@ -65,6 +65,7 @@ program (in Windows PowerShell write `.\openucl` instead of `./openucl`):
 ./openucl btv demo-packed.csv              # background values: UPL, UTL, USL
 ./openucl ndstats demo-packed.csv          # Kaplan-Meier, ROS, DL/2 with nondetects
 ./openucl ucl demo-packed.csv -o results   # one sheet per series + CSV and XLSX summary
+./openucl ucl demo-packed.csv -o results --workbook   # also one workbook, summary with links
 ```
 
 ProUCL's own files open directly, for example its Oahu data with nondetects:
@@ -78,7 +79,12 @@ ProUCL's own files open directly, for example its Oahu data with nondetects:
 Older releases and changelogs: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
 > [!WARNING]
-> **Please update.** v0.17.1 corrects the background values (`btv`) of data with
+> **Please update.** v0.21.0 corrects how data files are read. In files with one observation
+> per row, every earlier version left out the nondetects written `<0.5`, without a warning,
+> which usually makes the UCL too high; `1E31`, ProUCL's code of a missing value, was used as a number,
+> and a blank `D_` cell counted as detected. Check the results of such files:
+> [v0.21.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.21.0).
+> v0.17.1 corrected the background values (`btv`) of data with
 > nondetects: from v0.7.0 the limits at the top of the sheet used the detected values
 > only. Details: [v0.17.1](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.1).
 > v0.17.0 corrected results of every earlier version, above all the nonparametric 95-95
@@ -201,7 +207,7 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.20: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 v0.21: window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ⬜ planned |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
 
