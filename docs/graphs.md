@@ -20,6 +20,8 @@ reported at 10 or 20, and one value stands at 620. Filled points are detects, op
 nondetects. In the shaded area, below the largest detection limit, the order of the values is
 uncertain.
 
+Where many values are equal or very close, their points overlap in part; each one is still drawn.
+
 Reference lines, such as a screening level or a background limit, have a name and a value, and their
 labels never overlap.
 
