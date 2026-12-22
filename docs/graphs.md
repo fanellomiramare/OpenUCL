@@ -8,7 +8,7 @@ Every picture on this page was made by OpenUCL, without retouching, from
 groundwater of two zones, with nondetects.
 
 - [Box plot](#box-plot) · [Histogram](#histogram) · [Q-Q plot](#q-q-plot)
-- [In the window](#in-the-window) · [Files for a report](#files-for-a-report)
+- [Goodness of fit](#goodness-of-fit) · [In the window](#in-the-window) · [Files for a report](#files-for-a-report)
 - [Compared with ProUCL](#compared-with-proucl) · [How they are computed](#how-they-are-computed)
 
 ## Box plot
@@ -48,6 +48,26 @@ Alluvial Fan (R 0.818).
 Graphs are on white. A dark background is a choice of its own, for a slide:
 
 ![Gamma Q-Q plot on a dark background](images/qq-plot-dark.png)
+
+## Goodness of fit
+
+Which distribution fits, and does the answer hold whatever is done with the nondetects? ProUCL answers one
+case at a time, each in a window of its own. OpenUCL answers all of them in one document: a table
+with every distribution and every treatment of the nondetects, where a click on a cell shows its Q-Q plot
+and its tests.
+
+![Goodness of fit of zinc in Basin Trough: the table of the fits and, below, the lognormal Q-Q plot of the chosen cell](images/window-gof.png)
+
+The detects are marked as the ones to decide on, as ProUCL's guide says. Imputed values follow the distribution
+used to impute them, so they make it look better than the data do; the window says so under the tests.
+
+The groups can share a plot, with the conclusion of the tests beside each name:
+
+![Lognormal Q-Q plot of zinc in two zones, with the nondetects imputed, and the tests of each zone](images/window-gof-groups.png)
+
+And a summary has a row per series, to sort and to click through:
+
+![Summary of the goodness of fit of copper and zinc in two zones](images/window-gof-summary.png)
 
 ## In the window
 
@@ -93,6 +113,7 @@ back.
 | Histogram | 3D bars | flat bars, one panel per group on a shared axis, counts written |
 | Nondetects in a histogram | in the bars like the other values, counted in the side panel | hatched in the bars |
 | Q-Q plot | best fit line | line and 95% band |
+| Goodness of fit with nondetects | 19 menu entries, one output each | one document: every distribution and treatment, compared in a table |
 | Scale | linear | linear or logarithmic, chosen from the data and always stated |
 | Options | nondetects and reference lines in a dialog before the graph; mean, median, normal curve and number of bins beside it | all beside the graph, at once |
 | Reference lines | up to 4 | as many as needed, labels kept apart |
@@ -108,6 +129,9 @@ back.
 - **Q-Q plots**: the normal and the lognormal ones use Blom's plotting positions,
   (i − 0.375)/(n + 0.25); the gamma one (i − 0.5)/n and the bias-corrected shape k\*. These are ProUCL's
   own: R agrees with its GOF Statistics sheet to 7 decimals in 9 cases out of 9.
+- **Counting the nondetects** (ProUCL's Using Censored Plot): only the detects are points, at quantiles that
+  leave room for the nondetects. With more than one detection limit OpenUCL uses the Helsel-Cohn positions, and
+  writes ProUCL's line beside its own ([why](differences-from-proucl.md#censored-q-q-plot)).
 - **95% band**: 1.96 pointwise standard errors of an order statistic around the line. It guides the eye; the
   decision belongs to the [goodness-of-fit tests](../README.md#what-openucl-computes-today).
 - **Fitted curves**: maximum likelihood for the gamma; mean and standard deviation, of the values or of

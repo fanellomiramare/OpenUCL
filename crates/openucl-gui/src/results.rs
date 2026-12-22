@@ -3,7 +3,7 @@
 
 use eframe::egui::*;
 use egui_extras::{Column, TableBuilder};
-use openucl_report::sheet::{Section, Sheet, Tone};
+use openucl_report::sheet::{Fact, Section, Sheet, Tone};
 
 use crate::document::{Item, Results};
 use crate::{amber, blue, green, pale_amber, pale_blue, pale_green, pale_red, red, title};
@@ -86,12 +86,17 @@ impl View {
     }
 }
 
-pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results) {
+/// The name of the document, what it was computed from and where it is saved.
+pub fn head(ui: &mut Ui, name: &str, saved: Option<&str>, results: &Results) {
     title(ui, name);
     let trace: Vec<String> = results.info.iter().map(|(key, value)| format!("{key}: {value}")).collect();
     ui.weak(trace.join("   ·   "));
     ui.weak(saved.unwrap_or("Not saved yet: File → Save As writes .xlsx or .txt"));
     ui.add_space(4.0);
+}
+
+pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results) {
+    head(ui, name, saved, results);
     let Results { items, header, shown, view, .. } = results;
     Panel::left("results index").resizable(true).default_size(190.0).show(ui, |ui| {
         ui.weak("Results");
@@ -125,7 +130,7 @@ pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results)
     });
     CentralPanel::default().show(ui, |ui| {
         let Some(shown) = *shown else {
-            *shown = summary(ui, name, items, header, view);
+            *shown = summary(ui, name, items, header, view, None);
             return;
         };
         ScrollArea::vertical().id_salt(("result", name, shown)).auto_shrink([false, false]).show(ui, |ui| {
@@ -147,7 +152,15 @@ pub fn show(ui: &mut Ui, name: &str, saved: Option<&str>, results: &mut Results)
 }
 
 /// One row per result, to filter and sort; gives the one to open.
-fn summary(ui: &mut Ui, name: &str, items: &[Item], header: &[&str], view: &mut View) -> Option<usize> {
+/// `only`: the columns to show after the names, before the counts; None for all of them.
+pub fn summary(
+    ui: &mut Ui,
+    name: &str,
+    items: &[Item],
+    header: &[&str],
+    view: &mut View,
+    only: Option<std::ops::Range<usize>>,
+) -> Option<usize> {
     let mut open = None;
     let before = (view.filter.clone(), view.only, view.sort);
     ui.horizontal(|ui| {
@@ -166,8 +179,11 @@ fn summary(ui: &mut Ui, name: &str, items: &[Item], header: &[&str], view: &mut 
     // None: the warnings, in sight beside the main columns, when there are any.
     let notes = items.iter().any(|item| !note(item).is_empty()).then_some(None);
     let first = FIRST.iter().filter_map(|f| header.iter().position(|h| h == f));
-    let others = (0..header.len()).filter(|&c| !FIRST.contains(&header[c]));
-    let columns: Vec<Option<usize>> = first.map(Some).chain(notes).chain(others.map(Some)).collect();
+    // After `only` the counts, which every header has in the same place.
+    let (only, all) = only.map_or((0..0, 0..header.len()), |only| (only, 2..5));
+    let others = all.filter(|&c| !FIRST.contains(&header[c]));
+    let columns: Vec<Option<usize>> =
+        first.chain(only).map(Some).chain(notes).chain(others.map(Some)).collect();
     let rows = view.rows(items).to_vec();
     let mut sort = view.sort;
     ScrollArea::horizontal().id_salt(("summary", name)).show(ui, |ui| {
@@ -237,6 +253,12 @@ fn summary(ui: &mut Ui, name: &str, items: &[Item], header: &[&str], view: &mut 
                             if header[column] == "recommended_ucl" {
                                 text = text.color(blue(ui)).strong();
                             }
+                            text = match shown {
+                                "fits" => text.color(green(ui)),
+                                "approximately" => text.color(amber(ui)),
+                                "does not fit" => text.color(red(ui)),
+                                _ => text,
+                            };
                             // Names stay on the left even when they look like numbers.
                             let name = ["point", "parameter", "comparison"].contains(&header[column]);
                             let align = match shown.parse::<f64>() {
@@ -273,33 +295,7 @@ fn sheet(ui: &mut Ui, sheet: &Sheet, item: (&str, usize)) {
         ui.weak(format!("{key}: {value}"));
     }
     ui.add_space(6.0);
-    // As many cards per row as fit: a row wider than the panel would also widen the text below.
-    let per_row = ((ui.available_width() + 8.0) / (CARD + 28.0)).floor().max(1.0) as usize;
-    for row in sheet.key.chunks(per_row) {
-        ui.horizontal(|ui| {
-            for fact in row {
-                let (fill, color) = match fact.tone {
-                    Tone::Suggested => (pale_blue(ui), Some(blue(ui))),
-                    Tone::Failed => (pale_red(ui), Some(red(ui))),
-                    Tone::Passed => (pale_green(ui), Some(green(ui))),
-                    Tone::Notice => (pale_amber(ui), Some(amber(ui))),
-                    Tone::Plain => (ui.visuals().faint_bg_color, None),
-                };
-                Frame::new().fill(fill).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
-                    ui.set_width(CARD);
-                    ui.vertical(|ui| {
-                        let paint = |text: RichText| match color {
-                            Some(c) => text.color(c),
-                            None => text,
-                        };
-                        ui.label(paint(RichText::new(&fact.label).small()));
-                        ui.label(paint(RichText::new(&fact.value).strong().size(17.0)));
-                        ui.label(paint(RichText::new(&fact.detail).small()));
-                    });
-                });
-            }
-        });
-    }
+    facts(ui, &sheet.key);
     if let Some(warning) = &sheet.warning {
         ui.add_space(4.0);
         ui.add(Label::new(RichText::new(warning).color(red(ui))).wrap());
@@ -326,7 +322,40 @@ fn sheet(ui: &mut Ui, sheet: &Sheet, item: (&str, usize)) {
     }
 }
 
-fn table(ui: &mut Ui, section: &Section, id: impl std::hash::Hash + std::fmt::Debug) {
+/// The key results, as cards.
+pub fn facts(ui: &mut Ui, key: &[Fact]) {
+    // As many cards per row as fit: a row wider than the panel would also widen the text below.
+    let per_row = ((ui.available_width() + 8.0) / (CARD + 28.0)).floor().max(1.0) as usize;
+    // Four in two rows of two, rather than one alone under three.
+    let per_row = if (per_row, key.len()) == (3, 4) { 2 } else { per_row };
+    for row in key.chunks(per_row) {
+        ui.horizontal(|ui| {
+            for fact in row {
+                let (fill, color) = match fact.tone {
+                    Tone::Suggested => (pale_blue(ui), Some(blue(ui))),
+                    Tone::Failed => (pale_red(ui), Some(red(ui))),
+                    Tone::Passed => (pale_green(ui), Some(green(ui))),
+                    Tone::Notice => (pale_amber(ui), Some(amber(ui))),
+                    Tone::Plain => (ui.visuals().faint_bg_color, None),
+                };
+                Frame::new().fill(fill).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
+                    ui.set_width(CARD);
+                    ui.vertical(|ui| {
+                        let paint = |text: RichText| match color {
+                            Some(c) => text.color(c),
+                            None => text,
+                        };
+                        ui.label(paint(RichText::new(&fact.label).small()));
+                        ui.label(paint(RichText::new(&fact.value).strong().size(17.0)));
+                        ui.label(paint(RichText::new(&fact.detail).small()));
+                    });
+                });
+            }
+        });
+    }
+}
+
+pub fn table(ui: &mut Ui, section: &Section, id: impl std::hash::Hash + std::fmt::Debug) {
     if !section.columns.is_empty() {
         Grid::new(id).striped(true).spacing([20.0, 4.0]).show(ui, |ui| {
             for column in &section.columns {

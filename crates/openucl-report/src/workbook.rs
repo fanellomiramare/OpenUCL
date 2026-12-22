@@ -116,7 +116,7 @@ pub fn write(
         let last = summary_header.len() as u16 + 1;
         match entry.outcome {
             Ok(report) => {
-                for (column, cell) in (1u16..).zip(&report.cells) {
+                for (column, cell) in (1u16..last).zip(&report.cells) {
                     // Point and parameter are names, even when they look like numbers.
                     let text = column <= 2;
                     write_cell(summary, row, column, cell, text, None)?;

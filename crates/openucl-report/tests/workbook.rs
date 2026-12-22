@@ -100,11 +100,9 @@ fn reports() -> Vec<(String, Report)> {
             out.push((format!("UCL {name}"), ucl));
             let btv = btv::report(&s, &source, BtvOptions::default(), focus).unwrap();
             out.push((format!("BTV {name}"), btv));
-            if focus != Focus::Nonparametric {
-                out.push((format!("GOF {name}"), gof::report(&s, &source, 0.05, focus).unwrap()));
-            }
         }
         let s = series(nondetects);
+        out.push((format!("GOF nondetects {nondetects}"), gof::report(&s, &source, 0.05).unwrap()));
         for log in [false, true] {
             out.push((
                 format!("Stats log {log} nondetects {nondetects}"),

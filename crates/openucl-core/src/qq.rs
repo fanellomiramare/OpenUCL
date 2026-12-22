@@ -1,9 +1,17 @@
 //! Quantile-quantile plots (TG §2.2): the ordered values against the quantiles of a
 //! distribution, with the least squares line and its correlation, as ProUCL draws them.
 
+use crate::censored::{plotting_positions, sort_observations};
 use crate::gamma::{self, GammaMle};
 use crate::sample::{mean, sorted};
-use crate::{Result, err, normal};
+use crate::{Observation, Result, err, normal};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Distribution {
+    Normal,
+    Gamma,
+    Lognormal,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct QqPlot {
@@ -42,6 +50,44 @@ impl QqPlot {
         let (k, theta, n) = (fit.k_star, fit.theta_star, data.len() as f64);
         let x = (0..data.len()).map(|i| gamma::quantile((i as f64 + 0.5) / n, k, theta));
         Self::fit(x.collect(), sorted(data), Some((k, theta)))
+    }
+
+    /// The censored plot (TG figures 4-2 and 4-11, ProUCL's Using Censored Plot): only the detects are points, at
+    /// quantiles that count the nondetects. The positions are the ones of the ROS methods, for one
+    /// or more detection limits. `as_proucl`: every nondetect takes the rank of its limit, as if
+    /// measured there, which is the same only with one limit below every detect.
+    pub fn censored(
+        observations: &[Observation],
+        distribution: Distribution,
+        as_proucl: bool,
+    ) -> Result<Self> {
+        let ordered = sort_observations(observations);
+        let gamma = distribution == Distribution::Gamma;
+        let positions = if as_proucl || ordered.iter().all(|o| !o.nondetect) {
+            let (first, more) = if gamma { (0.5, 0.0) } else { (0.625, 0.25) };
+            let n = ordered.len() as f64 + more;
+            (0..ordered.len()).map(|i| (i as f64 + first) / n).collect()
+        } else {
+            plotting_positions(&ordered, gamma)?
+        };
+        let points = ordered.iter().zip(positions).filter(|(o, _)| !o.nondetect);
+        let (y, p): (Vec<f64>, Vec<f64>) = points.map(|(o, p)| (o.value, p)).unzip();
+        match distribution {
+            Distribution::Gamma => {
+                let fit = GammaMle::fit(&y)?;
+                let (k, theta) = (fit.k_star, fit.theta_star);
+                let x = p.into_iter().map(|p| gamma::quantile(p, k, theta)).collect();
+                Self::fit(x, y, Some((k, theta)))
+            }
+            Distribution::Lognormal if y.iter().any(|v| *v <= 0.0) => {
+                err("The lognormal Q-Q plot requires strictly positive values.")
+            }
+            _ => {
+                let log = distribution == Distribution::Lognormal;
+                let y = if log { y.into_iter().map(f64::ln).collect() } else { y };
+                Self::fit(p.into_iter().map(normal::quantile).collect(), y, None)
+            }
+        }
     }
 
     fn fit(x: Vec<f64>, y: Vec<f64>, gamma: Option<(f64, f64)>) -> Result<Self> {
@@ -152,5 +198,50 @@ mod tests {
         assert!(plot.band(2.0) > plot.band(0.0));
         assert!(QqPlot::lognormal(&[1.0, 0.0, 2.0]).is_err());
         assert!(QqPlot::normal(&[5.0; 6]).is_err());
+    }
+
+    /// TG example 4-9 (n = 25, 11 nondetects at 7 limits): the panel of ProUCL's censored plot
+    /// in figure 4-11.
+    #[test]
+    fn censored_plot_as_proucl() {
+        let nondetects = [0.24, 0.24, 1.0, 0.24, 15.0, 10.0, 0.24, 22.0, 0.24, 5.56, 6.61];
+        let detects = [1.33, 168.6, 0.28, 0.47, 18.4, 0.48, 0.26, 3.29, 2.35, 2.46, 1.1, 51.97, 3.06, 200.54];
+        let sample: Vec<Observation> = nondetects
+            .map(Observation::nondetect)
+            .into_iter()
+            .chain(detects.map(Observation::detect))
+            .collect();
+        let plot = QqPlot::censored(&sample, Distribution::Lognormal, true).unwrap();
+        for (found, printed, digits) in [
+            (plot.slope, 2.64, 0.005),
+            (plot.intercept, 0.576, 5e-4),
+            (plot.r, 0.994, 5e-4),
+            (plot.x[13], 1.964, 5e-4),
+        ] {
+            assert!((found - printed).abs() <= digits, "{found} != {printed}");
+        }
+        // The same line as the ROS that imputes the nondetects, not ProUCL's.
+        let own = QqPlot::censored(&sample, Distribution::Lognormal, false).unwrap();
+        let ros = crate::censored::Ros::lognormal(&sample).unwrap();
+        assert!((own.slope - ros.slope).abs() < 1e-9 && (own.intercept - ros.intercept).abs() < 1e-9);
+        assert!((own.slope - plot.slope).abs() > 0.05, "{} {}", own.slope, plot.slope);
+
+        // One limit below every detect: the two agree, for the three distributions.
+        let one: Vec<Observation> =
+            [Observation::nondetect(0.1); 5].into_iter().chain(detects.map(Observation::detect)).collect();
+        for d in [Distribution::Normal, Distribution::Gamma, Distribution::Lognormal] {
+            let plots = [false, true].map(|as_proucl| QqPlot::censored(&one, d, as_proucl).unwrap());
+            assert_eq!(plots[0], plots[1]);
+            // Without nondetects it is the ordinary plot.
+            let detects = detects.map(Observation::detect);
+            let plain = QqPlot::censored(&detects, d, false).unwrap();
+            let values = detects.map(|o| o.value);
+            let expected = match d {
+                Distribution::Normal => QqPlot::normal(&values),
+                Distribution::Gamma => QqPlot::gamma(&values),
+                Distribution::Lognormal => QqPlot::lognormal(&values),
+            };
+            assert_eq!(plain, expected.unwrap());
+        }
     }
 }

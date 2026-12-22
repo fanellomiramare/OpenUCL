@@ -23,10 +23,10 @@ pub struct Graphs {
     /// The digits of the numbers.
     pub digits: usize,
     /// Each variable with its groups; without a group column, a single one.
-    variables: Vec<(String, Vec<Series>)>,
-    entries: Vec<Entry>,
+    pub variables: Vec<(String, Vec<Series>)>,
+    pub entries: Vec<Entry>,
     pub shown: usize,
-    look: Look,
+    pub look: Look,
     /// The background of the graph, on the screen and in the files. It is a choice of its own: the
     /// theme of the window does not change it.
     pub dark: bool,
@@ -39,12 +39,12 @@ pub struct Graphs {
 
 /// A graph of the index.
 #[derive(Clone)]
-struct Entry {
-    title: String,
+pub struct Entry {
+    pub title: String,
     /// None: every variable.
-    variable: Option<usize>,
+    pub variable: Option<usize>,
     /// None: every group.
-    group: Option<usize>,
+    pub group: Option<usize>,
 }
 
 impl Graphs {
@@ -219,22 +219,27 @@ pub fn show(ui: &mut Ui, name: &str, graphs: &mut Graphs) -> Option<Action> {
     });
     CentralPanel::default().show(ui, |ui| {
         ScrollArea::both().id_salt((name, graphs.shown)).auto_shrink([false, false]).show(ui, |ui| {
-            // Whole steps, so that dragging a border does not draw at every pixel.
-            let room = (f64::from(ui.available_width()) / 10.0).floor() * 10.0;
-            graphs.update(room.clamp(openucl_report::graph::NARROWEST, 1000.0));
-            match &graphs.drawn {
-                Some((.., Ok(drawing))) => {
-                    paint(ui, &drawing.figure, graphs.dark);
-                    numbers(ui, drawing, graphs.dark);
-                }
-                Some((.., Err(problem))) => {
-                    ui.add(Label::new(RichText::new(format!("No graph: {problem}")).color(red(ui))).wrap());
-                }
-                None => {}
-            }
+            graph(ui, graphs);
         });
     });
     action
+}
+
+/// The graph shown with its numbers, or why there is none.
+pub fn graph(ui: &mut Ui, graphs: &mut Graphs) {
+    // Whole steps, so that dragging a border does not draw at every pixel.
+    let room = (f64::from(ui.available_width()) / 10.0).floor() * 10.0;
+    graphs.update(room.clamp(openucl_report::graph::NARROWEST, 1000.0));
+    match &graphs.drawn {
+        Some((.., Ok(drawing))) => {
+            paint(ui, &drawing.figure, graphs.dark);
+            numbers(ui, drawing, graphs.dark);
+        }
+        Some((.., Err(problem))) => {
+            ui.add(Label::new(RichText::new(format!("No graph: {problem}")).color(red(ui))).wrap());
+        }
+        None => {}
+    }
 }
 
 fn color(ink: Ink, opacity: f64, dark: bool) -> Color32 {
@@ -368,7 +373,7 @@ fn numbers(ui: &mut Ui, drawing: &Drawing, dark: bool) {
 }
 
 /// A title with its choices in a frame of their own.
-fn group(ui: &mut Ui, name: &str, content: impl FnOnce(&mut Ui)) {
+pub fn group(ui: &mut Ui, name: &str, content: impl FnOnce(&mut Ui)) {
     Frame::group(ui.style()).inner_margin(8.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.vertical(|ui| {
@@ -477,13 +482,17 @@ fn options(ui: &mut Ui, graphs: &mut Graphs) {
             }
         });
     }
+    background(ui, &mut graphs.dark);
+}
+
+pub fn background(ui: &mut Ui, dark: &mut bool) {
     group(ui, "Background", |ui| {
-        ui.radio_value(&mut graphs.dark, false, "White");
-        ui.radio_value(&mut graphs.dark, true, "Dark");
+        ui.radio_value(dark, false, "White");
+        ui.radio_value(dark, true, "Dark");
     });
 }
 
-fn export(ui: &mut Ui) -> Option<Action> {
+pub fn export(ui: &mut Ui) -> Option<Action> {
     let mut action = None;
     group(ui, "Export", |ui| {
         ui.horizontal(|ui| {

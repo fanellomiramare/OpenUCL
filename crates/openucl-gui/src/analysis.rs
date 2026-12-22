@@ -13,13 +13,14 @@ use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
 use openucl_data::{Imputed, Model, Reading, Selection, Series, Table};
-use openucl_report::graph::Kind;
+use openucl_report::graph::{Kind, Nondetects};
 use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::parallel::in_parallel;
 use openucl_report::ucl::{self, UclOptions};
 use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend};
 
 use crate::document::{Item, Results};
+use crate::fit::Fit;
 use crate::results::View;
 
 /// What to compute, with its options.
@@ -31,9 +32,12 @@ pub enum Analysis {
     Stats {
         log: bool,
     },
-    /// Goodness of fit at the significance level `alpha`.
+    /// Goodness of fit at the significance level `alpha`; the document has every treatment of the
+    /// nondetects and opens on this one, `censored` for ProUCL's Using Censored Plot.
     Gof {
         alpha: f64,
+        nondetects: Nondetects,
+        censored: bool,
     },
     /// Outlier tests; `half_dl` for ProUCL's DL/2 Estimates.
     Outliers {
@@ -162,7 +166,15 @@ impl Analysis {
             Analysis::Stats { log: false } => "General statistics · raw values".into(),
             Analysis::Stats { log: true } => "General statistics · log-transformed".into(),
             Analysis::Gof { .. } if focus == Focus::All => "Goodness of fit · GOF statistics".into(),
-            Analysis::Gof { .. } => format!("Goodness of fit · {distribution}"),
+            Analysis::Gof { censored: true, .. } => {
+                format!("Goodness of fit · {distribution} · censored plot")
+            }
+            Analysis::Gof { nondetects: Nondetects::Hidden, .. } => {
+                format!("Goodness of fit · {distribution}")
+            }
+            Analysis::Gof { nondetects, .. } => {
+                format!("Goodness of fit · {distribution} · {}", gof::label(nondetects).0)
+            }
             Analysis::Outliers { half_dl: false, .. } => "Outlier tests".into(),
             Analysis::Outliers { half_dl: true, .. } => "Outlier tests · NDs at DL/2".into(),
             Analysis::OneSample { test, .. } => format!("One sample · {}", test_name(test)),
@@ -242,7 +254,7 @@ impl Analysis {
                 ),
             ],
             Analysis::Stats { .. } => vec![],
-            Analysis::Gof { alpha } => vec![Field {
+            Analysis::Gof { alpha, .. } => vec![Field {
                 label: "Confidence level",
                 value: format!("{:.2}", 1.0 - alpha),
                 hint: "ProUCL uses 95%",
@@ -300,7 +312,8 @@ impl Analysis {
                 "No options. Logarithms need positive values: a variable with zeros or negatives gets the reason instead.",
             ),
             Analysis::Gof { .. } => Some(
-                "Both tests of each distribution are on the sheet; the Q-Q plots are in the Graphs menu.",
+                "One document with the tests and the Q-Q plot of the three distributions and, with nondetects, \
+                 of every way to treat them.",
             ),
             Analysis::Outliers { .. } => Some(
                 "Rosner's test from 25 values; below 25, Dixon's test checks the smallest and the largest \
@@ -358,9 +371,12 @@ impl Analysis {
                 }
             }
             Analysis::Stats { .. } => Ok(self),
-            Analysis::Gof { .. } => match confidence {
+            Analysis::Gof { nondetects, censored, .. } => match confidence {
                 // Rounded, so that 0.95 gives alpha 0.05 and not 0.050000000000000044.
-                Some(cc) => Ok(Analysis::Gof { alpha: ((1.0 - cc) * 100.0).round() / 100.0 }),
+                Some(cc) => {
+                    let alpha = ((1.0 - cc) * 100.0).round() / 100.0;
+                    Ok(Analysis::Gof { alpha, nondetects, censored })
+                }
                 None => Err(vec![Some("Choose 90%, 95% or 99%.")]),
             },
             Analysis::Outliers { half_dl, .. } => {
@@ -413,7 +429,7 @@ impl Analysis {
                 ("future observations", o.future_k.to_string()),
             ],
             Analysis::Stats { log } => vec![("values", if log { "logarithms" } else { "raw" }.to_string())],
-            Analysis::Gof { alpha } => vec![("confidence", percent(1.0 - alpha))],
+            Analysis::Gof { alpha, .. } => vec![("confidence", percent(1.0 - alpha))],
             Analysis::Outliers { max, half_dl } => {
                 let mut info = vec![("Rosner", format!("up to {max} suspected outliers"))];
                 if half_dl {
@@ -458,7 +474,7 @@ impl Analysis {
             (Analysis::Ucl(o), Work::One(s)) => ucl::report(s, source, o, focus),
             (Analysis::Btv(o), Work::One(s)) => btv::report(s, source, o, focus),
             (Analysis::Stats { log }, Work::One(s)) => stats::report(s, source, log),
-            (Analysis::Gof { alpha }, Work::One(s)) => gof::report(s, source, alpha, focus),
+            (Analysis::Gof { alpha, .. }, Work::One(s)) => gof::report(s, source, alpha),
             (Analysis::Outliers { max, half_dl }, Work::One(s)) => outliers::report(s, source, max, half_dl),
             (Analysis::OneSample { test, alternative, alpha, cs: Some(cs) }, Work::One(s)) => {
                 hypothesis::one_sample(s, source, cs, TestOptions { alpha, alternative }, test)
@@ -1058,6 +1074,8 @@ impl ModuleDialog {
         };
         let by = self.group.map(|g| format!(" by {}", self.groups[g].name)).unwrap_or_default();
         let focus = match self.focus {
+            // The same document whichever entry asked for it.
+            _ if matches!(self.analysis, Analysis::Gof { .. }) => String::new(),
             Focus::All => String::new(),
             focus => format!("{} · ", focus.label()),
         };
@@ -1674,6 +1692,7 @@ pub fn start(
     source: Source,
     choices: &Choices,
     digits: usize,
+    fit: Option<Box<Fit>>,
     ctx: Context,
 ) -> Job {
     let (sender, finished) = channel();
@@ -1720,11 +1739,15 @@ pub fn start(
             ctx.request_repaint();
             return;
         };
-        let module = analysis.title(focus);
-        // Several results open on their summary.
-        let shown = (items.len() == 1).then_some(0);
-        let (header, view) = (analysis.header(), View::default());
-        let results = Results { module, info, header, items, shown, view };
+        let gof = matches!(analysis, Analysis::Gof { .. });
+        let module = if gof { "Goodness of fit".into() } else { analysis.title(focus) };
+        // Several results open on their summary, unless one distribution was asked to be seen.
+        let shown = (items.len() == 1 || (gof && focus != Focus::All)).then_some(0);
+        let (mut header, view) = (analysis.header(), View::default());
+        if fit.as_ref().is_some_and(|fit| !fit.nondetects) {
+            header = &gof::HEADER[..gof::WITHOUT_NONDETECTS];
+        }
+        let results = Results { module, info, header, items, shown, view, fit };
         let _ = sender.send(Some(results));
         ctx.request_repaint();
     });
@@ -1832,7 +1855,7 @@ mod tests {
             let one = one.unwrap().remove(0);
             let series = (0..count).map(|i| (format!("MW-{i}"), Work::One(one.clone()))).collect();
             let source = Source::of_bytes("a.csv".into(), b"");
-            start("UCL".into(), series, source, &choices, 6, Context::default())
+            start("UCL".into(), series, source, &choices, 6, None, Context::default())
         };
         let results = begin(200).finished.recv().unwrap().expect("not cancelled");
         let names: Vec<String> = results.items.iter().map(|i| i.name.clone()).collect();
@@ -1919,7 +1942,7 @@ mod tests {
         };
         let series = series(&table(), &choices).unwrap();
         let source = Source::of_bytes("test".into(), b"test");
-        let job = start("Stats".into(), series, source, &choices, 10, Context::default());
+        let job = start("Stats".into(), series, source, &choices, 10, None, Context::default());
         let results = job.finished.recv().unwrap().expect("not cancelled");
         assert!(results.info.contains(&("numbers", "full precision, 10 significant digits".to_string())));
         let Ok(report) = &results.items[0].outcome else { panic!("a result") };
@@ -2013,7 +2036,7 @@ mod tests {
         };
         let series = series(&table(), &choices).unwrap();
         let source = Source::of_bytes("test".into(), b"test");
-        let job = start("BTV · test".into(), series, source, &choices, 6, Context::default());
+        let job = start("BTV · test".into(), series, source, &choices, 6, None, Context::default());
         let results = job.finished.recv().unwrap().expect("not cancelled");
         assert_eq!(results.items.len(), 4);
         assert_eq!(results.module, "Background values (BTVs) · gamma");
@@ -2066,12 +2089,14 @@ mod tests {
         assert_eq!(dialog.document_name(), "Stats · Log · Zn · t.xls");
         assert!(matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Stats { log: true })));
 
-        let gof = Analysis::Gof { alpha: 0.05 };
+        let gof = Analysis::Gof { alpha: 0.05, nondetects: Nondetects::Hidden, censored: false };
         let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, gof, Focus::Gamma);
         dialog.chosen[0] = true;
         assert_eq!(dialog.fields, ["0.95"]);
         dialog.fields[0] = "0.90".into();
-        assert!(matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Gof { alpha }) if alpha == 0.1));
+        assert!(
+            matches!(dialog.check().map(|c| c.analysis), Some(Analysis::Gof { alpha, .. }) if alpha == 0.1)
+        );
 
         let outliers = Analysis::Outliers { max: 1, half_dl: true };
         let mut dialog = ModuleDialog::new(0, "t.xls", &table(), false, true, outliers, Focus::All);

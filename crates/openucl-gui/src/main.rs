@@ -5,6 +5,7 @@
 
 mod analysis;
 mod document;
+mod fit;
 mod graphs;
 mod grid;
 mod results;
@@ -12,14 +13,15 @@ mod results;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::*;
-use openucl_data::{Imputed, Model, Table, packed};
+use openucl_data::{Imputed, Model, Series, Table, packed};
 
 use analysis::{Analysis, Answer, Job, ModuleDialog, Work};
 use document::{Content, Document, Format, base_name, unique_name};
+use fit::Fit;
 use graphs::Graphs;
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
-use openucl_report::graph::Kind;
+use openucl_report::graph::{Kind, Nondetects};
 use openucl_report::ucl::UclOptions;
 use openucl_report::{Focus, Pick, Source};
 
@@ -54,6 +56,12 @@ fn pale_amber(ui: &Ui) -> Color32 {
 fn pale_green(ui: &Ui) -> Color32 {
     shade(ui, [0xe6, 0xf4, 0xea], [0x1b, 0x36, 0x2a])
 }
+/// The name of the data on a figure.
+fn data_name(document: &Document) -> String {
+    let changed = if document.modified { " (changed in OpenUCL, not saved)" } else { "" };
+    format!("{}{changed}", document.name)
+}
+
 /// "1 result", "4 results".
 fn count(n: usize) -> String {
     format!("{n} result{}", if n == 1 { "" } else { "s" })
@@ -258,20 +266,25 @@ impl App {
 
     /// The graph shown, as a picture. The document holds other graphs, so it keeps its name.
     fn export(&mut self, index: usize, first: Format) {
-        let Content::Graphs(graphs) = &self.documents[index].content else { return };
+        let Some(graphs) = self.documents[index].graphs() else { return };
+        let graphs = Content::Graphs(Box::new(graphs.clone()));
+        let Content::Graphs(shown) = &graphs else { return };
         let mut filters = [("PNG picture, 300 dpi (.png)", "png"), ("SVG drawing (.svg)", "svg")];
         if first == Format::Svg {
             filters.reverse();
         }
-        let name = format!("{}.{}", file_name(&graphs.file_stem()), filters[0].1);
+        let name = format!("{}.{}", file_name(&shown.file_stem()), filters[0].1);
         let mut dialog = rfd::FileDialog::new().set_file_name(name);
         for (text, extension) in filters {
             dialog = dialog.add_filter(text, &[extension]);
         }
         if let Some(path) = dialog.save_file() {
-            match document::save(&self.documents[index].content, None, &path) {
+            match document::save(&graphs, None, &path) {
                 Ok(()) => {
-                    self.documents[index].modified = false;
+                    // The numbers of a goodness of fit are still to be saved.
+                    if matches!(self.documents[index].content, Content::Graphs(_)) {
+                        self.documents[index].modified = false;
+                    }
                     self.log(false, format!("Saved {}", path.display()));
                 }
                 Err(e) => self.fail("Not saved", e),
@@ -352,8 +365,8 @@ impl App {
         Analysis::Btv(self.btv_options)
     }
 
-    fn gof(&self) -> Analysis {
-        Analysis::Gof { alpha: self.gof_alpha.unwrap_or(0.05) }
+    fn gof(&self, nondetects: Nondetects, censored: bool) -> Analysis {
+        Analysis::Gof { alpha: self.gof_alpha.unwrap_or(0.05), nondetects, censored }
     }
 
     /// One suspected outlier, as ProUCL (decision #110).
@@ -457,7 +470,7 @@ impl App {
         match choices.analysis {
             Analysis::Ucl(o) => self.ucl_options = o,
             Analysis::Btv(o) => self.btv_options = o,
-            Analysis::Gof { alpha } => self.gof_alpha = Some(alpha),
+            Analysis::Gof { alpha, .. } => self.gof_alpha = Some(alpha),
             Analysis::Outliers { max, .. } => self.outlier_max = Some(max),
             Analysis::OneSample { .. } => self.one_sample = Some(choices.analysis),
             Analysis::TwoSample { .. } => self.two_sample = Some(choices.analysis),
@@ -465,8 +478,25 @@ impl App {
             Analysis::Stats { .. } | Analysis::Anova { .. } | Analysis::Ros(_) | Analysis::Graph(_) => {}
         }
         let name = dialog.document_name();
+        let fit = match choices.analysis {
+            Analysis::Gof { alpha, nondetects, censored } => {
+                let mut variables: Vec<(String, Vec<Series>)> = Vec::new();
+                for (_, work) in &series {
+                    let Work::One(s) = work else { continue };
+                    match variables.last_mut().filter(|(name, _)| *name == s.parameter) {
+                        Some((_, groups)) => groups.push(s.clone()),
+                        None => variables.push((s.parameter.clone(), vec![s.clone()])),
+                    }
+                }
+                let (by, ignored) = (choices.group.clone(), dialog.ignores_nondetects());
+                let file = data_name(document);
+                let graphs = Graphs::new(Kind::QqPlot, file, by, ignored, self.digits(), variables);
+                Some(Box::new(Fit::new(graphs, alpha, choices.focus, nondetects, censored)))
+            }
+            _ => None,
+        };
         self.log(false, format!("Computing {name}: {}", count(series.len())));
-        self.job = Some(analysis::start(name, series, source, &choices, self.digits(), ctx.clone()));
+        self.job = Some(analysis::start(name, series, source, &choices, self.digits(), fit, ctx.clone()));
     }
 
     /// A new document with the graphs; they take no time, so nothing runs beside the window.
@@ -478,10 +508,7 @@ impl App {
             Err(e) => return self.fail("Cannot draw", e),
         };
         let groups = |(name, work)| if let Work::Groups(all) = work { Some((name, all)) } else { None };
-        let mut file = document.name.clone();
-        if document.modified {
-            file += " (changed in OpenUCL, not saved)";
-        }
+        let file = data_name(document);
         let variables = series.into_iter().filter_map(groups).collect();
         let (by, ignored) = (choices.group.clone(), dialog.ignores_nondetects());
         let graphs = Graphs::new(kind, file, by, ignored, self.digits(), variables);
@@ -735,29 +762,35 @@ impl App {
                     ui.menu_button("Full (w/o NDs)", |ui| {
                         for focus in distributions {
                             if ui.button(format!("{}…", focus.label())).clicked() {
-                                self.ask(self.gof(), focus, false);
+                                self.ask(self.gof(Nondetects::Hidden, false), focus, false);
                             }
                         }
                         ui.separator();
                         if ui.button("GOF Statistics…").clicked() {
-                            self.ask(self.gof(), Focus::All, false);
+                            self.ask(self.gof(Nondetects::Hidden, false), Focus::All, false);
                         }
                     });
                     ui.menu_button("With NDs", |ui| {
-                        ui.menu_button("Exclude NDs", |ui| {
-                            for focus in distributions {
-                                if ui.button(format!("{}…", focus.label())).clicked() {
-                                    self.ask(self.gof(), focus, true);
+                        for (name, nondetects, censored) in [
+                            ("Exclude NDs", Nondetects::Hidden, false),
+                            ("Normal-ROS Estimates", Nondetects::NormalRos, false),
+                            ("Gamma-ROS Estimates", Nondetects::GammaRos, false),
+                            ("Log-ROS Estimates", Nondetects::LognormalRos, false),
+                            ("DL/2 Estimates", Nondetects::HalfLimit, false),
+                            ("Using Censored Plot", Nondetects::Hidden, true),
+                        ] {
+                            ui.menu_button(name, |ui| {
+                                for focus in distributions {
+                                    if ui.button(format!("{}…", focus.label())).clicked() {
+                                        self.ask(self.gof(nondetects, censored), focus, true);
+                                    }
                                 }
-                            }
-                        });
-                        for name in
-                            ["Normal-ROS", "Gamma-ROS", "Log-ROS", "DL/2 Estimates", "Using Censored Plot"]
-                        {
-                            later(ui, name);
+                            });
                         }
                         ui.separator();
-                        later(ui, "GOF Statistics");
+                        if ui.button("GOF Statistics…").clicked() {
+                            self.ask(self.gof(Nondetects::Hidden, false), Focus::All, true);
+                        }
                     });
                 });
                 ui.menu_button("Single Sample Hypothesis", |ui| {
@@ -1155,7 +1188,11 @@ impl App {
             match self.selected.and_then(|i| self.documents.get_mut(i)) {
                 Some(Document { content: Content::Results(results), name, path, .. }) => {
                     let saved = path.as_ref().map(|p| format!("Saved as {}", p.display()));
-                    results::show(ui, name, saved.as_deref(), results);
+                    if results.fit.is_some() {
+                        graph_action = fit::show(ui, name, saved.as_deref(), results);
+                    } else {
+                        results::show(ui, name, saved.as_deref(), results);
+                    }
                 }
                 Some(Document { content: Content::Graphs(graphs), name, .. }) => {
                     graph_action = graphs::show(ui, name, graphs);
@@ -1174,7 +1211,7 @@ impl App {
             match (graph_action, self.selected) {
                 (Some(graphs::Action::Export(format)), Some(i)) => self.export(i, format),
                 (Some(graphs::Action::Copy), Some(i)) => {
-                    let Content::Graphs(graphs) = &self.documents[i].content else { return };
+                    let Some(graphs) = self.documents[i].graphs() else { return };
                     match graphs::copy(ui.ctx(), graphs) {
                         Ok(()) => self.log(false, "Graph copied: paste it in a report"),
                         Err(e) => self.fail("Not copied", e),
@@ -1442,6 +1479,78 @@ mod tests {
         assert!(document::save(&screen.app.documents[1].content, None, "a.xlsx".as_ref()).is_err());
     }
 
+    /// Every entry of the menu opens the same document on its own cell; a cell, a group and the
+    /// summary are one click away, and the numbers of the results do not change.
+    #[test]
+    fn the_goodness_of_fit_is_one_document() {
+        let mut screen = open_packed("fit.csv");
+        screen.height = 1500.0;
+        let has = |screen: &mut Screen, text: &str| {
+            screen.frame(vec![]);
+            let shown = screen.frame(vec![]);
+            let last = &shown[shown.len().saturating_sub(60)..];
+            assert!(shown.iter().any(|(t, _)| t.starts_with(text)), "no {text} in {last:?}");
+        };
+        for text in ["Statistical Tests", "Goodness-of-Fit Tests", "With NDs", "Log-ROS Estimates", "Gamma…"]
+        {
+            screen.click(text);
+        }
+        has(&mut screen, "Goodness of fit · gamma · Log ROS");
+        screen.click("Compute");
+        wait(&mut screen, 2);
+        // The groups together, on the cell asked for.
+        has(&mut screen, "TCE by point: gamma Q-Q plot");
+        has(&mut screen, "nondetects imputed with lognormal ROS");
+        has(&mut screen, "TCE · 1.10 · Gamma · Log ROS: fits");
+        has(&mut screen, "Imputed values follow");
+        // Alone: its table, and the detects with the quantiles that count the nondetects.
+        screen.click("      1.10");
+        has(&mut screen, "PCE · 1.10: gamma Q-Q plot");
+        screen.click("TCE · all groups");
+        let Content::Results(results) = &mut screen.app.documents[1].content else { panic!("results") };
+        let fit = results.fit.as_mut().unwrap();
+        fit.graphs.shown = fit.graphs.entries.iter().position(|e| e.title == "TCE · 1.10").unwrap();
+        has(&mut screen, "Click a cell");
+        for name in ["Detects only", "Normal ROS", "Gamma ROS", "Log ROS", "DL/2", "DL"] {
+            has(&mut screen, name);
+        }
+        screen.click("Detects only (recommended)");
+        screen.click("Counting the nondetects");
+        has(&mut screen, "detects only, quantiles that count the nondetects");
+        has(&mut screen, "The plot counts the nondetects in the quantiles");
+        // The summary follows the choice of the nondetects.
+        screen.click("Summary");
+        has(&mut screen, "lognormal");
+        screen.click("Normal ROS");
+        has(&mut screen, "normal nros");
+        has(&mut screen, "not defined");
+        // The last row is the one that has too few values.
+        screen.click("PCE");
+        has(&mut screen, "PCE · W3");
+        has(&mut screen, "No result: fewer than 3 detects");
+        let file = std::env::temp_dir().join(format!("openucl-{}-fit.txt", std::process::id()));
+        document::save(&screen.app.documents[1].content, None, &file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(
+            text.contains("GOODNESS OF FIT BY TREATMENT") && text.contains("fewer than 3 detects"),
+            "{text}"
+        );
+        assert!(screen.app.documents[1].graphs().unwrap().file(Format::Svg).unwrap().starts_with(b"<svg"));
+
+        // GOF Statistics opens on the summary; counted as detected, nothing on the nondetects.
+        screen.click("openucl-");
+        for text in
+            ["Statistical Tests", "Goodness-of-Fit Tests", "Full (w/o NDs)", "GOF Statistics…", "Compute"]
+        {
+            screen.click(text);
+        }
+        wait(&mut screen, 3);
+        has(&mut screen, "Click a row to open its sheet");
+        let shown = screen.frame(vec![]);
+        assert!(!shown.iter().any(|(t, _)| t.contains("ROS")), "{shown:?}");
+    }
+
     /// Three wells, two parameters, and one row to correct.
     const PACKED: &str = "point;parameter;values\n\
         1.10;TCE;\"0.5;1.2;0.8;<0.5;2.1;3.3;1.9;2.4\"\n\
@@ -1496,6 +1605,25 @@ mod tests {
             screen.click(text);
         }
         save(&mut screen, "window-histogram.png");
+        screen.click(file);
+        for text in ["Statistical Tests", "Goodness-of-Fit Tests", "With NDs", "GOF Statistics…"] {
+            screen.click(text);
+        }
+        for text in ["Select all", "No groups", "Zone: 2", "Compute"] {
+            screen.click(text);
+        }
+        wait(&mut screen, 4);
+        save(&mut screen, "window-gof-summary.png");
+        screen.click("Zn · all groups");
+        screen.click("Lognormal");
+        screen.height = 1080.0;
+        screen.frame(vec![]);
+        screen.click("Log ROS");
+        save(&mut screen, "window-gof-groups.png");
+        screen.click("      Basin Trough");
+        save(&mut screen, "window-gof.png");
+        screen.height = 860.0;
+        screen.click("Histogram · Cu");
         // The theme of the window leaves the graph white.
         screen.ctx.set_theme(Theme::Dark);
         save(&mut screen, "window-dark.png");

@@ -1,15 +1,17 @@
 //! The graphs of ProUCL's Graphs menu: box plots, histograms and Q-Q plots of one or more
 //! series, drawn as a [`Figure`] with the table of its numbers.
 
+use openucl_core::Observation;
+use openucl_core::censored::Ros;
 use openucl_core::format::significant;
 use openucl_core::gamma::{self, GammaMle};
 use openucl_core::normal;
-use openucl_core::qq::QqPlot;
+use openucl_core::qq::{Distribution, QqPlot};
 use openucl_core::sample::{mean, percentile, skewness, standard_deviation};
 use openucl_data::Series;
 
 use crate::figure::{Align, Figure, Ink, Point, Shape};
-use crate::{Focus, VERSION, num};
+use crate::{Focus, VERSION, gof, num};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -28,12 +30,42 @@ impl Kind {
     }
 }
 
-/// ProUCL's three ways to show the nondetects.
+/// ProUCL's ways to treat the nondetects: the graphs offer the first three, the goodness of fit
+/// also the imputed values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Nondetects {
     AtLimit,
     HalfLimit,
     Hidden,
+    NormalRos,
+    GammaRos,
+    LognormalRos,
+}
+
+impl Nondetects {
+    pub fn imputed(self) -> bool {
+        matches!(self, Nondetects::NormalRos | Nondetects::GammaRos | Nondetects::LognormalRos)
+    }
+
+    /// Every observation as it is used, in the same order; None when it is left out.
+    pub fn values(self, all: &[Observation]) -> Result<Vec<Option<f64>>, String> {
+        let ros = match self {
+            _ if all.iter().all(|o| !o.nondetect) => None,
+            Nondetects::NormalRos => Some(Ros::normal(all)),
+            Nondetects::GammaRos => Some(Ros::gamma(all)),
+            Nondetects::LognormalRos => Some(Ros::lognormal(all)),
+            _ => None,
+        };
+        if let Some(ros) = ros {
+            return Ok(ros.map_err(|e| e.0)?.in_order(all).into_iter().map(Some).collect());
+        }
+        let value = |o: &Observation| match self {
+            Nondetects::Hidden if o.nondetect => None,
+            Nondetects::HalfLimit if o.nondetect => Some(o.value / 2.0),
+            _ => Some(o.value),
+        };
+        Ok(all.iter().map(value).collect())
+    }
 }
 
 /// How a graph looks; every graph uses the choices that concern it.
@@ -54,6 +86,10 @@ pub struct Look {
     pub distribution: Focus,
     pub line: bool,
     pub band: bool,
+    /// Q-Q plot of the detects: their quantiles count the nondetects (the censored plot).
+    pub censored: bool,
+    /// Q-Q plot: the conclusion of the goodness-of-fit tests at this alpha, beside each series.
+    pub tests: Option<f64>,
     /// Reference lines: name and value.
     pub marks: Vec<(String, f64)>,
 }
@@ -71,8 +107,16 @@ impl Default for Look {
             distribution: Focus::Normal,
             line: true,
             band: true,
+            censored: false,
+            tests: None,
             marks: Vec::new(),
         }
+    }
+}
+
+impl Look {
+    fn counts_nondetects(&self) -> bool {
+        self.censored && self.nondetects == Nondetects::Hidden
     }
 }
 
@@ -134,6 +178,7 @@ struct Item {
 
 struct Set<'a> {
     name: &'a str,
+    observations: &'a [Observation],
     variable: &'a str,
     color: usize,
     n: usize,
@@ -144,32 +189,33 @@ struct Set<'a> {
 }
 
 impl<'a> Set<'a> {
-    fn new(group: &'a Group, how: Nondetects) -> Self {
+    fn new(group: &'a Group, how: Nondetects) -> Result<Self, String> {
         let all = &group.series.observations;
         let place = |i: usize| match group.series.rows.get(i) {
             Some(row) => format!("row {row} of the data"),
             None => format!("value {} of the series", i + 1),
         };
-        let mut items: Vec<Item> = (all.iter().enumerate())
-            .filter(|(_, o)| !(o.nondetect && how == Nondetects::Hidden))
-            .map(|(i, o)| {
-                let half = o.nondetect && how == Nondetects::HalfLimit;
-                let y = if half { o.value / 2.0 } else { o.value };
-                Item { y, value: o.value, nondetect: o.nondetect, place: place(i) }
+        let drawn = how.values(all).map_err(|e| format!("{}: {e}", group.name))?;
+        let mut items: Vec<Item> = (all.iter().zip(drawn).enumerate())
+            .filter_map(|(i, (o, y))| {
+                let imputed = o.nondetect && how.imputed();
+                let place = if imputed { format!("imputed {}, {}", num(y), place(i)) } else { place(i) };
+                Some(Item { y: y?, value: o.value, nondetect: o.nondetect, place })
             })
             .collect();
         items.sort_by(|a, b| a.y.total_cmp(&b.y).then(b.nondetect.cmp(&a.nondetect)));
         let nondetects = all.iter().filter(|o| o.nondetect).count();
         let y = items.iter().map(|i| i.y).collect();
-        Self {
+        Ok(Self {
             name: &group.name,
+            observations: all,
             variable: &group.series.parameter,
             color: group.color,
             n: all.len(),
             nondetects,
             items,
             y,
-        }
+        })
     }
 
     fn ink(&self) -> Ink {
@@ -197,12 +243,18 @@ pub fn draw(kind: Kind, subject: &Subject, groups: &[Group], look: &Look) -> Res
         ));
     }
     let subject = &Subject { width: subject.width.max(NARROWEST), ..*subject };
-    let sets: Vec<Set> = groups.iter().map(|g| Set::new(g, look.nondetects)).collect();
+    let (mut sets, mut notes) = (Vec::new(), Vec::new());
+    for group in groups {
+        match Set::new(group, look.nondetects) {
+            Ok(set) => sets.push(set),
+            Err(problem) => notes.push(problem),
+        }
+    }
     let empty = sets.iter().filter(|s| s.y.is_empty()).map(|s| match s.n {
         0 => format!("{}: no values.", s.name),
         _ => format!("{}: only nondetects, not shown.", s.name),
     });
-    let mut notes: Vec<String> = empty.collect();
+    notes.extend(empty);
     let sets: Vec<Set> = sets.into_iter().filter(|s| !s.y.is_empty()).collect();
     if sets.is_empty() {
         return Err(notes.join(" "));
@@ -234,7 +286,13 @@ pub fn draw(kind: Kind, subject: &Subject, groups: &[Group], look: &Look) -> Res
         Kind::QqPlot => {
             let mut plots = Vec::new();
             for set in &sets {
+                let distribution = match look.distribution {
+                    Focus::Gamma => Distribution::Gamma,
+                    Focus::Lognormal => Distribution::Lognormal,
+                    _ => Distribution::Normal,
+                };
                 let plot = match look.distribution {
+                    _ if look.counts_nondetects() => QqPlot::censored(set.observations, distribution, false),
                     Focus::Gamma => QqPlot::gamma(&set.y),
                     Focus::Lognormal => QqPlot::lognormal(&set.y),
                     _ => QqPlot::normal(&set.y),
@@ -376,18 +434,25 @@ fn shown(subject: &Subject, sets: &[&Set], look: &Look) -> String {
     match look.nondetects {
         Nondetects::AtLimit => "nondetects at their detection limit",
         Nondetects::HalfLimit => "nondetects at half their detection limit",
+        _ if look.counts_nondetects() => "detects only, quantiles that count the nondetects (censored plot)",
+        Nondetects::Hidden if look.tests.is_some() => "detects only, nondetects left out",
         Nondetects::Hidden => "nondetects not shown",
+        Nondetects::NormalRos => "nondetects imputed with normal ROS",
+        Nondetects::GammaRos => "nondetects imputed with gamma ROS",
+        Nondetects::LognormalRos => "nondetects imputed with lognormal ROS",
     }
     .into()
 }
 
 /// The key of the points, at the top right.
-fn point_key(figure: &mut Figure, sets: &[&Set]) {
+fn point_key(figure: &mut Figure, sets: &[&Set], look: &Look) {
     if !sets.iter().any(|s| s.items.iter().any(|i| i.nondetect)) {
         return;
     }
+    let (name, room) =
+        if look.nondetects.imputed() { ("imputed nondetect", 132.0) } else { ("nondetect", 88.0) };
     for (x, name, nondetect) in
-        [(figure.width - 146.0, "detect", false), (figure.width - 88.0, "nondetect", true)]
+        [(figure.width - room - 58.0, "detect", false), (figure.width - room, name, true)]
     {
         marker(figure, [x, 20.0], 4.0, Ink::Weak, nondetect, 0);
         figure.text([x + 9.0, 20.0], name, Ink::Weak, Align::Start);
@@ -485,7 +550,7 @@ fn box_plot(subject: &Subject, sets: &[Set], look: &Look, log: bool) -> Figure {
     let width = subject.width.max(LEFT + margin + 64.0 * sets.len() as f64);
     let (right, bottom) = (width - margin, 420.0);
     let mut figure = frame(subject, width, 518.0, &shown(subject, &all, look));
-    point_key(&mut figure, &all);
+    point_key(&mut figure, &all, look);
     let values = sets.iter().flat_map(|s| &s.y).chain(own.map(|(_, v)| v)).chain(&largest);
     let scale = Scale::around(range(values), 0.06, log, bottom, TOP);
     let slot = (right - LEFT) / sets.len() as f64;
@@ -803,7 +868,7 @@ fn qq_plot(subject: &Subject, plots: &[(&Set, QqPlot)], look: &Look) -> Figure {
     let title = format!("{}: {} Q-Q plot", subject.title, name.to_lowercase());
     let subject = &Subject { title: &title, ..*subject };
     let mut figure = frame(subject, subject.width, 518.0, &shown(subject, &sets, look));
-    point_key(&mut figure, &sets);
+    point_key(&mut figure, &sets, look);
     let values = sets.iter().flat_map(|s| &s.y).chain(own.map(|(_, v)| v));
     let y = Scale { from: bottom, to: TOP, ..Scale::around(range(values), 0.08, log, bottom, TOP) };
     let x = range(plots.iter().flat_map(|(_, p)| &p.x));
@@ -818,7 +883,8 @@ fn qq_plot(subject: &Subject, plots: &[(&Set, QqPlot)], look: &Look) -> Figure {
     let (floor, ceiling) = if log { (y.low.ln(), y.high.ln()) } else { (y.low, y.high) };
     let height = |v: f64| bottom + (v - floor) / (ceiling - floor) * (TOP - bottom);
     let inside = |v: f64| height(v).clamp(TOP, bottom);
-    if look.band {
+    let band = look.band && !look.counts_nondetects();
+    if band {
         for (set, plot) in plots {
             let side = |sign: f64| {
                 let points = (0..=120).map(|i| first + (last - first) * f64::from(i) / 120.0);
@@ -854,7 +920,9 @@ fn qq_plot(subject: &Subject, plots: &[(&Set, QqPlot)], look: &Look) -> Figure {
     for (i, (set, plot)) in plots.iter().enumerate() {
         let y = TOP + 14.0 + 19.0 * i as f64;
         marker(&mut figure, [LEFT + 18.0, y], 5.0, set.ink(), false, form(i));
-        let text = format!("{} · R {}", short(set.name, 40), significant(plot.r, 3));
+        let fit = look.tests.map(|alpha| gof::conclusion(&set.y, alpha, look.distribution));
+        let fit = fit.map(|fit| format!(": {}", gof::phrase(fit))).unwrap_or_default();
+        let text = format!("{}{fit} · R {}", short(set.name, 40), significant(plot.r, 3));
         figure.text([LEFT + 29.0, y], text, Ink::Text, Align::Start).halo = true;
     }
     figure.line([LEFT, bottom], [right, bottom], (Ink::Axis, 1.0));
@@ -862,12 +930,21 @@ fn qq_plot(subject: &Subject, plots: &[(&Set, QqPlot)], look: &Look) -> Figure {
         if gamma { "Theoretical quantiles (gamma)" } else { "Theoretical quantiles (standard normal)" };
     figure.text([(LEFT + right) / 2.0, bottom + 33.0], axis, Ink::Text, Align::Middle);
     let line = if look.line { "Line: least squares." } else { "" };
-    let band = if look.band { "Band: 95% pointwise interval if the distribution is right." } else { "" };
+    let band = if band { "Band: 95% pointwise interval if the distribution is right." } else { "" };
     let positions = match gamma {
+        _ if look.counts_nondetects() => {
+            "Quantiles that count the nondetects: plotting positions for several detection limits (Helsel-Cohn)."
+        }
         true => "Positions (i-0.5)/n and bias-corrected shape, as ProUCL.",
         false => "Blom plotting positions, as ProUCL.",
     };
-    caption(&mut figure, subject, 482.0, &[line, band, positions]);
+    let tests = look.tests.map(|alpha| {
+        format!(
+            "The conclusion is that of the tests at {}% confidence.",
+            significant(100.0 * (1.0 - alpha), 4)
+        )
+    });
+    caption(&mut figure, subject, 482.0, &[line, band, tests.as_deref().unwrap_or_default(), positions]);
     figure
 }
 

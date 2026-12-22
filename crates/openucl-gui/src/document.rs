@@ -8,6 +8,7 @@ use openucl_report::Report;
 use openucl_report::workbook::{self, Entry};
 
 use crate::analysis::DataCheck;
+use crate::fit::Fit;
 use crate::graphs::Graphs;
 use crate::grid::GridState;
 use crate::results::View;
@@ -32,6 +33,8 @@ pub struct Results {
     /// The item shown in the window; None: the summary.
     pub shown: Option<usize>,
     pub view: View,
+    /// Goodness of fit: its plots and choices.
+    pub fit: Option<Box<Fit>>,
 }
 
 #[derive(Clone)]
@@ -157,6 +160,15 @@ impl Document {
     pub fn can_save_in_place(&self) -> bool {
         let format = self.path.as_deref().and_then(Format::of).filter(|f| f.fits(&self.content));
         format.is_some_and(|f| f != Format::Xlsx || self.written)
+    }
+
+    /// What Export writes: the graphs, or the plots of the goodness of fit.
+    pub fn graphs(&self) -> Option<&Graphs> {
+        match &self.content {
+            Content::Graphs(graphs) => Some(graphs),
+            Content::Results(results) => results.fit.as_ref().map(|fit| &fit.graphs),
+            Content::Data(_) => None,
+        }
     }
 
     pub fn table(&self) -> Option<&Table> {
