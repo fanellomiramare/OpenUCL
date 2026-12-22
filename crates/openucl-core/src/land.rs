@@ -5,7 +5,7 @@
 
 use std::f64::consts::FRAC_PI_2;
 
-use crate::student_t::bisect;
+use crate::student_t::{bisect, root};
 use crate::{Result, err};
 
 const INTERVALS: usize = 1024;
@@ -46,19 +46,19 @@ pub fn critical_h(n: usize, sd_log: f64, cc: f64) -> Result<f64> {
     }
     let (root_n, nu, s) = ((n as f64).sqrt(), n as f64 - 1.0, sd_log);
     // The root is above m while the probability exceeds 1 - cc.
-    let root_above = |m: f64| {
+    let excess = |m: f64| {
         let t = root_n * (-s * s / 2.0 - m) / s;
         let zeta = -s * (nu + t * t).sqrt() / (2.0 * root_n);
-        conditional_t_cdf(t, nu, zeta) > 1.0 - cc
+        conditional_t_cdf(t, nu, zeta) - (1.0 - cc)
     };
     let mut hi = 4.0 * s;
-    while root_above(hi) && hi < 1e6 * s {
+    while excess(hi) > 0.0 && hi < 1e6 * s {
         hi *= 2.0;
     }
-    if !root_above(0.0) || root_above(hi) {
-        return err("Land H: failed to bracket the critical value.");
+    match root(0.0, hi, excess) {
+        Some(m) => Ok(m * nu.sqrt() / s),
+        None => err("Land H: failed to bracket the critical value."),
     }
-    Ok(bisect(0.0, hi, root_above) * nu.sqrt() / s)
 }
 
 /// exp(mean + s²/2 + H s / sqrt(n-1)) of the logged data (TG eq. 2-36).

@@ -11,6 +11,7 @@ use openucl_data::{Cell, Series};
 use openucl_report::batch::Batch;
 use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::listing::{self, Line};
+use openucl_report::parallel::in_parallel;
 use openucl_report::sheet::{Row, Sheet};
 use openucl_report::ucl::{UclOptions, gamma_level};
 use openucl_report::{
@@ -296,19 +297,19 @@ impl Job<'_> {
         o: &Options,
         command: &'static str,
         header: &[&'static str],
-        report: impl Fn(&Series, &Source) -> std::result::Result<Report, String>,
+        report: impl Fn(&Series, &Source) -> std::result::Result<Report, String> + Send + Sync,
     ) -> Result<()> {
         let file = o.file()?;
         let source = o.source(file)?;
         let series = o.series(file)?;
-        let items = series.iter().map(|s| Item {
+        let item = |s: &Series| Item {
             point: s.point.clone(),
             parameter: s.parameter.clone(),
             identification: identification(s),
             report: report(s, &source),
             left_out: s.left_out,
-        });
-        self.write(o, command, header, items)
+        };
+        std::thread::scope(|scope| self.write(o, command, header, in_parallel(scope, &series, item)))
     }
 
     /// Prints the sheets, or writes them with the summary in the --out folder. A series
