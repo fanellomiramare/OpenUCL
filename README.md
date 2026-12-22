@@ -39,8 +39,8 @@ goodness of fit, outlier tests, hypothesis tests, ANOVA and trend, and draws
 > variables and groups at once or for every series of a packed file, UCLs/EPCs and background
 > values (all methods, or one distribution at a time), general statistics, goodness of fit,
 > outlier tests, hypothesis tests, ANOVA and trend, each in a new document that saves as
-> .xlsx or text. It also draws box plots, histograms and Q-Q plots
-> ([examples](docs/graphs.md)). The earlier .NET
+> .xlsx or text. It also draws box plots, histograms, Q-Q plots and
+> trends in time ([examples](docs/graphs.md)). The earlier .NET
 > window, which only computed outlier sheets, remains in
 > [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
 
