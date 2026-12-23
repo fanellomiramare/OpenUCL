@@ -10,8 +10,8 @@ example files.
 ### Land's H-UCL
 
 ProUCL interpolates H from Land's (1975) tables, at 90% and 95% confidence only.
-OpenUCL computes H exactly for any sample size and confidence level (conditional-t
-polar integration). The difference also occurs inside the range of the tables (live):
+OpenUCL computes H exactly for any sample size from 4 and any confidence level (conditional-t
+polar integration); ProUCL prints an H-UCL with 3 values too. The difference also occurs inside the range of the tables (live):
 
 | Data | n | sd of the logs | H, ProUCL | H, exact | Effect on the H-UCL |
 |---|---|---|---|---|---|
@@ -19,8 +19,14 @@ polar integration). The difference also occurs inside the range of the tables (l
 | Blood_PB (Kaplan-Meier) | 27 | 0.873 | 2.36076 | 2.31572 | +0.8% |
 | silver-data | 56 | 1.746 | – | – | +5.3% |
 | TRS (Kaplan-Meier) | 55 | 3.286 | 5.69980 | 5.30698 | +19% |
+| ln40 (branches.xlsx) | 40 | 1.418 | – | – | +1.8% |
+| gam20low (branches.xlsx) | 20 | 2.435 | – | – | +8.1% |
+| gam60low (branches.xlsx) | 60 | 2.418 | – | – | +24% |
 
-Check on the last case: in 200 000 simulated samples, the UCL with the exact H
+`branches.xlsx` and `branches-nds.xlsx` are two [files made for the validation](../validation/README.md) and run in ProUCL too.
+In a few cases ProUCL's H-UCL is slightly lower, by less than 0.1%.
+
+Check on TRS: in 200 000 simulated samples, the UCL with the exact H
 covered the true mean 94.96% of the time (target 95%).
 
 ### Shapiro-Wilk W
@@ -62,6 +68,46 @@ data sets checked; the cause is unknown. OpenUCL follows the Technical Guide
 | Oahu | 1.226 | 1.287 | 1.308 |
 | TRS | 12 625 | 13 868 | 14 305 |
 | Blood_PB | 0.0673 | 0.0707 | 0.0709 |
+| nd8 (n = 8) | 706.1 | 931.9 | 932.3 |
+| g12low (n = 12) | 13.75 | 16.21 | 16.29 |
+| g30 (n = 30) | 26.54 | 27.02 | 26.94 |
+| l30 (n = 30) | 37.62 | 42.88 | 42.75 |
+| l30sd (n = 30) | 167.0 | 203.1 | 203.5 |
+| g60 (n = 60) | 30.18 | 30.95 | 30.79 |
+| g60low (n = 60) | 12.18 | 12.34 | 12.42 |
+| l80 (n = 80) | 66.74 | 72.51 | 72.31 |
+
+ProUCL is always below R, by 1% to 24%; the last eight are in `branches-nds.xlsx`.
+
+### Gamma UCLs with few degrees of freedom
+
+The gamma UCLs divide by a low quantile of the chi-square distribution with ν = 2·n·k\* degrees of freedom. ProUCL's quantile
+is an approximation, always too high, and the UCL is then too low. With ν above 20 the UCL is off by 0.003% at most, but the error
+grows quickly as ν falls (live, compared with R's `qchisq`):
+
+| Data | ν | Quantile at 5%, ProUCL | Exact (R) | Approximate gamma UCL | Adjusted gamma UCL |
+|---|---|---|---|---|---|
+| nd8 (Kaplan-Meier) | 3.01 | 0.37464 | 0.35418 | 1 989.6 instead of 2 104.6 (−5.5%) | 3 460.8 instead of 4 077.0 (−15%) |
+| nd8 (GROS) | 3.23 | 0.44501 | 0.42753 | 1 793.9 instead of 1 867.3 (−3.9%) | 3 090.9 instead of 3 473.5 (−11%) |
+| g12low (Kaplan-Meier) | 8.31 | 2.91514 | 2.91295 | −0.08% | −0.14% |
+| none9 | 8.83 | 3.22445 | 3.22253 | −0.06% | −0.13% |
+
+ν is small with few observations and very skewed data, where the UCL is already the most uncertain. OpenUCL computes the quantile
+exactly.
+
+### UCL suggested for lognormal or very small samples with nondetects
+
+On three data sets with nondetects ProUCL does not suggest what the flowcharts of its own Technical Guide say (Appendix C).
+OpenUCL follows the flowcharts and names the figure it used on the sheet.
+
+| Data (branches-nds.xlsx) | Detects | Technical Guide, and OpenUCL | ProUCL program |
+|---|---|---|---|
+| nd8, n = 8 | not normal | Figure C-1, n < 10: no recommendation | KM (t) UCL, 692.3 |
+| l30, n = 30 | lognormal, sd of the logs 0.784 | Figure C-5, n < 75: KM (t) 37.82 or KM BCA 42.75 | KM H-UCL, 35.49 |
+| l30sd, n = 30 | lognormal, sd of the logs 2.008 | Figure C-5, n < 75: no recommendation | KM H-UCL, 385.4 |
+
+From n = 75 on, guide and program agree on the KM H-UCL (l80). The other branches run in ProUCL, normal and
+gamma, give the suggestion of the guide in both programs.
 
 ### Gehan test with tied values
 
@@ -211,12 +257,18 @@ detect the two plots are the same. The sheet gives both lines; the tests, on the
 
 - **Gamma Anderson-Darling with a far outlier**: ProUCL loses digits in the upper tail. Zinc of Zn-Cu-two-zones-NDs, nondetects
   at DL: 9.20175 instead of 9.20173. The conclusions are the same.
-- **Gamma UCLs**: up to 0.00003 in relative terms, because ProUCL's chi-square quantile
-  is approximate (OpenUCL's agrees with R).
-- **Gamma Anderson-Darling and Kolmogorov-Smirnov critical values**: up to 0.6% between
+- **Gamma UCLs**: 0.00003 at most in relative terms when ν is above 20, more below
+  ([numbers](#gamma-ucls-with-few-degrees-of-freedom)).
+- **Gamma Anderson-Darling and Kolmogorov-Smirnov critical values**: up to 0.8% between
   the nodes of the published tables (for example, n = 97: Anderson-Darling 0.7781 against
   ProUCL's 0.7776, Kolmogorov-Smirnov 0.09307 against 0.09317), and about 3% for
   Kolmogorov-Smirnov at n = 117 (0.0847 against 0.0871). The statistics are the same.
+- **The same critical values with 3 or 4 observations**: the published tables start at n = 5. ProUCL continues them downwards,
+  OpenUCL uses the row of n = 5, and here ProUCL is nearer the truth: Kolmogorov-Smirnov, n = 3, 0.431 against 0.357, with
+  0.417 by simulation. It cannot change the suggested UCL, which below n = 10 looks at the normal tests only.
+- **Mann-Kendall, tabulated p with tied values**: when ties make S odd, ProUCL reads its table at the next S towards zero
+  (S = −47 in MW-1: 0.021, the entry of 46). OpenUCL gives the normal approximation corrected for the ties, 0.0191, the same as
+  ProUCL's own approximate p.
 - **GROS**: both programs raise imputed values below 0.01 to 0.01. OpenUCL never raises
   one above the detection limit of that nondetect.
 
@@ -390,15 +442,17 @@ program, except for one approximation (below).
 - **Noether's number for the Wilcoxon-Mann-Whitney test** is the one of the formula. MARSSIM asks to raise it by 20%:
   that is left to the user, as the sheet says.
 - **Acceptance sampling, chi-square approximation**: with 1 non-conforming item allowed (95% confidence, 5% of the lot)
-  the formula of the Technical Guide (8-17) gives 93.005, so 94 items; ProUCL prints 93. The exact binomial size,
-  which is the one to use, is 93 in both.
+  the formula of the Technical Guide (8-17) gives 93.005, so 94 items; ProUCL prints 93. With 5 allowed and 10% of the lot
+  it gives 102.37, so 103; ProUCL prints 102. Both are what comes out when half the number of items allowed, 0.5 and 2.5, is
+  cut to a whole number. The exact binomial sizes, which are the ones to use, are the same in both programs: 93 and 103.
 
 The User Guide (2.3) calls the input of the two Wilcoxon plans the standard deviation "of the test statistic". It is the standard
 deviation of the data, as ProUCL's own dialog says.
 
 ## Where the Technical Guide and the ProUCL program disagree
 
-OpenUCL follows the program in these cases:
+OpenUCL follows the guide for the [UCL suggested with nondetects](#ucl-suggested-for-lognormal-or-very-small-samples-with-nondetects),
+where the program does not apply its flowcharts. It follows the program in these cases:
 
 - **Nonparametric percentiles**: the text of the guide and the program use Excel's
   `PERCENTILE.INC`; the worked example of eq. 3-1 uses the position p·n.
@@ -448,6 +502,16 @@ not have them.
   ([numbers](#wilcoxon-mann-whitney-test-form-2-and-two-sided)).
 - **Two-sided Wilcoxon signed-rank, sign of z**: z is printed positive also when T+ is below its mean. Aluminum
   against 8000: T+ = 134, mean 150, z printed 0.4428571 instead of −0.4428571. The p-value is right.
+- **Gamma UCLs with few degrees of freedom**: up to 15% too low, because the chi-square quantile is approximate
+  ([numbers](#gamma-ucls-with-few-degrees-of-freedom)).
+- **BCA bootstrap of the Kaplan-Meier mean**: 1% to 24% below R's `boot` on 11 data sets
+  ([numbers](#bca-bootstrap-of-the-kaplan-meier-mean)).
+- **UCL suggested with nondetects**: on three data sets the program does not follow the flowcharts of its own guide
+  ([cases](#ucl-suggested-for-lognormal-or-very-small-samples-with-nondetects)).
+- **UCL suggested with nondetects, wrong label**: for gamma detects, k\* ≤ 1 and n < 15, the second suggestion is called "95% Hall's
+  Bootstrap" but its value, 28.773386 on g12low, is the KM H-UCL of the same sheet, the method that the guide asks for.
+- **Gamma goodness of fit with 3 observations**: both tests say "Detected data appear Gamma Distributed", and the conclusion
+  below them "Data Not Gamma Distributed" (norm3 in branches.xlsx).
 - **Sample size for acceptance sampling**: the chi-square approximation can be one item lower than its own formula
   ([numbers](#differences-in-the-sample-sizes)).
 - **Censored Q-Q plot**: with several detection limits, each nondetect is ranked as if it had been measured at its limit,
@@ -505,7 +569,8 @@ not have them.
 - **Graphs**: the x-axis labels of the Theil-Sen plot drop the decimals (ticks at 89.5
   read "89"); titles are cut off at the initial size of the GOF graphs; on box plots the
   labels of the line markers overlap; histogram axes have irregular steps.
-- **Small inconsistencies**: the log panel shows a 12-hour clock without AM/PM; selection
+- **Small inconsistencies**: sheets without nondetects speak of "Detected data"; the standard deviation of the Kaplan-Meier
+  mean table is labeled "90KM SD"; the log panel shows a 12-hour clock without AM/PM; selection
   dialogs differ between modules (where the group variable sits, which columns are
   listed); text and numeric cells are mixed in one table; typos ("Regresion",
   "Dependendant", "Number or Reported Events", "Inputed ROS Options"); the same quantity

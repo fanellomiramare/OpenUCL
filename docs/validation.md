@@ -82,19 +82,35 @@ has nothing to do with that file, or was not run on it.
 
 ## Against live ProUCL 5.2
 
-The sheets saved from ProUCL 5.2 during the project, most with full precision on: 32 sheets on 8 of the example files,
-from every module but the graphs and the sample sizes, which were compared on screen. Each number ProUCL prints was looked for among those of OpenUCL for
-the same data:
+The sheets saved from ProUCL 5.2 during the project, most with full precision on: 39 sheets on 10 of the example files and
+the two files made for the branches, from every module but the graphs and the sample sizes, which were compared on screen.
+Each number ProUCL prints was looked for among those of OpenUCL for the same data, 5 555 in all:
 
-- **1 264 are the same**, to the last digit printed;
-- **42 differ in the last digits only** (at most 5 in 100 000), mostly because ProUCL's chi-square quantile is approximate;
-- **186 differ for a reason on the page of the differences**: exact critical values, tolerance factor K, Land's H,
-  ties and continuity in the rank tests, Rosner's first stage, Mann-Kendall with repeated times, or random bootstraps;
-- **the others are quantities OpenUCL does not show**, such as degrees of freedom of the gamma fit, rank sums,
+- **3 193 are the same**, to the last digit printed;
+- **75 differ in the last digits only** (at most 5 in 100 000);
+- **731 differ for a reason on the page of the differences**: critical values, chi-square quantile, tolerance factor K, Land's H,
+  ties and continuity in the rank tests, Rosner's first stage, Mann-Kendall with repeated times;
+- **180 are bootstrap limits**, random in both programs. Without nondetects they agree within the spread of 2 000 runs; with
+  nondetects ProUCL's BCA limit is too low, as R confirms;
+- **1 376 are quantities OpenUCL does not show**, such as degrees of freedom of the gamma fit, rank sums,
   the 97.5% and 99% Chebyshev limits on the mean, or DL/2 estimates, or are only written in another form (`<1e-4`).
 
 No number was left without an explanation. In the same sheets are ProUCL's own Shapiro-Wilk statistics, which OpenUCL repeats
 beside its own and R does not have.
+
+For the quantities that both programs show, the largest differences on the 40 UCL and BTV series of the last runs:
+
+| Quantity | Largest difference | Cause |
+|---|---|---|
+| t, CLT, Chebyshev, KM (t) and KM (z) UCLs; percentiles, UPLs and USLs | 7e-6 | digits printed by ProUCL |
+| UTLs and tolerance factor K | 0.3% | exact K |
+| Approximate and adjusted gamma UCLs | 0.13%; 15% with ν = 3 | [chi-square quantile](differences-from-proucl.md#gamma-ucls-with-few-degrees-of-freedom) |
+| Critical values of the gamma tests, n ≥ 5 | 0.8% | interpolation between the nodes of the tables |
+| Land's H-UCL and KM H-UCL | 24% | [exact H](differences-from-proucl.md#lands-h-ucl) |
+
+**Suggested UCL.** The 10 series of `branches.xlsx`, 5 of the 8 of `branches-nds.xlsx` and the 10 remaining variables of SuperFund get the
+same suggestion from both programs. In the other three ProUCL does not follow
+[the flowcharts of its guide](differences-from-proucl.md#ucl-suggested-for-lognormal-or-very-small-samples-with-nondetects).
 
 ## Workbooks
 
@@ -116,4 +132,5 @@ Errors of OpenUCL up to v0.24.0, each now with a test:
 - ProUCL's own Shapiro-Wilk, for comparison only, is checked on the saved ProUCL sheets and not in R.
 - Critical values on values imputed by ROS or put at DL or DL/2: they come from the same functions checked on the detected values.
 - The graphs are checked by eye. The numbers they show are those of the sheets.
+- The suggestion for detects that follow no distribution, with nondetects, is checked against the guide and not on ProUCL.
 - More than 1001 observations with a lognormal fit, where ProUCL suggests nothing.
