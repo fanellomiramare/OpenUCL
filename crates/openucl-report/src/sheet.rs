@@ -93,7 +93,9 @@ impl Sheet {
                     Tone::Passed => " + ",
                     Tone::Notice => " * ",
                 };
-                out.push(format!("{marker}{}: {} ({})", fact.label, fact.value, fact.detail));
+                let detail =
+                    if fact.detail.is_empty() { String::new() } else { format!(" ({})", fact.detail) };
+                out.push(format!("{marker}{}: {}{detail}", fact.label, fact.value));
             }
             out.extend(self.warning.iter().map(|warning| format!("   warning: {warning}")));
             out.extend(self.notice.iter().map(|notice| format!("   note: {notice}")));

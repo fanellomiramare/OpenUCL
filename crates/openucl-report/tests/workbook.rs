@@ -314,3 +314,20 @@ fn a_ucl_sheet_gives_one_suggestion_and_one_shapiro_wilk() {
     assert_eq!(text.matches(" Shapiro-Wilk").count(), 2, "{text}"); // the values and their logarithms
     assert!(!text.contains("ProUCL"), "{text}");
 }
+
+/// The text of the UCL sheet; `<` marks a nondetect.
+fn ucl_text(values: &str) -> String {
+    let observation = |v: &str| match v.strip_prefix('<') {
+        Some(limit) => Observation::nondetect(limit.parse().unwrap()),
+        None => Observation::detect(v.parse().unwrap()),
+    };
+    let s = Series { observations: values.split(' ').map(observation).collect(), ..series(false) };
+    let source = Source::of_bytes("values.csv".into(), b"data");
+    ucl::report(&s, &source, ucl::UclOptions::default(), Focus::All).unwrap().sheet.render_text()
+}
+
+#[test]
+fn no_suggestion_leaves_no_empty_brackets() {
+    let text = ucl_text("1 1 1 1 1 1 1 1 90");
+    assert!(text.contains("Suggested 95% UCL: none\n"), "{text}");
+}
