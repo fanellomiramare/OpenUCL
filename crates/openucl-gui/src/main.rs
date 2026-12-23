@@ -506,7 +506,7 @@ impl App {
         };
         let graphs = kind.map(|kind| {
             let mut variables: Vec<(String, Vec<Series>)> = Vec::new();
-            for (_, work) in &series {
+            for (_, work, _) in &series {
                 let Work::One(s) = work else { continue };
                 match variables.last_mut().filter(|(name, _)| *name == s.parameter) {
                     Some((_, groups)) => groups.push(s.clone()),
@@ -548,7 +548,7 @@ impl App {
             Ok(series) => series,
             Err(e) => return self.fail("Cannot draw", e),
         };
-        let groups = |(name, work)| if let Work::Groups(all) = work { Some((name, all)) } else { None };
+        let groups = |(name, work, _)| if let Work::Groups(all) = work { Some((name, all)) } else { None };
         let file = data_name(document);
         let variables = series.into_iter().filter_map(groups).collect();
         let (by, ignored) = (choices.group.clone(), dialog.ignores_nondetects());

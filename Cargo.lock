@@ -2229,7 +2229,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openucl-cli"
-version = "1.0.0-beta.2"
+version = "1.0.0-beta.3"
 dependencies = [
  "calamine",
  "openucl-core",
@@ -2239,11 +2239,11 @@ dependencies = [
 
 [[package]]
 name = "openucl-core"
-version = "1.0.0-beta.2"
+version = "1.0.0-beta.3"
 
 [[package]]
 name = "openucl-data"
-version = "1.0.0-beta.2"
+version = "1.0.0-beta.3"
 dependencies = [
  "calamine",
  "encoding_rs",
@@ -2252,7 +2252,7 @@ dependencies = [
 
 [[package]]
 name = "openucl-gui"
-version = "1.0.0-beta.2"
+version = "1.0.0-beta.3"
 dependencies = [
  "chrono",
  "eframe",
@@ -2268,7 +2268,7 @@ dependencies = [
 
 [[package]]
 name = "openucl-report"
-version = "1.0.0-beta.2"
+version = "1.0.0-beta.3"
 dependencies = [
  "openucl-core",
  "openucl-data",

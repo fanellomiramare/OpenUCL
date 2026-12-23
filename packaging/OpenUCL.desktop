@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenUCL
+Comment=Environmental statistics: UCLs, background values, tests, trends
+Exec=openucl-gui %F
+Icon=openucl
+Terminal=false
+Categories=Science;Math;
+StartupWMClass=OpenUCL

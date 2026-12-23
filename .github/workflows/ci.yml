@@ -33,12 +33,13 @@ jobs:
     uses: ./.github/workflows/package.yml
     with:
       # C runtime and libc are linked in: nothing to install, any Linux distribution. The window links
-      # the system's graphics libraries, so on Linux it uses glibc, not musl.
+      # the system's graphics libraries, so on Linux it uses glibc, not musl: that of the system that
+      # builds it or later, hence not the newest Ubuntu.
       systems: >-
         [
           {"package": "win-x64", "os": "windows-latest", "target": "x86_64-pc-windows-msvc",
            "rustflags": "-C target-feature=+crt-static"},
-          {"package": "linux-x64", "os": "ubuntu-latest", "target": "x86_64-unknown-linux-musl",
+          {"package": "linux-x64", "os": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl",
            "gui_target": "x86_64-unknown-linux-gnu"},
           {"package": "linux-arm64", "os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-musl",
            "gui_target": "aarch64-unknown-linux-gnu"}
@@ -55,12 +56,14 @@ jobs:
         with:
           merge-multiple: true
           path: out/
-      - run: cd out && sha256sum *.zip > SHA256SUMS
+      - run: cd out && sha256sum *.exe *.deb *.zip > SHA256SUMS
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           generate_release_notes: true
           # A beta stays a draft until the macOS files are in it.
           draft: ${{ contains(github.ref_name, '-') }}
           files: |
+            out/*.exe
+            out/*.deb
             out/*.zip
             out/SHA256SUMS

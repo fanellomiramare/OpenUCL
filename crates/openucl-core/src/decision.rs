@@ -160,7 +160,7 @@ pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &C
     if (cc - 0.95).abs() > 1e-9 {
         let rationale = format!(
             "the flowcharts of the EPA ProUCL guide suggest a UCL only at 95% confidence; the {}% UCLs are \
-             all listed above (distribution branch: {}).",
+             all listed in this sheet (distribution branch: {}).",
             significant(cc * 100.0, 4),
             branch.label()
         );
