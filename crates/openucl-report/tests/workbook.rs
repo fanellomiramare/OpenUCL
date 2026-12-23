@@ -369,6 +369,13 @@ fn identical_detects_are_not_called_not_normal() {
 }
 
 #[test]
+fn limits_above_every_detect_are_noted_beside_the_kaplan_meier_limits() {
+    let note = "2 of the 3 nondetects have a detection limit above every detected value";
+    assert!(ucl_text("1 2 3 4 5 6 7 8 9 3 <2 <50 <50").contains(note));
+    assert!(!ucl_text("1 2 3 4 5 6 7 8 9 3 <2 <9").contains("above every detected value"));
+}
+
+#[test]
 fn a_ucl_sheet_says_how_many_nondetects_gros_raised() {
     let text = ucl_text("1 2 5 <1 <1 <1 <1 <1 <1 <1 <1 <1");
     let note =

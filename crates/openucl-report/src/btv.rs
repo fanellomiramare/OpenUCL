@@ -4,6 +4,7 @@ use openucl_core::btv::{Btv, BtvOptions, Limits, NdBtv};
 use openucl_core::censored::KaplanMeier;
 use openucl_data::Series;
 
+use crate::listing::limits_above_detects;
 use crate::sheet::{Fact, Sheet, Tone};
 use crate::ucl::{fit_fact, goodness_of_fit, values_fact};
 use crate::{
@@ -73,7 +74,7 @@ pub fn report(s: &Series, source: &Source, options: BtvOptions, focus: Focus) ->
     // With nondetects, limits from the detects alone would ignore part of the sample.
     if nondetects(s) > 0 {
         let b = NdBtv::compute(&s.observations, options).map_err(|e| format!("BTV-ND: {e}"))?;
-        nd_sections(&mut sheet, &b, k, &utl, &coverage, focus);
+        nd_sections(&mut sheet, &b, k, &utl, &coverage, focus, limits_above_detects(s));
         let p = &b.parametric;
         let np = &b.nonparametric;
         let limits = match focus {
@@ -217,7 +218,15 @@ fn focus_limits(
 }
 
 /// KM limits (TG §5.3) and order statistics of all values, nondetects at their DL (TG §5.3.5).
-fn nd_sections(sheet: &mut Sheet, b: &NdBtv, k: usize, utl: &str, coverage: &str, focus: Focus) {
+fn nd_sections(
+    sheet: &mut Sheet,
+    b: &NdBtv,
+    k: usize,
+    utl: &str,
+    coverage: &str,
+    focus: Focus,
+    above: Option<String>,
+) {
     let p = &b.parametric;
     let columns = ["limit", "value", "reference"];
     let section = sheet.section("btvs accounting for nondetects (KM estimates)", &columns);
@@ -247,6 +256,9 @@ fn nd_sections(sheet: &mut Sheet, b: &NdBtv, k: usize, utl: &str, coverage: &str
         section.row([&format!("UPL1 {name}"), &num(l.upl), &format!("TG 5.3.1 ({scale})")]);
         section.row([&format!("{utl} {name}"), &num(l.utl), &format!("TG 5.3.3 ({scale})")]);
         section.row([&format!("USL {name}"), &num(l.usl), &format!("TG 5.3.4 ({scale})")]);
+    }
+    if let Some(note) = above {
+        section.note(note);
     }
     if focus.shows(LOGNORMAL) || focus.shows(GAMMA) {
         section.note(
