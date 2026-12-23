@@ -128,7 +128,7 @@ fn censoring(pooled: &[Observation]) -> Option<String> {
     let detects = pooled.iter().filter(|o| !o.nondetect && o.value < limit).count();
     Some(format!(
         "all the nondetects and the {detects} detected values below the largest detection limit, {}, are tied \
-         (TG section 6.9.1.2)",
+         (section 12.3.4)",
         num(limit)
     ))
 }
@@ -256,8 +256,8 @@ pub fn one_sample(
     }
     if nd > 0 && ranks {
         section.note(
-            "sign: the nondetects below Cs count as below it, the others are left out (TG section 6.6.3.2); \
-             signed-rank: half the detection limit replaces the nondetects (TG section 6.6.4.2).",
+            "sign: the nondetects below Cs count as below it, the others are left out (section 11.3.8); \
+             signed-rank: half the detection limit replaces the nondetects (section 11.3.8).",
         );
         let unplaced = data.iter().filter(|o| o.nondetect && o.value >= reference).count();
         if unplaced > 0 {
@@ -322,7 +322,7 @@ fn proportion(
         section.row([name, "", "-", "-", ""]);
         section.note(format!(
             "proportion: the exact p decides. The normal approximation would give {}: it \
-             is not reliable here, because the smaller of n P0 and n (1 - P0) is {}, below 5 (TG section 6.6.2).",
+             is not reliable here, because the smaller of n P0 and n (1 - P0) is {}, below 5 (section 11.5).",
             p_value(approximate.p_value),
             num(test.expected)
         ));
@@ -479,7 +479,7 @@ pub fn two_sample(
             cells.extend([z, p, reject]);
         }
         section.note(
-            "Gehan and Tarone-Ware include the nondetects at their detection limits (TG sections 6.9.2-6.9.3); \
+            "Gehan and Tarone-Ware include the nondetects at their detection limits (sections 12.3.5, 12.3.6); \
              the normal approximation is unreliable below 10 observations per sample.",
         );
         section.note(format!(
@@ -627,7 +627,7 @@ pub fn anova(groups: &[&Series], source: &Source, alpha: f64, pick: Pick) -> Res
         }
     }
     if let Some(ties) = censoring(&observations.concat()) {
-        section.note(format!("{ties}, as in the Wilcoxon-Mann-Whitney test (TG section 9.3)."));
+        section.note(format!("{ties}, as in the Wilcoxon-Mann-Whitney test (section 13.3.3)."));
     }
     sheet.key = key;
     Ok(Report { sheet, cells, warnings })

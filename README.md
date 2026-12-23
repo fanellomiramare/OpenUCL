@@ -204,7 +204,7 @@ The tests run in CI on all three systems.
   (t, Satterthwaite, F, Wilcoxon-Mann-Whitney, and with nondetects Tarone-Ware and Gehan);
   several groups (one-way ANOVA, Kruskal-Wallis). One-sided, two-sided or with a substantial
   difference S; the window asks for the hypothesis [as a question](docs/differences-from-proucl.md#differences-in-the-hypothesis-tests). The rank and sign tests account for the
-  nondetects as the Technical Guide asks; t, F and ANOVA use the detected values only
+  nondetects as the EPA ProUCL guide asks; t, F and ANOVA use the detected values only
 - **Trend** — Mann-Kendall (exact p below 23 values without ties), Theil-Sen, OLS with its
   residuals; on dates, on numbers or on events in file order
 - **Graphs** — box plots, histograms, Q-Q plots and trends in time, by group and for several variables,

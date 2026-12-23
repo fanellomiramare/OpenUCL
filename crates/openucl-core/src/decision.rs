@@ -159,7 +159,7 @@ pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &C
     };
     if (cc - 0.95).abs() > 1e-9 {
         let rationale = format!(
-            "the flowcharts suggest a UCL only at 95% confidence (TG Appendix C); the {}% UCLs are \
+            "the flowcharts of the EPA ProUCL guide suggest a UCL only at 95% confidence; the {}% UCLs are \
              all listed above (distribution branch: {}).",
             significant(cc * 100.0, 4),
             branch.label()
@@ -173,7 +173,7 @@ pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &C
         Branch::Normal => Choice::new(
             format!("{data} normal or approximately normal at alpha 0.01"),
             &[t_method],
-            if nondetects { "Figure C-1" } else { "2.5.2.1, Figure C-1" },
+            "Figure C-1",
         ),
         Branch::Undetermined => Choice::none(
             if dist.identical {
@@ -190,7 +190,7 @@ pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &C
                 format!("{data} not normal at alpha 0.01, not gamma at 0.05, not lognormal at 0.10")
             },
             &[t_method],
-            if nondetects { "Figure C-1" } else { "2.5.2.4, Figure C-1" },
+            "Figure C-1",
         ),
         Branch::Gamma => {
             let fit = dist.fit.expect("the gamma branch requires a gamma fit");
@@ -238,7 +238,7 @@ impl Choice {
         Recommendation {
             suggestions,
             branch,
-            rationale: format!("{}: {outcome} (TG {}).", self.path, self.source),
+            rationale: format!("{}: {outcome} ({} of the EPA ProUCL guide).", self.path, self.source),
         }
     }
 }
@@ -257,7 +257,7 @@ fn lognormal(path: String, n: usize, sd_log: f64) -> Choice {
         return Choice::none(format!("{path}; H flag, n > 1001"), "Figure C-3");
     }
     let method = if n >= 28 || sd_log < 1.5 { Method::HUcl } else { Method::StudentT };
-    Choice::new(path, &[method], "Table 2-13, Figure C-3")
+    Choice::new(path, &[method], "Figure C-3")
 }
 
 /// Figure C-4.

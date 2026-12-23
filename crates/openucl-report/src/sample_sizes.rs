@@ -272,7 +272,7 @@ fn mean(goal: &Goal, n: usize, mine: Option<usize>, (confidence, sd, margin): (f
         "With {n} samples, the mean of the data is within {} of the true mean in {level}% of cases.",
         num(margin)
     );
-    let how = "Formula 8-4 of the ProUCL Technical Guide: n = z²s²/Δ² + z²/2, rounded up. The mean \
+    let how = "Eq. 15.1: n = z²s²/Δ² + z²/2, rounded up. The mean \
                must be close to normal: skewed data need more samples.";
     let sections = vec![deviations(goal, sd, "Samples needed"), method(how)];
     Parts { words, facts, sections, cells: Default::default() }
@@ -302,7 +302,7 @@ fn lot(n: usize, mine: Option<usize>, (confidence, share, allowed): (f64, f64, u
         facts.push(Fact::new(label, reached, "confidence reached", enough(mine >= n)));
     }
     let approximate = sizes(allowed).map_or_else(|_| too_many(), |n| n.1.to_string());
-    let detail = "Scheffé-Tukey, Technical Guide 8-17";
+    let detail = "Scheffé-Tukey, eq. 15.8";
     facts.push(Fact::new("Chi-square approximation", approximate, detail, Tone::Plain));
     let mut table = section(
         "if more non-conforming items are allowed",
@@ -322,7 +322,7 @@ fn lot(n: usize, mine: Option<usize>, (confidence, share, allowed): (f64, f64, u
         percent(share),
         percent(confidence)
     );
-    let how = "Exact binomial distribution (ProUCL Technical Guide 8.4.2). The lot is taken as much larger \
+    let how = "Exact binomial distribution (eq. 15.7). The lot is taken as much larger \
                than the sample: if it is not, fewer items are enough.";
     Parts { words, facts, sections: vec![table, method(how)], cells: Default::default() }
 }
@@ -341,7 +341,7 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
 
     let (value, detail) = match two {
         true => (format!("{n} + {n}"), format!("{n} in each sample, {} in all", 2 * n)),
-        false => (n.to_string(), "Technical Guide formula".into()),
+        false => (n.to_string(), "by the formula".into()),
     };
     let mut facts = vec![Fact::new("Samples needed", value, detail, Tone::Suggested)];
     let detail = match exact.filter(|_| falls_short) {
@@ -402,25 +402,25 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
         sections.push(deviations(goal, sd, column));
     }
     sections.push(method(match test {
-        Test::T => "Formulas 8-5 and 8-6 of the ProUCL Technical Guide. Exact: noncentral t distribution.",
+        Test::T => "Eq. 15.2. Exact: noncentral t distribution (eq. 15.3).",
         Test::TwoSampleT => {
-            "Formulas 8-13 and 8-14 of the ProUCL Technical Guide. Exact: noncentral t distribution."
+            "Eq. 15.2. Exact: noncentral t distribution (eq. 15.3)."
         }
         Test::Proportion => {
-            "Formulas 8-7 and 8-8 of the ProUCL Technical Guide: a normal approximation. Exact: the \
+            "Eq. 15.6: a normal approximation. Exact: the \
              binomial test of OpenUCL, with the number from which the chance never falls below the one asked for."
         }
         Test::Sign => {
-            "Formula 8-9 of the ProUCL Technical Guide. Exact: the binomial test. Both take the data \
+            "Eq. 15.5. Exact: the binomial test. Both take the data \
              as normal to turn the gray region into a share of values above the level."
         }
         Test::SignedRank => {
-            "Formulas 8-11 and 8-12 of the ProUCL Technical Guide: 16% more than the t-test, to be \
+            "Section 15.3.3: 16% more than the t-test, to be \
              safe with any symmetric distribution. The chance is approximate."
         }
         Test::Wmw => {
-            "Formulas 8-15 and 8-16 of the ProUCL Technical Guide: 16% more than the t-test. The \
-             chance is approximate. MARSSIM also asks to raise Noether's number by 20%: it is not raised here."
+            "Section 15.3.3: 16% more than the t-test. The \
+             chance is approximate. MARSSIM also asks to raise Noether's number (eq. 15.4) by 20%: it is not raised here."
         }
     }));
 

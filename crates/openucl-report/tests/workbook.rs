@@ -312,7 +312,8 @@ fn a_ucl_sheet_gives_one_suggestion_and_one_shapiro_wilk() {
     let text = report.sheet.render_text();
     assert_eq!(text.matches("uggest").count(), 1, "{text}");
     assert_eq!(text.matches(" Shapiro-Wilk").count(), 2, "{text}"); // the values and their logarithms
-    assert!(!text.contains("ProUCL"), "{text}");
+    // The guide of the EPA may be named, for its flowcharts and its advice.
+    assert!(!text.replace("the EPA ProUCL guide", "").contains("ProUCL"), "{text}");
 }
 
 /// The text of the UCL sheet; `<` marks a nondetect.

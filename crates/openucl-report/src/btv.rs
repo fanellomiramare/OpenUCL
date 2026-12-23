@@ -119,34 +119,35 @@ pub fn report(s: &Series, source: &Source, options: BtvOptions, focus: Focus) ->
     let keep = |family| focus.shows(family);
 
     let section = sheet.section("upper percentiles", &["percentile", "value", "reference"]);
-    let reference = "order 1 + p(n-1), as Excel (TG section 3.3.1)";
+    let reference = "order 1 + p(n-1), as Excel (eq. 2.6)";
     if keep(NONPARAMETRIC) {
         section.row([&format!("{coverage}% nonparametric"), &num(np.percentile), reference]);
     }
     if keep(NORMAL) {
-        section.row(["normal", &num(p.normal.percentile), "TG eq. 3-2"]);
+        section.row(["normal", &num(p.normal.percentile), "section 8.3.1"]);
     }
     if let Some(l) = p.lognormal.filter(|_| keep(LOGNORMAL)) {
-        section.row(["lognormal", &num(l.percentile), "TG eq. 3-3"]);
+        section.row(["lognormal", &num(l.percentile), "section 8.3.1"]);
     }
     if let Some(g) = p.gamma_percentile.filter(|_| keep(GAMMA)) {
-        section.row(["gamma", &num(g), "TG eq. 3-5 with the bias-corrected k-star"]);
+        section.row(["gamma", &num(g), "eq. 8.7 with the bias-corrected k-star"]);
     }
 
     let section = sheet.section("upper prediction limits", &["limit", "value", "reference"]);
     if keep(NORMAL) {
-        section.row(["UPL1 normal", &num(p.normal.upl), "TG eq. 3-13"]);
-        section.row([&format!("UPL{k} normal (Bonferroni)"), &num(p.upl_k), "TG eq. 3-18"]);
+        section.row(["UPL1 normal", &num(p.normal.upl), "eq. 8.2"]);
+        section.row([&format!("UPL{k} normal (Bonferroni)"), &num(p.upl_k), "eq. 8.3"]);
         let reference = "t(1-a) * s * sqrt(1/k + 1/n)";
         section.row([&format!("UPL{k} mean of k, normal"), &num(p.upl_k_mean), reference]);
     }
-    let references = ["TG eq. 3-14", "TG eq. 3-15 (cube-root scale)", "TG eq. 3-16 (fourth-root scale)"];
+    let references =
+        ["section 8.3.5", "section 8.3.5 (cube-root scale)", "section 8.3.5 (fourth-root scale)"];
     for (name, value, reference) in scales(|l| l.upl, references) {
         section.row([&format!("UPL1 {name}"), &value, reference]);
     }
     if keep(NONPARAMETRIC) {
-        section.row(["UPL1 nonparametric", &num(np.upl), "TG eq. 3-17"]);
-        section.row(["UPL1 Chebyshev", &num(p.upl_chebyshev), "TG section 3.5.4.1; conservative"]);
+        section.row(["UPL1 nonparametric", &num(np.upl), "section 8.3.6"]);
+        section.row(["UPL1 Chebyshev", &num(p.upl_chebyshev), "eq. 8.9; conservative"]);
     }
 
     let section = sheet.section("upper tolerance limits", &["limit", "value", "reference"]);
@@ -155,15 +156,15 @@ pub fn report(s: &Series, source: &Source, options: BtvOptions, focus: Focus) ->
         section.row(["tolerance factor K", &num(b.factors.utl), reference]);
     }
     if keep(NORMAL) {
-        section.row([&format!("{utl} normal"), &num(p.normal.utl), "TG eq. 3-6"]);
+        section.row([&format!("{utl} normal"), &num(p.normal.utl), "eq. 8.5"]);
     }
     let references =
-        ["TG eq. 3-7", "TG section 3.4.3 (cube-root scale)", "TG section 3.4.3 (fourth-root scale)"];
+        ["section 8.3.5", "section 8.3.5 (cube-root scale)", "section 8.3.5 (fourth-root scale)"];
     for (name, value, reference) in scales(|l| l.utl, references) {
         section.row([&format!("{utl} {name}"), &value, reference]);
     }
     if keep(NONPARAMETRIC) {
-        let achieved = format!("achieved CC = {} (TG eq. 3-11, binomial coverage)", num(np.utl_achieved_cc));
+        let achieved = format!("achieved CC = {} (eq. 8.8, binomial coverage)", num(np.utl_achieved_cc));
         section.row([&format!("UTL nonparametric (order r = {})", np.utl_order), &num(np.utl), &achieved]);
     }
 
@@ -172,15 +173,15 @@ pub fn report(s: &Series, source: &Source, options: BtvOptions, focus: Focus) ->
         section.row(["d2max (for USL)", &num(b.factors.usl), D2MAX]);
     }
     if keep(NORMAL) {
-        section.row(["USL normal", &num(p.normal.usl), "TG eq. 3-20"]);
+        section.row(["USL normal", &num(p.normal.usl), "eq. 8.6"]);
     }
     let references =
-        ["TG eq. 3-21", "TG section 3.6 (cube-root scale)", "TG section 3.6 (fourth-root scale)"];
+        ["section 8.3.5", "section 8.3.5 (cube-root scale)", "section 8.3.5 (fourth-root scale)"];
     for (name, value, reference) in scales(|l| l.usl, references) {
         section.row([&format!("USL {name}"), &value, reference]);
     }
     if keep(NONPARAMETRIC) {
-        let reference = "TG section 3.6; use only on outlier-free single populations";
+        let reference = "section 8.3.6; use only on outlier-free single populations";
         section.row(["USL nonparametric (max)", &num(np.usl), reference]);
     }
     sheet.sections.retain(|section| !section.rows.is_empty() || !section.notes.is_empty());
@@ -230,19 +231,19 @@ fn nd_sections(
     let p = &b.parametric;
     let columns = ["limit", "value", "reference"];
     let section = sheet.section("btvs accounting for nondetects (KM estimates)", &columns);
-    section.row(["KM mean", &num(p.mean), "TG eq. 4-1"]);
-    section.row(["KM sd", &num(p.sd), "TG eq. 4-3"]);
-    section.row(["percentile normal-KM", &num(p.normal.percentile), "TG eq. 5-3"]);
-    section.row(["UPL1 normal-KM", &num(p.normal.upl), "TG eq. 5-1"]);
-    section.row([&format!("UPL{k} normal-KM (Bonferroni)"), &num(p.upl_k), "TG 3.5.5 on KM estimates"]);
+    section.row(["KM mean", &num(p.mean), "eq. 4.2"]);
+    section.row(["KM sd", &num(p.sd), "eq. 4.3"]);
+    section.row(["percentile normal-KM", &num(p.normal.percentile), "eq. 9.1"]);
+    section.row(["UPL1 normal-KM", &num(p.normal.upl), "eq. 9.1"]);
+    section.row([&format!("UPL{k} normal-KM (Bonferroni)"), &num(p.upl_k), "eq. 9.1 with 8.3"]);
     let reference = "t(1-a) * KM sd * sqrt(1/k + 1/n)";
     section.row([&format!("UPL{k} mean of k, normal-KM"), &num(p.upl_k_mean), reference]);
-    section.row(["UPL1 Chebyshev-KM", &num(p.upl_chebyshev), "TG eq. 5-2; conservative"]);
-    section.row([&format!("{utl} normal-KM"), &num(p.normal.utl), "TG eq. 5-4"]);
+    section.row(["UPL1 Chebyshev-KM", &num(p.upl_chebyshev), "eq. 9.1 with 8.9; conservative"]);
+    section.row([&format!("{utl} normal-KM"), &num(p.normal.utl), "eq. 9.1"]);
     section.row([&format!("d2max (for USL, n = {})", b.n), &num(b.factors.usl), D2MAX]);
-    section.row(["USL normal-KM", &num(p.normal.usl), "TG 5.3.4.1"]);
+    section.row(["USL normal-KM", &num(p.normal.usl), "eq. 9.1"]);
     if let Some(g) = p.gamma_percentile.filter(|_| focus.shows(GAMMA)) {
-        let reference = "TG 5.3.2.3, chi-square quantile";
+        let reference = "eq. 9.2, chi-square quantile";
         section.row(["percentile gamma-KM (chi-square)", &num(g), reference]);
     }
     let scales = [
@@ -252,17 +253,17 @@ fn nd_sections(
     ];
     for (name, family, limits, scale) in scales {
         let Some(l) = limits.filter(|_| focus.shows(family)) else { continue };
-        section.row([&format!("percentile {name}"), &num(l.percentile), &format!("TG 5.3.2 ({scale})")]);
-        section.row([&format!("UPL1 {name}"), &num(l.upl), &format!("TG 5.3.1 ({scale})")]);
-        section.row([&format!("{utl} {name}"), &num(l.utl), &format!("TG 5.3.3 ({scale})")]);
-        section.row([&format!("USL {name}"), &num(l.usl), &format!("TG 5.3.4 ({scale})")]);
+        section.row([&format!("percentile {name}"), &num(l.percentile), &format!("section 9.3.1 ({scale})")]);
+        section.row([&format!("UPL1 {name}"), &num(l.upl), &format!("section 9.3.1 ({scale})")]);
+        section.row([&format!("{utl} {name}"), &num(l.utl), &format!("section 9.3.1 ({scale})")]);
+        section.row([&format!("USL {name}"), &num(l.usl), &format!("section 9.3.1 ({scale})")]);
     }
     if let Some(note) = above {
         section.note(note);
     }
     if focus.shows(LOGNORMAL) || focus.shows(GAMMA) {
         section.note(
-            "KM on transformed scale: detects and NDs (at their DL) are all transformed before the KM (TG 5.3).",
+            "KM on transformed scale: detects and NDs (at their DL) are all transformed before the KM (section 9.3.1).",
         );
     }
     if !focus.shows(NONPARAMETRIC) {
@@ -280,11 +281,11 @@ fn nd_sections(
             reference.to_string()
         }
     };
-    let reference = "order 1 + p(n-1), as Excel (TG section 3.3.1)";
+    let reference = "order 1 + p(n-1), as Excel (eq. 2.6)";
     section.row([&format!("{coverage}% percentile"), &num(np.percentile), &check(np.percentile, reference)]);
-    section.row(["UPL1", &num(np.upl), &check(np.upl, "TG eq. 3-17")]);
-    let achieved = format!("achieved CC = {} (TG eq. 3-11, binomial coverage)", num(np.utl_achieved_cc));
+    section.row(["UPL1", &num(np.upl), &check(np.upl, "section 9.3.3")]);
+    let achieved = format!("achieved CC = {} (eq. 8.8, binomial coverage)", num(np.utl_achieved_cc));
     section.row([&format!("UTL (order r = {})", np.utl_order), &num(np.utl), &check(np.utl, &achieved)]);
-    let reference = "TG 5.3.4.4; use only on outlier-free single populations";
+    let reference = "section 9.3.3; use only on outlier-free single populations";
     section.row(["USL (max)", &num(np.usl), &check(np.usl, reference)]);
 }

@@ -155,7 +155,7 @@ pub fn report(s: &Series, source: &Source, alpha: f64, values: bool) -> Result<R
     section.row([&format!("trend at alpha {level}"), trend]);
     section.note("the p-values are one-sided, in the direction of S.");
     section.note(match mk.exact {
-        Some(_) => "the conclusion is that of the exact p, as in the Technical Guide below n = 23.",
+        Some(_) => "the conclusion is that of the exact p, used below n = 23 (section 14.3.1).",
         None if s.observations.len() < 23 => {
             "no exact p: some values, or some times, are repeated. The conclusion is that of the approximation."
         }

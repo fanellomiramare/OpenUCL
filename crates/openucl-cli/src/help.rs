@@ -37,7 +37,7 @@ const COMMANDS: [Command; 11] = [
     Command {
         name: "ucl",
         files: "<file>",
-        about: "UCLs of the mean, with the one suggested by the Technical Guide",
+        about: "UCLs of the mean, with the one suggested by the EPA ProUCL guide",
         options: &["--alpha", "--boot", "--seed", "--out", "--bundle", "--workbook"],
         examples: &["ucl wells.csv -o results", "ucl data.xls --value-col TCE"],
     },
@@ -106,7 +106,7 @@ const OPTIONS: [(&str, &str); 20] = [
     ("--k <n>", "future comparisons of the simultaneous UPL (default 1, as ProUCL)"),
     ("--max-outliers <n>", "suspected outliers of Rosner's test, 1 to 10 (default 1, as ProUCL)"),
     ("--cs <x>", "comparison value (required)"),
-    ("--lower", "the alternative is \"less than\" (TG Form 2)"),
+    ("--lower", "the alternative is \"less than\" (Form 2)"),
     ("--two-sided", "the alternative is \"different from\""),
     (
         "--difference <S>",
