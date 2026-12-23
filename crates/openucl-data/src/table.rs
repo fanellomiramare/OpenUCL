@@ -114,6 +114,8 @@ struct Notes {
     blank_flags: Vec<usize>,
     /// "<0.5" flagged as detected.
     contradicted: Vec<usize>,
+    /// Nondetects with a detection limit of 0, most often a slip.
+    zero_limits: Vec<usize>,
     /// Without a number or a date in the time column.
     no_time: Vec<usize>,
 }
@@ -438,6 +440,9 @@ impl Table {
                 if observation.is_some() && at.is_none() {
                     notes.no_time.push(number);
                 }
+                if observation.is_some_and(|o| o.nondetect && o.value == 0.0) {
+                    notes.zero_limits.push(number);
+                }
                 let (Some(observation), Some(at)) = (observation, at) else {
                     target.missing += 1;
                     target.left_out += usize::from(reading != Reading::Blank);
@@ -527,6 +532,11 @@ impl Notes {
             &format!(
                 "values of {name} are written with < but {flag} says detected: they count as nondetects"
             ),
+        );
+        say(
+            &self.zero_limits,
+            &format!("nondetect of {name} has a detection limit of 0: check it"),
+            &format!("nondetects of {name} have a detection limit of 0: check them"),
         );
         say(
             &self.no_time,

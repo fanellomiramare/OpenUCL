@@ -497,6 +497,7 @@ of its User Guide, section 1.2.4.
 | Cell | ProUCL 5.2 | OpenUCL |
 |---|---|---|
 | `<0.5` among the values | text: discarded as a missing value | nondetect with detection limit 0.5, with or without a `D_` column |
+| `<0`, or a nondetect with 0 as its limit | not checked here | a nondetect, and reported: most often a slip |
 | other text (`ND`, `3.2 J`, `three`) | discarded as a missing value | left out too, and reported: text, row and reason |
 | `1E31` and over | missing | the same, and reported |
 | blank `D_` cell beside a value | nondetect | the same, and reported |
