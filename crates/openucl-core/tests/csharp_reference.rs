@@ -207,6 +207,16 @@ fn a_detect_below_the_only_limit_uses_helsel_cohn_positions() {
     assert!((ros.data[7] - 2.543736).abs() < 1e-6, "{}", ros.data[7]);
 }
 
+/// ln(0) made the line infinite, and the nondetects were imputed as 0 without a warning.
+#[test]
+fn lognormal_ros_needs_positive_detects() {
+    for values in ["0;1;2;3;<1;5", "-1;1;2;3;<1;5"] {
+        let data = values.split(';').map(observation).collect::<Vec<_>>();
+        assert!(Ros::lognormal(&data).is_err(), "{values}");
+        assert!(Ros::normal(&data).is_ok(), "{values}");
+    }
+}
+
 #[test]
 fn numbers_are_written_as_in_the_csharp_reports() {
     for line in include_str!("data/format.tsv").lines() {

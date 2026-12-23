@@ -110,6 +110,9 @@ impl Ros {
 
     /// Regression of ln(detects) on normal quantiles (LROS).
     pub fn lognormal(observations: &[Observation]) -> Result<Self> {
+        if observations.iter().any(|o| !o.nondetect && o.value <= 0.0) {
+            return err("Lognormal ROS requires strictly positive detected observations.");
+        }
         let line = Line::fit(observations, false, normal::quantile, f64::ln)?;
         let imputed = line.imputed.iter().map(|(v, _)| v.exp());
         Ok(Self::assemble(&line, imputed, false))
