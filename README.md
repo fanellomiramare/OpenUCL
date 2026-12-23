@@ -23,18 +23,18 @@ referenced only to document methodological interoperability.*
 ## Download
 
 Each release has two executables per system, built and tested by CI: the command line
-and the window, a preview that computes UCLs/EPCs, background values, general statistics,
+and the window, which computes UCLs/EPCs, background values, general statistics,
 goodness of fit, outlier tests, hypothesis tests, ANOVA, trend and minimum sample sizes, and draws
 [graphs](docs/graphs.md). 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
 
-| System | Command line | Window (preview) | Notes |
+| System | Command line | Window | Notes |
 |---|---|---|---|
 | **Windows** | [cli-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-win-x64.zip) | [gui-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-win-x64.zip) | Windows 10 or later (x64). Unzip and run. |
-| **macOS** | [cli-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest) | [gui-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest) | Intel and Apple Silicon. Its files join a release later than the others, when GitHub has a free Mac to test them: if they are not there yet, take them from the [previous one](https://github.com/fanellomiramare/OpenUCL/releases). Install with the commands below to avoid the Gatekeeper warning. |
+| **macOS** | [cli-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest) | [gui-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest) | Intel and Apple Silicon. Its files can join a release later than the others, when GitHub has a free Mac to test them: if they are not there yet, take them from the [previous one](https://github.com/fanellomiramare/OpenUCL/releases). Install with the commands below to avoid the Gatekeeper warning. |
 | **Linux** | [cli-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-arm64.zip) | [gui-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-arm64.zip) | Command line: any distribution. Window: glibc with X11 or Wayland. Unzip, `chmod +x`, run. |
 
-> [!IMPORTANT]
-> **The window is a preview.** Modeled on the ProUCL workflow, it opens data files as a
+> [!NOTE]
+> **The window** follows the ProUCL workflow. It opens data files as a
 > grid that can be edited, or starts an empty one to paste data in, and computes, for several
 > variables and groups at once or for every series of a packed file, UCLs/EPCs and background
 > values (all methods, or one distribution at a time), general statistics, goodness of fit,
@@ -73,7 +73,7 @@ program (in Windows PowerShell write `.\openucl` instead of `./openucl`):
 ProUCL's own files open directly, for example its Oahu data with nondetects:
 
 ```sh
-./openucl ucl Oahu.xls --value-col Arsenic --nd-flag-col D_Arsenic
+./openucl ucl Oahu.xls --value-col Arsenic
 ```
 
 `./openucl --help` lists every command and option, `./openucl ucl --help` those of one
@@ -89,21 +89,19 @@ command, with examples. For scripts, the exit code says how it went:
 Older releases and changelogs: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
 > [!WARNING]
-> **Please update.** v0.21.0 corrects how data files are read. In files with one observation
-> per row, every earlier version left out the nondetects written `<0.5`, without a warning,
-> which usually makes the UCL too high; `1E31`, ProUCL's code of a missing value, was used as a number,
-> and a blank `D_` cell counted as detected. Check the results of such files:
-> [v0.21.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.21.0).
-> v0.17.1 corrected the background values (`btv`) of data with
-> nondetects: from v0.7.0 the limits at the top of the sheet used the detected values
-> only. Details: [v0.17.1](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.1).
-> v0.17.0 corrected results of every earlier version, above all the nonparametric 95-95
-> upper tolerance limit (`btv`), far too low from 249 values up, Rosner's test, the
-> conclusions of the sign and F tests, and the rank tests with nondetects:
-> [v0.17.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.0). Earlier
-> corrections: [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2),
-> [v0.16.1](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.1),
-> [v0.16.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.0).
+> **Please update.** Every earlier version could read a CSV file wrongly: `1,234` always as 1.234, and the wells `1.10` and `1.1`
+> as one. On the command line the nondetects counted as detected, with a warning, when their `D_` column was not named.
+> Check the results of such files: [v1.0.0-beta](https://github.com/fanellomiramare/OpenUCL/releases/tag/v1.0.0-beta).
+>
+> Earlier corrections that change results:
+> - [v0.21.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.21.0): in files with one observation per row, nondetects
+>   written `<0.5` were left out without a warning, which usually makes the UCL too high; `1E31` was used as a number; a blank `D_`
+>   cell counted as detected.
+> - [v0.17.1](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.1): background values (`btv`) with nondetects, from v0.7.0.
+> - [v0.17.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.0): the nonparametric 95-95 upper tolerance limit, far too
+>   low from 249 values up; Rosner's test; the conclusions of the sign and F tests; the rank tests with nondetects.
+> - [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2), [v0.16.1](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.1),
+>   [v0.16.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.0).
 
 ---
 
@@ -230,7 +228,7 @@ The tests run in CI on all three systems.
   nondetects (the command line uses the detects); imputed nondetects as new columns; full
   precision (10 significant digits), where the command line prints 6.
 
-## Roadmap to 1.0-beta
+## The way to 1.0
 
 | Phase | Component | Subtasks | Status |
 |---|---|---|---|
@@ -244,13 +242,13 @@ The tests run in CI on all three systems.
 | 3 | Historical methods | MVUE, Chebyshev (MVUE), Hall's bootstrap, Land's exact H-UCL | ✅ v0.11–v0.12 |
 | 4 | Batch output & reports (CLI) | per-series sheets, summary tables (CSV + XLSX), bundle mode, output folders | ✅ v0.15.1–v0.15.3 |
 | 4 | Move from C#/.NET to Rust | engine, file readers, sheets, command line | ✅ v0.17 |
-| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results; computation on every core |
+| 4 | Desktop GUI | new interface in Rust: editable data grid, every module | ✅ v0.18–v0.24: every module, editable data grid with undo, packed files, light and dark theme, .xlsx results, full precision |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ✅ v0.23: [box plots, histograms, Q-Q plots, goodness of fit with nondetects, trends](docs/graphs.md) |
 | 5 | Sample sizes | the eight DQO plans, with exact sizes and power curves | ✅ v0.24: [in the window](docs/graphs.md#sample-sizes) |
-| 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | 🔄 [compared with R and with saved ProUCL sheets](docs/validation.md); an independent audit to come |
+| 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ✅ v1.0.0-beta: [compared with R and with saved ProUCL sheets](docs/validation.md); then the whole program reviewed |
 
-The window computes every module of the command line. What is left before 1.0.0-beta: an
-independent audit.
+Everything planned for the beta is in it. Before 1.0.0 it needs use on real data: if a result, a file or a dialog does not
+convince you, [open an issue](https://github.com/fanellomiramare/OpenUCL/issues).
 
 Version-by-version changelog: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
@@ -261,7 +259,7 @@ Version-by-version changelog: [Releases](https://github.com/fanellomiramare/Open
   with the complete batch-output walkthrough
 - [Where OpenUCL differs from ProUCL](docs/differences-from-proucl.md) — the errors found in ProUCL, sorted by
   severity, its limits, and every other known difference, with the numbers
-- [Validation](docs/validation.md) — every number against R and ProUCL, and [how to repeat it](validation/README.md)
+- [Validation](docs/validation.md) — the numbers compared with R and ProUCL, and [how to repeat it](validation/README.md)
 - [Examples](examples/README.md) — ready-made inputs and the exact commands to try them
 - [ProUCL Technical Guide 5.2](https://www.epa.gov/land-research/proucl-software) —
   the methodological reference (public domain); each implementation cites the
@@ -276,7 +274,7 @@ git clone https://github.com/fanellomiramare/OpenUCL.git
 cd OpenUCL
 cargo build --release     # the program is target/release/openucl
 cargo test --release
-cargo run --release -p openucl-gui   # the window (preview)
+cargo run --release -p openucl-gui   # the window
 ```
 
 | Crate | Content |
@@ -285,7 +283,7 @@ cargo run --release -p openucl-gui   # the window (preview)
 | [`openucl-data`](crates/openucl-data) | CSV, XLS and XLSX readers |
 | [`openucl-report`](crates/openucl-report) | result sheets and CSV/XLSX summaries |
 | [`openucl-cli`](crates/openucl-cli) | the `openucl` command |
-| [`openucl-gui`](crates/openucl-gui) | the window (preview) |
+| [`openucl-gui`](crates/openucl-gui) | the window |
 
 ## Contributing
 

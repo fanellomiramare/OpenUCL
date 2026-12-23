@@ -136,7 +136,7 @@ Errors of OpenUCL up to v0.24.0, each now with a test:
   31% of the time instead of 5%. The values are now [simulated](../validation/gamma_small_n.R). No conclusion changed in the example files; a suggested UCL
   can change only with nondetects, 4 detects and at least 10 observations, in less than 1% of simulated samples.
 
-The independent review that followed (December 2026) found errors that the example files do not show. Each now has a test:
+A separate review of the whole program, made with an AI assistant (December 2026), found errors that the example files do not show. Each now has a test:
 
 - **`1,234` in a CSV file** was always read as 1.234, also where the column says it is 1234. Now [the column decides](format-packed.md#decimal-or-thousands).
 - **Groups with names like numbers** in a CSV file, such as the wells `1.10` and `1.1`, became one group.
