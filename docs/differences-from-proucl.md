@@ -1,65 +1,166 @@
 # Where OpenUCL differs from ProUCL
 
-OpenUCL reproduces ProUCL 5.2. When ProUCL's result is approximate or wrong,
-OpenUCL uses the correct method and lists the difference here. "Live" means
-compared with ProUCL 5.2 output at Full Precision. File names are ProUCL's own
-example files.
+OpenUCL reproduces ProUCL 5.2, and on most numbers the two programs agree: of those that both print on 39 sheets saved from
+ProUCL, three out of four are the same to the last digit ([validation](validation.md)). Where ProUCL's result is approximate or
+wrong, OpenUCL uses the correct method and lists the difference here, with the numbers to check it.
 
-## Differences in results
+**[Errors in the ProUCL program](#errors-in-the-proucl-program)**: 🔴 [9 serious](#serious-errors) · 🟠 [15 moderate](#moderate-errors) · 🟡 [15 minor](#minor-errors)<br>
+**[Limits worth knowing](#limits-worth-knowing)** · **[Choices of method](#choices-of-method)** · **[What OpenUCL does differently](#what-openucl-does-differently)**
 
-### Land's H-UCL
+"Live" means compared with ProUCL 5.2 output at Full Precision. File names are ProUCL's own example files, except `branches.xlsx`
+and `branches-nds.xlsx`, two [files made for the validation](../validation/README.md) and run in ProUCL too.
 
-ProUCL interpolates H from Land's (1975) tables, at 90% and 95% confidence only.
-OpenUCL computes H exactly for any sample size from 4 and any confidence level (conditional-t
-polar integration); ProUCL prints an H-UCL with 3 values too. The difference also occurs inside the range of the tables (live):
+## Errors in the ProUCL program
 
-| Data | n | sd of the logs | H, ProUCL | H, exact | Effect on the H-UCL |
-|---|---|---|---|---|---|
-| Oahu (Kaplan-Meier) | 24 | 0.547 | 2.02260 | 2.00677 | +0.2% |
-| Blood_PB (Kaplan-Meier) | 27 | 0.873 | 2.36076 | 2.31572 | +0.8% |
-| silver-data | 56 | 1.746 | – | – | +5.3% |
-| TRS (Kaplan-Meier) | 55 | 3.286 | 5.69980 | 5.30698 | +19% |
-| ln40 (branches.xlsx) | 40 | 1.418 | – | – | +1.8% |
-| gam20low (branches.xlsx) | 20 | 2.435 | – | – | +8.1% |
-| gam60low (branches.xlsx) | 60 | 2.418 | – | – | +24% |
+Found in December 2026 by running every ProUCL 5.2 menu on its own example files and on two made for the purpose
+(Windows in Italian, Full Precision on) and checking the sheets with OpenUCL and R.
+OpenUCL does not have them. They are sorted by what they can do to a result:
 
-`branches.xlsx` and `branches-nds.xlsx` are two [files made for the validation](../validation/README.md) and run in ProUCL too.
-In a few cases ProUCL's H-UCL is slightly lower, by less than 0.1%.
+| Level | What it means |
+|---|---|
+| 🔴 **Serious** | can give a wrong result, or change a decision, and nothing on the sheet warns |
+| 🟠 **Moderate** | a number slightly off, a sheet that contradicts itself, or a fault that stops the work |
+| 🟡 **Minor** | a matter of presentation, or a negligible effect |
+| 📘 | on any level: ProUCL's own Technical Guide says otherwise |
 
-Check on TRS: in 200 000 simulated samples, the UCL with the exact H
-covered the true mean 94.96% of the time (target 95%).
+### Serious errors
 
-### Shapiro-Wilk W
+| | Error | Case | ProUCL 5.2 | Correct |
+|---|---|---|---|---|
+| 🔴 | [Some `.xlsx` files read as zeros](#numbers-read-as-zero) | files written by Python (pandas, openpyxl) | every number is 0, no warning | the numbers |
+| 🔴 | [Nonparametric UTL with nondetects](#nonparametric-utl-with-nondetects) | zinc, 117 values | 90 | 70 |
+| 🔴 | [Proportion test on small samples](#proportion-test) 📘 | 7 of 24 above the limit, P0 = 0.1 | p = 0.005 | p = 0.015 |
+| 🔴 | [Suggested UCL with nondetects](#ucl-suggested-for-lognormal-or-very-small-samples-with-nondetects) 📘 | 30 values, lognormal, sd of the logs 2.0 | KM H-UCL, 385 | no recommendation |
+| 🔴 | [Kaplan-Meier BCA bootstrap UCL](#bca-bootstrap-of-the-kaplan-meier-mean) | 8 values, 2 nondetects | 706 (24% too low) | 932 |
+| 🔴 | [Gamma UCLs with few degrees of freedom](#gamma-ucls-with-few-degrees-of-freedom) | the same 8 values | 3 461 (15% too low) | 4 077 |
+| 🔴 | [Land's H-UCL](#lands-h-ucl) | 60 very skewed values | 105.5 (24% too high, on the cautious side) | 84.7 |
+| 🔴 | [Gehan test with tied values](#gehan-test-with-tied-values) | copper in two zones | z = −1.37, or −0.03 with the samples swapped | z = −0.71 either way |
+| 🔴 | [Nondetects imputed by ROS, by group](#nondetects-imputed-by-ros-by-group) | zinc in two zones | imputed values beside the rows of another group | each value in its own row |
 
-ProUCL uses the weights and critical values published in 1965 up to n = 50, and
-Royston's 1982 approximation (AS 181, with Blom scores) above. Both were reproduced
-to 7 decimals on live output. Up to n = 20 the 1965 weights are exact; beyond that
-the weights drift from the exact ones (largest weight +0.024 at n = 50). For
-silver-data (n = 56) ProUCL gives W = 0.2058, while the exact W is 0.1836.
+### Moderate errors
 
-OpenUCL uses Royston's 1995 algorithm (AS R94), as R and scipy do. It stayed within
-0.0002 of the exact W on every data set checked. Conclusions can differ from
-ProUCL's near the cut-off, and so can the recommended UCL.
+| | Error | Case | ProUCL 5.2 | Correct |
+|---|---|---|---|---|
+| 🟠 | [Shapiro-Wilk W](#shapiro-wilk-w) | 56 values (silver) | 0.2058 | 0.1836 |
+| 🟠 | [Rosner outlier test, first stage](#rosner-outlier-test) | 56 values (pyrene) | 7.242 | 7.177 |
+| 🟠 | [Wilcoxon-Mann-Whitney, Form 2](#wilcoxon-mann-whitney-test-form-2-and-two-sided) | the guide's Table 6-7 | p = 2.13E-5 | p = 2.32E-5 |
+| 🟠 | [Wilcoxon-Mann-Whitney, two-sided](#wilcoxon-mann-whitney-test-form-2-and-two-sided) | zinc in two zones, same ranks | p = 0.003926 | p = 0.003963 |
+| 🟠 | [Mann-Kendall with repeated times](#other-moderate-errors) | MW-28 | S = −133, z = −5.000 | S = −136, z = −5.125 |
+| 🟠 | [Theil-Sen, upper limit of the slope](#other-moderate-errors) | Val-A-miss | 42.16 | 42.92 |
+| 🟠 | [Censored Q-Q plot](#censored-q-q-plot) | zinc, several detection limits | slope 0.774 | slope 0.890 |
+| 🟠 | [Suggested UCL with nondetects, label](#other-moderate-errors) | 12 gamma values | “95% Hall's Bootstrap” | KM H-UCL |
+| 🟠 | [Gamma goodness of fit, 3 values](#other-moderate-errors) | norm3 | both tests pass, conclusion “Not Gamma” | a conclusion that follows the tests |
+| 🟠 | [Gamma BTVs with nondetects, nu star](#other-moderate-errors) | zinc | 34.70 | 35.15 |
+| 🟠 | [Wilcoxon-Mann-Whitney, printed SD(U)](#other-moderate-errors) | zinc in two zones | 180.6 | 169.7 |
+| 🟠 | [Outlier tests with DL/2, number of detects](#other-moderate-errors) | zinc in two zones | 67 and 50 | 51 and 46 |
+| 🟠 | [Saved numbers](#other-moderate-errors) | any sheet | text, unusable in formulas | numbers |
+| 🟠 | [Fields with decimals](#other-moderate-errors) | Windows with a decimal comma | OK blocked until every field is retyped | both separators accepted |
+| 🟠 | [Two-sample dialog](#other-moderate-errors) | no group variable chosen | the program closes | the program stays open |
 
-To make such cases visible, every goodness-of-fit table also shows ProUCL's own
-Shapiro-Wilk ("Shapiro-Wilk as ProUCL 5.2", 1965 table or AS 181), for comparison
-only. When it would change the recommended UCL, the UCL sheet adds an amber card,
-"ProUCL 5.2 suggests", with ProUCL's choice and the reason. Among about 200 reference
-data sets this happens twice: random-136 (n = 60, normal for OpenUCL at 0.01, not for
-ProUCL: Student's t 1.2108 against approximate gamma 1.2215) and the Nitrate trend
-data (n = 202, lognormal for ProUCL at 0.10: H-UCL 14.4878 against Student's t
-14.4883).
+### Minor errors
 
-### Upper tolerance limits: factor K
+🟡 Each is described here in full.
 
-ProUCL uses a table up to n = 30 and Natrella's approximation above. OpenUCL computes
-K from the noncentral t distribution for any n, confidence level and coverage.
-Live: 2.309 against the exact 2.30929 at n = 24; 2.03198 against 2.03774 (−0.28%)
-at n = 56.
+- **Sample size for acceptance sampling** 📘: the chi-square approximation can be one item lower than its own formula
+  ([numbers](#differences-in-the-sample-sizes)).
+- **Tolerance factor K of the UTLs**: ProUCL uses a table up to n = 30 and Natrella's approximation above. OpenUCL computes
+  K from the noncentral t distribution for any n, confidence level and coverage.
+  Live: 2.309 against the exact 2.30929 at n = 24; 2.03198 against 2.03774 (−0.28%)
+  at n = 56.
+- **Two-sided Wilcoxon signed-rank, sign of z**: z is printed positive also when T+ is below its mean. Aluminum
+  against 8000: T+ = 134, mean 150, z printed 0.4428571 instead of −0.4428571. The p-value is right.
+- **Gamma Anderson-Darling with a far outlier**: ProUCL loses digits in the upper tail. Zinc of Zn-Cu-two-zones-NDs, nondetects
+  at DL: 9.20175 instead of 9.20173. The conclusions are the same.
+- **Censored Q-Q plot, wrong label**: "Minimum Censored Quantile" is the largest quantile. Lognormal, Zn in
+  Zn-Cu-two-zones-NDs: 2.554, the last point on the right of the graph.
+- **Goodness of fit with nondetects, Log-ROS data**: the sheet prints "--" for k hat
+  and theta hat, while the gamma graph of the same data computes them (k hat 1.0454).
+- **Goodness of fit with nondetects**: the four Anderson-Darling rows have a statistic
+  and a critical value but no conclusion; the Kolmogorov-Smirnov rows have one.
+- **Full Precision ignored**: with the option on, the outlier tests, the classical ANOVA
+  table, the two-sample t and F table, the OLS tables and the panel of the GOF graphs
+  still show three or four significant digits.
+- **General Statistics with nondetects**: the sheet is titled "General Statistics on
+  Uncensored Data".
+- **After Save As**, closing the sheet still asks whether to save it.
+- **A workbook with several sheets** opens as "name.xls", "name_a.xls", even from an
+  `.xlsx` file, and the sheet names are lost.
+- **Two modules, one name**: the classical and the nonparametric ANOVA both produce
+  ANOVACLASS.xls; Mann-Kendall and Theil-Sen both "Trend Test.gst"; the two time series
+  plots both "Time Series.gst"; the sample sizes for the two-sample t, the Wilcoxon-Mann-Whitney test and acceptance
+  sampling all SizeSStTest.xls, the name of the one-sample t. Other document names follow no common scheme.
+- **Menus change with the data**: General Statistics and other menus
+  have a "Full (w/o NDs) / With NDs" level only when the active sheet has `D_` columns, so
+  the same command has two paths.
+- **Graphs**: the x-axis labels of the Theil-Sen plot drop the decimals (ticks at 89.5
+  read "89"); titles are cut off at the initial size of the GOF graphs; on box plots the
+  labels of the line markers overlap; histogram axes have irregular steps.
+- **Small inconsistencies**: sheets without nondetects speak of "Detected data"; the standard deviation of the Kaplan-Meier
+  mean table is labeled "90KM SD"; the log panel shows a 12-hour clock without AM/PM; selection
+  dialogs differ between modules (where the group variable sits, which columns are
+  listed); text and numeric cells are mixed in one table; typos ("Regresion",
+  "Dependendant", "Number or Reported Events", "Inputed ROS Options"); the same quantity
+  has different labels on different sheets; About shows 5.2.0 while the program reports
+  version 5.1.0.0.
+
+## 🔴 Serious errors, one by one
+
+### Numbers read as zero
+
+An `.xlsx` file whose numeric cells carry the attribute
+`t="n"` (valid, and the default type) opens with every number at 0, without a warning;
+the log says the sheets "were imported". openpyxl, and so pandas `to_excel`, always
+writes this attribute: sheets exported from Python open in ProUCL full of zeros. The
+same file without the attribute opens correctly.
+
+### Nonparametric UTL with nondetects
+
+In Upper Limits/BTVs, With NDs, the sheet states
+the order statistic r and the confidence it reaches, then prints the next value.
+Zn in Zn-Cu-two-zones-NDs (n = 117): r = 115 and confidence 0.9357, both right, but
+UTL 90, which is the 116th value; the 115th is 70. Without nondetects value and order
+agree. Both programs give the same UPL (51) and USL (620).
+
+### Proportion test
+
+ProUCL prints a p-value from the normal approximation. OpenUCL concludes from the exact binomial
+distribution, for any n, and shows the approximation beside it where n·P0 and n·(1 − P0) are at
+least 5.
+
+| Live ProUCL | n·P0 | ProUCL's p | Exact p |
+|---|---|---|---|
+| Aluminum above 10000 (SuperFund, 7 of 24), P0 = 0.1, two-sided | 2.4 | 0.0052757 | 0.0149123 |
+
+The Technical Guide (section 6.6.2) says that ProUCL uses the exact distribution in such a case: the
+program does not. When the two p-values lead to different conclusions, the
+OpenUCL sheet says so in amber.
+
+**Two-sided p.** OpenUCL takes twice the smaller tail. The rule written in the guide (section 6.6.2.3)
+chooses the tail by comparing the values above with those below, which is right for P0 = 0.5 only: on the
+aluminum above it would give twice P(B ≤ 7), that is 2, not a probability. ProUCL did not print that
+value.
+
+**Nondetects.** The guide asks for detection limits below the action level. OpenUCL also accepts a limit
+equal to it, since a value below 10 is not above 10. With a limit above the action level it does not compute the
+test, and says how many values are certainly above and how many may be.
+
+### UCL suggested for lognormal or very small samples with nondetects
+
+On three data sets with nondetects ProUCL does not suggest what the flowcharts of its own Technical Guide say (Appendix C).
+OpenUCL follows the flowcharts and names the figure it used on the sheet.
+
+| Data (branches-nds.xlsx) | Detects | Technical Guide, and OpenUCL | ProUCL program |
+|---|---|---|---|
+| nd8, n = 8 | not normal | Figure C-1, n < 10: no recommendation | KM (t) UCL, 692.3 |
+| l30, n = 30 | lognormal, sd of the logs 0.784 | Figure C-5, n < 75: KM (t) 37.82 or KM BCA 42.75 | KM H-UCL, 35.49 |
+| l30sd, n = 30 | lognormal, sd of the logs 2.008 | Figure C-5, n < 75: no recommendation | KM H-UCL, 385.4 |
+
+From n = 75 on, guide and program agree on the KM H-UCL (l80). The other branches run in ProUCL, normal and
+gamma, give the suggestion of the guide in both programs.
 
 ### BCA bootstrap of the Kaplan-Meier mean
 
-ProUCL's value is lower than the one computed by R's `boot` package on the three
+ProUCL's value is lower than the one computed by R's `boot` package on the eleven
 data sets checked; the cause is unknown. OpenUCL follows the Technical Guide
 (eq. 4-14 to 4-17) and agrees with R within bootstrap noise.
 
@@ -95,19 +196,26 @@ grows quickly as ν falls (live, compared with R's `qchisq`):
 ν is small with few observations and very skewed data, where the UCL is already the most uncertain. OpenUCL computes the quantile
 exactly.
 
-### UCL suggested for lognormal or very small samples with nondetects
+### Land's H-UCL
 
-On three data sets with nondetects ProUCL does not suggest what the flowcharts of its own Technical Guide say (Appendix C).
-OpenUCL follows the flowcharts and names the figure it used on the sheet.
+ProUCL interpolates H from Land's (1975) tables, at 90% and 95% confidence only.
+OpenUCL computes H exactly for any sample size from 4 and any confidence level (conditional-t
+polar integration); ProUCL prints an H-UCL with 3 values too. The difference also occurs inside the range of the tables (live):
 
-| Data (branches-nds.xlsx) | Detects | Technical Guide, and OpenUCL | ProUCL program |
-|---|---|---|---|
-| nd8, n = 8 | not normal | Figure C-1, n < 10: no recommendation | KM (t) UCL, 692.3 |
-| l30, n = 30 | lognormal, sd of the logs 0.784 | Figure C-5, n < 75: KM (t) 37.82 or KM BCA 42.75 | KM H-UCL, 35.49 |
-| l30sd, n = 30 | lognormal, sd of the logs 2.008 | Figure C-5, n < 75: no recommendation | KM H-UCL, 385.4 |
+| Data | n | sd of the logs | H, ProUCL | H, exact | Effect on the H-UCL |
+|---|---|---|---|---|---|
+| Oahu (Kaplan-Meier) | 24 | 0.547 | 2.02260 | 2.00677 | +0.2% |
+| Blood_PB (Kaplan-Meier) | 27 | 0.873 | 2.36076 | 2.31572 | +0.8% |
+| silver-data | 56 | 1.746 | – | – | +5.3% |
+| TRS (Kaplan-Meier) | 55 | 3.286 | 5.69980 | 5.30698 | +19% |
+| ln40 (branches.xlsx) | 40 | 1.418 | – | – | +1.8% |
+| gam20low (branches.xlsx) | 20 | 2.435 | – | – | +8.1% |
+| gam60low (branches.xlsx) | 60 | 2.418 | – | – | +24% |
 
-From n = 75 on, guide and program agree on the KM H-UCL (l80). The other branches run in ProUCL, normal and
-gamma, give the suggestion of the guide in both programs.
+In a few cases ProUCL's H-UCL is slightly lower, by less than 0.1%.
+
+Check on TRS: in 200 000 simulated samples, the UCL with the exact H
+covered the true mean 94.96% of the time (target 95%).
 
 ### Gehan test with tied values
 
@@ -125,6 +233,36 @@ programs agree (Tarone-ware-data: 1.812 in both).
 \* computed with the method that reproduces ProUCL's printed values, sign turned back
 for comparison; not run in ProUCL. Tarone-Ware matches ProUCL on every data set checked.
 
+### Nondetects imputed by ROS, by group
+
+The imputed column of a group is written
+from row 1 down, not in the rows of that group, so the values end up next to rows of
+another group. One missing value in a group stops the imputation of the whole group
+("Bad Data was removed"), while the GOF with Log-ROS on the same data skips it.
+
+## 🟠 Moderate errors, one by one
+
+### Shapiro-Wilk W
+
+ProUCL uses the weights and critical values published in 1965 up to n = 50, and
+Royston's 1982 approximation (AS 181, with Blom scores) above. Both were reproduced
+to 7 decimals on live output. Up to n = 20 the 1965 weights are exact; beyond that
+the weights drift from the exact ones (largest weight +0.024 at n = 50). For
+silver-data (n = 56) ProUCL gives W = 0.2058, while the exact W is 0.1836.
+
+OpenUCL uses Royston's 1995 algorithm (AS R94), as R and scipy do. It stayed within
+0.0002 of the exact W on every data set checked. Conclusions can differ from
+ProUCL's near the cut-off, and so can the recommended UCL.
+
+To make such cases visible, every goodness-of-fit table also shows ProUCL's own
+Shapiro-Wilk ("Shapiro-Wilk as ProUCL 5.2", 1965 table or AS 181), for comparison
+only. When it would change the recommended UCL, the UCL sheet adds an amber card,
+"ProUCL 5.2 suggests", with ProUCL's choice and the reason. Among about 200 reference
+data sets this happens twice: random-136 (n = 60, normal for OpenUCL at 0.01, not for
+ProUCL: Student's t 1.2108 against approximate gamma 1.2215) and the Nitrate trend
+data (n = 202, lognormal for ProUCL at 0.10: H-UCL 14.4878 against Student's t
+14.4883).
+
 ### Rosner outlier test
 
 At every stage the test divides the largest distance from the mean by the standard
@@ -134,29 +272,6 @@ stage on it uses the sample one. Its first statistic is therefore too high by a 
 √(n / (n − 1)): 2% at n = 25, 0.9% at n = 56 (live, pyrene: 7.2417 against 7.17675). Near
 the cut-off ProUCL can report one outlier more. The other stages and the critical values
 agree.
-
-### Proportion test
-
-ProUCL prints a p-value from the normal approximation. OpenUCL concludes from the exact binomial
-distribution, for any n, and shows the approximation beside it where n·P0 and n·(1 − P0) are at
-least 5.
-
-| Live ProUCL | n·P0 | ProUCL's p | Exact p |
-|---|---|---|---|
-| Aluminum above 10000 (SuperFund, 7 of 24), P0 = 0.1, two-sided | 2.4 | 0.0052757 | 0.0149123 |
-
-The Technical Guide (section 6.6.2) says that ProUCL uses the exact distribution in such a case: the
-program does not ([errors](#results)). When the two p-values lead to different conclusions, the
-OpenUCL sheet says so in amber.
-
-**Two-sided p.** OpenUCL takes twice the smaller tail. The rule written in the guide (section 6.6.2.3)
-chooses the tail by comparing the values above with those below, which is right for P0 = 0.5 only: on the
-aluminum above it would give twice P(B ≤ 7), that is 2, not a probability. ProUCL did not print that
-value.
-
-**Nondetects.** The guide asks for detection limits below the action level. OpenUCL also accepts a limit
-equal to it, since a value below 10 is not above 10. With a limit above the action level it does not compute the
-test, and says how many values are certainly above and how many may be.
 
 ### Wilcoxon-Mann-Whitney test, Form 2 and two-sided
 
@@ -170,7 +285,88 @@ effect grows as the samples get smaller.
 In the two-sided test ProUCL leaves the correction out, although it applies it in the one-sided forms. OpenUCL
 applies it in every form, as R does. Live, zinc of Zn-Cu-two-zones-NDs, Alluvial Fan against Basin Trough:
 z = −2.884063 and p = 0.0039258; with the correction and the same ranks they are −2.881117 and 0.0039627. OpenUCL
-ranks the values at the largest detection limit differently (next section) and gives p = 0.0184587.
+ranks the values at the largest detection limit differently ([why](#wilcoxon-mann-whitney-test-with-several-detection-limits)) and gives p = 0.0184587.
+
+### Censored Q-Q plot
+
+Goodness-of-Fit Tests → With NDs → Using Censored Plot draws the detects only, at quantiles that count
+the nondetects. ProUCL ranks each nondetect at its detection limit, as if it had been measured
+there: a nondetect below 10 is placed above a detected 9, although it may be smaller. Reproduced on a live run
+(the table below) and on Figure 4-11 of the Technical Guide (slope 2.64, intercept 0.576, R 0.994).
+
+OpenUCL uses the plotting positions for several detection limits (Helsel and Cohn 1988), the same as in the ROS
+methods of both programs, so its line is the one that LROS imputes from. With one detection limit below every
+detect the two plots are the same. The sheet gives both lines; the tests, on the detects, do not change.
+
+| Lognormal censored plot | ProUCL's method | OpenUCL |
+|---|---|---|
+| Zn, all values (Zn-Cu-two-zones-NDs) | slope 0.774, intercept 2.615, R 0.946 | slope 0.890, intercept 2.542, R 0.955 |
+
+### Other moderate errors
+
+- **Mann-Kendall with repeated times**. Two measurements at the same time should count 0
+  in S. ProUCL sorts by time and then by increasing value, so each such pair counts +1,
+  pushing S towards an upward trend. MW-28 against Time (days)-6, three repeated times:
+  S = −133 and z = −5.000 instead of −136 and −5.125. The standard deviation of S ignores them
+  too: 26.4008 instead of 26.3439. OpenUCL counts such pairs 0, and corrects the variance as Kendall (1970) does,
+  when a time column is given (`--time-col`, or the time column in the window). Up to v0.24 it corrected S only.
+- **Theil-Sen confidence interval of the slope**. The upper limit is the M2-th ordered
+  slope; Gilbert (1987), the source of the method, takes the (M2 + 1)-th, so the interval
+  is one rank too narrow (42.16 instead of 42.92 on Val-A-miss). The Technical Guide also
+  writes M2. OpenUCL follows Gilbert.
+- **UCL suggested with nondetects, wrong label**: for gamma detects, k\* ≤ 1 and n < 15, the second suggestion is called "95% Hall's
+  Bootstrap" but its value, 28.773386 on g12low, is the KM H-UCL of the same sheet, the method that the guide asks for.
+- **Gamma goodness of fit with 3 observations**: both tests say "Detected data appear Gamma Distributed", and the conclusion
+  below them "Data Not Gamma Distributed" (norm3 in branches.xlsx).
+- **Gamma BTVs with nondetects** (With NDs, Gamma): "nu star (KM)" repeats nu hat,
+  34.7026. The right value, 2·n·k\* = 35.1461, is the one the "All" sheet prints for the
+  same data.
+- **Wilcoxon-Mann-Whitney with nondetects, printed SD(U)**. "SD(U) - Adj ties" corrects
+  for the ties among the detected values only, while z is computed with the standard
+  deviation corrected for every tie, including the block of values below the largest
+  detection limit. WMW-with NDs: printed 15.2245, used 14.6994. Zn by Zone: printed
+  180.596, used 169.726. The z values and the p-values are right.
+- **Outlier tests with DL/2**: "Number Detects" counts the nondetects too (67 and 50
+  for Zn by Zone, instead of 51 and 46).
+- **Numbers saved as text**, with the decimal comma of the system ("0,7481823"): in Excel
+  they cannot be used in formulas.
+- **Decimal fields** (Windows with a decimal comma): the defaults are written with a
+  comma ("0,95") but the field accepts only a point, so OK stays blocked ("Unable to parse
+  entry as a double value") even when nothing was changed. A typed comma turns into a
+  point, and the point of the numeric keypad does not work: every field must be retyped
+  with the point of the main keyboard.
+- **Crash**: in the two-sample dialog, choosing "Using Group Variable" without a group
+  variable and pressing OK closes ProUCL (unhandled .NET exception).
+
+## Limits worth knowing
+
+Not errors: ProUCL does what its User Guide says, or lacks an option. The effect on a result can still be large.
+
+- **Values written `<0.5` are discarded** as text, like any missing value. They are the lowest values, so the mean and its UCL go up:
+  43% on the Oahu arsenic data, 1.76 instead of 1.23 ([details](#differences-in-reading-the-data)).
+- **Kruskal-Wallis and ANOVA ignore the `D_` columns**: each nondetect counts as if it had been measured. Zinc in two zones: p = 0.052, instead
+  of 0.018 when the nondetects are ranked as such (next section).
+
+### Kruskal-Wallis test with nondetects
+
+The Technical Guide (section 9.3) ties all the nondetects together, but does not say how to
+rank the detected values below the largest detection limit. OpenUCL ties them with the
+nondetects, as the guide requires for the Wilcoxon-Mann-Whitney test (section 6.9.1.2), of
+which Kruskal-Wallis is the extension to several groups. A detected value equal to the
+largest limit is not tied ([why](#wilcoxon-mann-whitney-test-with-several-detection-limits)). With a single detection limit
+below every detected value the two readings give the same result. It can matter: for zinc
+in Zn-Cu-two-zones-NDs, H = 5.565 (p = 0.018) with our reading and 6.701 (p = 0.0096) when
+only the nondetects are tied.
+
+ProUCL has no nondetect option for this test, nor for the classical ANOVA: it ignores the
+`D_` columns and ranks each nondetect at its detection limit as if it were measured. Live,
+zinc above: H = 3.765 (p = 0.052, tie corrected). OpenUCL gives the same values when no
+nondetect column is given; with one, it applies the rule above (and the classical ANOVA
+uses the detected values only).
+
+## Choices of method
+
+Both ways can be defended, or the difference is too small to matter. OpenUCL says what it does and why.
 
 ### Wilcoxon-Mann-Whitney test with several detection limits
 
@@ -192,23 +388,6 @@ the largest detection limit is 10 and 25 detected values equal it. ProUCL ties 5
 observations and gives W = 3463.5, z = −2.887, p = 0.9981. OpenUCL ties 32 and gives
 z = −2.362, p = 0.9909. With ProUCL's reading, R reproduces ProUCL's values exactly. The
 conclusion is the same here, but it can change near the significance level.
-
-### Kruskal-Wallis test with nondetects
-
-The Technical Guide (section 9.3) ties all the nondetects together, but does not say how to
-rank the detected values below the largest detection limit. OpenUCL ties them with the
-nondetects, as the guide requires for the Wilcoxon-Mann-Whitney test (section 6.9.1.2), of
-which Kruskal-Wallis is the extension to several groups. A detected value equal to the
-largest limit is not tied (see the previous section). With a single detection limit
-below every detected value the two readings give the same result. It can matter: for zinc
-in Zn-Cu-two-zones-NDs, H = 5.565 (p = 0.018) with our reading and 6.701 (p = 0.0096) when
-only the nondetects are tied.
-
-ProUCL has no nondetect option for this test, nor for the classical ANOVA: it ignores the
-`D_` columns and ranks each nondetect at its detection limit as if it were measured. Live,
-zinc above: H = 3.765 (p = 0.052, tie corrected). OpenUCL gives the same values when no
-nondetect column is given; with one, it applies the rule above (and the classical ANOVA
-uses the detected values only).
 
 ### Dixon and Wilcoxon signed-rank tests
 
@@ -234,31 +413,12 @@ distribution for any n.
 ### Bootstrap UCLs
 
 The two programs use different random number generators, so bootstrap UCLs never match
-digit by digit. On the three data sets above, the Kaplan-Meier percentile bootstrap
+digit by digit. On Oahu, TRS and Blood_PB, the Kaplan-Meier percentile bootstrap
 differed by 0.2% to 3.5% and the bootstrap-t by 0.3% to 4.6%. OpenUCL prints the seed
 on every sheet, so its own results can be reproduced.
 
-### Censored Q-Q plot
-
-Goodness-of-Fit Tests → With NDs → Using Censored Plot draws the detects only, at quantiles that count
-the nondetects. ProUCL ranks each nondetect at its detection limit, as if it had been measured
-there: a nondetect below 10 is placed above a detected 9, although it may be smaller. Reproduced on a live run
-(the table below) and on Figure 4-11 of the Technical Guide (slope 2.64, intercept 0.576, R 0.994).
-
-OpenUCL uses the plotting positions for several detection limits (Helsel and Cohn 1988), the same as in the ROS
-methods of both programs, so its line is the one that LROS imputes from. With one detection limit below every
-detect the two plots are the same. The sheet gives both lines; the tests, on the detects, do not change.
-
-| Lognormal censored plot | ProUCL's method | OpenUCL |
-|---|---|---|
-| Zn, all values (Zn-Cu-two-zones-NDs) | slope 0.774, intercept 2.615, R 0.946 | slope 0.890, intercept 2.542, R 0.955 |
-
 ### Small numerical differences
 
-- **Gamma Anderson-Darling with a far outlier**: ProUCL loses digits in the upper tail. Zinc of Zn-Cu-two-zones-NDs, nondetects
-  at DL: 9.20175 instead of 9.20173. The conclusions are the same.
-- **Gamma UCLs**: 0.00003 at most in relative terms when ν is above 20, more below
-  ([numbers](#gamma-ucls-with-few-degrees-of-freedom)).
 - **Gamma Anderson-Darling and Kolmogorov-Smirnov critical values**: up to 0.8% between
   the nodes of the published tables (for example, n = 97: Anderson-Darling 0.7781 against
   ProUCL's 0.7776, Kolmogorov-Smirnov 0.09307 against 0.09317), and about 3% for
@@ -275,7 +435,22 @@ detect the two plots are the same. The sheet gives both lines; the tests, on the
 - **GROS**: both programs raise imputed values below 0.01 to 0.01. OpenUCL never raises
   one above the detection limit of that nondetect.
 
-## Differences in reading the data
+### Where the Technical Guide and the ProUCL program disagree
+
+OpenUCL follows the guide for the [UCL suggested with nondetects](#ucl-suggested-for-lognormal-or-very-small-samples-with-nondetects),
+where the program does not apply its flowcharts. It follows the program in these cases:
+
+- **Nonparametric percentiles**: the text of the guide and the program use Excel's
+  `PERCENTILE.INC`; the worked example of eq. 3-1 uses the position p·n.
+- **KM-gamma limits**: the program uses the bias-corrected shape k\* (KM); Table 4-4
+  shows UCLs based on the uncorrected k hat.
+- **Kaplan-Meier with nondetects below every detect**: the program assigns the remaining
+  probability to the lowest detection limit (as R `survfit` does); eq. 4-1 sums over the
+  detected values only.
+
+## What OpenUCL does differently
+
+### Differences in reading the data
 
 What each cell counts as, in a table with one observation per row. ProUCL's rules are those
 of its User Guide, section 1.2.4.
@@ -306,7 +481,7 @@ A CSV row shorter than the header is reported as well, and a workbook with data 
 worksheets warns the command line's user that only the first is read, unless `--sheet`
 names another.
 
-## Differences with many results
+### Differences with many results
 
 - **Packed files.** ProUCL reads one series per column, or one column split by a group. OpenUCL
   also reads one series per row, thousands in a file, in the window too
@@ -324,7 +499,7 @@ names another.
   1 when no series gave a result, 2 for an unknown command and 3 for an error in the file or in
   the options.
 
-## Differences in editing the data
+### Differences in editing the data
 
 The grid of the window changes the data in place, as ProUCL's does, with these differences:
 
@@ -343,7 +518,7 @@ The grid of the window changes the data in place, as ProUCL's does, with these d
 - **Results say what they come from**: computed on data changed and not saved, they are marked
   "changed in OpenUCL, not saved" and carry the hash of the changed data.
 
-### Imputed nondetects (ROS)
+#### Imputed nondetects (ROS)
 
 Stats/Sample Sizes → Imputed NDs using ROS Methods adds a column per variable: `LnROS_`,
 `GROS_` or `NROS_` and its name.
@@ -351,14 +526,14 @@ Stats/Sample Sizes → Imputed NDs using ROS Methods adds a column per variable:
 - **Every value stays in its own row**, and the groups are imputed each on its own into the
   same column. ProUCL adds a column per group, filled from row 1 down, beside the rows of
   another group; one missing value stops the whole group
-  ([details](#errors-in-the-proucl-program)). The imputed values are the same: the four of Zn
+  ([details](#nondetects-imputed-by-ros-by-group)). The imputed values are the same: the four of Zn
   in Basin Trough (Zn-Cu-two-zones-NDs, lognormal ROS) are 3.48713, 4.98477, 1.87133 and
   6.36391 in both programs. The gamma and normal columns were not compared with ProUCL.
 - **The dialog says when to be careful**, before adding anything: more than 50% of
   nondetects, against the advice of the User Guide (2.2); gamma values raised to 0.01 (all
   16 nondetects of Zn in Alluvial Fan); normal values of zero or less.
 
-## Differences in the graphs
+### Differences in the graphs
 
 Examples and a full comparison: [Graphs](graphs.md).
 
@@ -376,7 +551,7 @@ Examples and a full comparison: [Graphs](graphs.md).
   k\* for gamma) and the same R, with a 95% band added.
 - **Files** are PNG at 300 dpi and SVG. ProUCL saves .bmp only.
 
-## Differences in the goodness of fit
+### Differences in the goodness of fit
 
 - **One document for every menu entry.** ProUCL has an entry, and an output, for each distribution under each
   treatment of the nondetects. In OpenUCL each entry opens the same document on its own case, with the others one
@@ -387,7 +562,7 @@ Examples and a full comparison: [Graphs](graphs.md).
   reservation once the nondetects are imputed by the lognormal itself.
 - **Normal ROS can impute zero or negative values.** The gamma and the lognormal are then "not defined".
 
-## Differences in the hypothesis tests
+### Differences in the hypothesis tests
 
 ![The question of a t-test in the window](images/window-test.png)
 
@@ -402,7 +577,7 @@ Checked on live ProUCL: the t tests with S (one and two samples) and the two-sid
 give the same statistics and p-values, and so does the approximation of the two-sided signed-rank test. [Gehan](#gehan-test-with-tied-values) differs
 where values are tied.
 
-## Differences in the trend analysis
+### Differences in the trend analysis
 
 - **One document for OLS Regression, Mann-Kendall, Theil-Sen and Time Series Plot.** Each entry opens it on its own
   view, with the others one click away. On MW-28 (Trend-MW-28-Real-data) the OLS line, its table and its bands are
@@ -420,9 +595,9 @@ where values are tied.
 - **Warnings** appear when a line goes below zero within the data, and when Mann-Kendall and OLS disagree.
 
 Two errors of ProUCL are corrected here: [Mann-Kendall with repeated times, and the upper limit of the Theil-Sen
-slope](#results).
+slope](#other-moderate-errors).
 
-## Differences in the sample sizes
+### Differences in the sample sizes
 
 Stats/Sample Sizes → DQOs Based Sample Sizes. The main number comes from the formulas of the Technical Guide (chapter 8), as
 in ProUCL. All the worked examples of the two guides give the same numbers here, and so do the eight plans on the live
@@ -451,131 +626,3 @@ program, except for one approximation (below).
 
 The User Guide (2.3) calls the input of the two Wilcoxon plans the standard deviation "of the test statistic". It is the standard
 deviation of the data, as ProUCL's own dialog says.
-
-## Where the Technical Guide and the ProUCL program disagree
-
-OpenUCL follows the guide for the [UCL suggested with nondetects](#ucl-suggested-for-lognormal-or-very-small-samples-with-nondetects),
-where the program does not apply its flowcharts. It follows the program in these cases:
-
-- **Nonparametric percentiles**: the text of the guide and the program use Excel's
-  `PERCENTILE.INC`; the worked example of eq. 3-1 uses the position p·n.
-- **KM-gamma limits**: the program uses the bias-corrected shape k\* (KM); Table 4-4
-  shows UCLs based on the uncorrected k hat.
-- **Kaplan-Meier with nondetects below every detect**: the program assigns the remaining
-  probability to the lowest detection limit (as R `survfit` does); eq. 4-1 sums over the
-  detected values only.
-
-## Errors in the ProUCL program
-
-Found in December 2026 by running every ProUCL 5.2 menu on its own example files
-(Windows in Italian, Full Precision on) and checking the sheets with OpenUCL and R.
-They are errors of the program, beyond the differences of method above. OpenUCL does
-not have them.
-
-### Results
-
-- **Nonparametric UTL with nondetects** (Upper Limits/BTVs, With NDs). The sheet states
-  the order statistic r and the confidence it reaches, then prints the next value.
-  Zn in Zn-Cu-two-zones-NDs (n = 117): r = 115 and confidence 0.9357, both right, but
-  UTL 90, which is the 116th value; the 115th is 70. Without nondetects value and order
-  agree. Both programs give the same UPL (51) and USL (620).
-- **Gamma BTVs with nondetects** (With NDs, Gamma): "nu star (KM)" repeats nu hat,
-  34.7026. The right value, 2·n·k\* = 35.1461, is the one the "All" sheet prints for the
-  same data.
-- **Mann-Kendall with repeated times**. Two measurements at the same time should count 0
-  in S. ProUCL sorts by time and then by increasing value, so each such pair counts +1,
-  pushing S towards an upward trend. MW-28 against Time (days)-6, three repeated times:
-  S = −133 and z = −5.000 instead of −136 and −5.125. The standard deviation of S ignores them
-  too: 26.4008 instead of 26.3439. OpenUCL counts such pairs 0, and corrects the variance as Kendall (1970) does,
-  when a time column is given (`--time-col`, or the time column in the window). Up to v0.24 it corrected S only.
-- **Theil-Sen confidence interval of the slope**. The upper limit is the M2-th ordered
-  slope; Gilbert (1987), the source of the method, takes the (M2 + 1)-th, so the interval
-  is one rank too narrow (42.16 instead of 42.92 on Val-A-miss). The Technical Guide also
-  writes M2. OpenUCL follows Gilbert.
-- **Wilcoxon-Mann-Whitney with nondetects, printed SD(U)**. "SD(U) - Adj ties" corrects
-  for the ties among the detected values only, while z is computed with the standard
-  deviation corrected for every tie, including the block of values below the largest
-  detection limit. WMW-with NDs: printed 15.2245, used 14.6994. Zn by Zone: printed
-  180.596, used 169.726. The z values and the p-values are right.
-- **Proportion test on small samples**. The Technical Guide (6.6.2) says that ProUCL uses the exact binomial distribution
-  when n·P0 or n·(1 − P0) is below 5. The program prints the normal approximation all the same. Aluminum in SuperFund above
-  10000, P0 = 0.1, two-sided: n·P0 is 2.4 and the sheet gives "Approximate P-Value" 0.0052757; the exact one is
-  0.0149123, almost three times as large.
-- **Two-sided Wilcoxon-Mann-Whitney without continuity correction**, which the one-sided forms have
-  ([numbers](#wilcoxon-mann-whitney-test-form-2-and-two-sided)).
-- **Two-sided Wilcoxon signed-rank, sign of z**: z is printed positive also when T+ is below its mean. Aluminum
-  against 8000: T+ = 134, mean 150, z printed 0.4428571 instead of −0.4428571. The p-value is right.
-- **Gamma UCLs with few degrees of freedom**: up to 15% too low, because the chi-square quantile is approximate
-  ([numbers](#gamma-ucls-with-few-degrees-of-freedom)).
-- **BCA bootstrap of the Kaplan-Meier mean**: 1% to 24% below R's `boot` on 11 data sets
-  ([numbers](#bca-bootstrap-of-the-kaplan-meier-mean)).
-- **UCL suggested with nondetects**: on three data sets the program does not follow the flowcharts of its own guide
-  ([cases](#ucl-suggested-for-lognormal-or-very-small-samples-with-nondetects)).
-- **UCL suggested with nondetects, wrong label**: for gamma detects, k\* ≤ 1 and n < 15, the second suggestion is called "95% Hall's
-  Bootstrap" but its value, 28.773386 on g12low, is the KM H-UCL of the same sheet, the method that the guide asks for.
-- **Gamma goodness of fit with 3 observations**: both tests say "Detected data appear Gamma Distributed", and the conclusion
-  below them "Data Not Gamma Distributed" (norm3 in branches.xlsx).
-- **Sample size for acceptance sampling**: the chi-square approximation can be one item lower than its own formula
-  ([numbers](#differences-in-the-sample-sizes)).
-- **Censored Q-Q plot**: with several detection limits, each nondetect is ranked as if it had been measured at its limit,
-  so slope, intercept and R are off ([numbers](#censored-q-q-plot)).
-- **Censored Q-Q plot, wrong label**: "Minimum Censored Quantile" is the largest quantile. Lognormal, Zn in
-  Zn-Cu-two-zones-NDs: 2.554, the last point on the right of the graph.
-- **Outlier tests with DL/2**: "Number Detects" counts the nondetects too (67 and 50
-  for Zn by Zone, instead of 51 and 46).
-- **Goodness of fit with nondetects**: the four Anderson-Darling rows have a statistic
-  and a critical value but no conclusion; the Kolmogorov-Smirnov rows have one.
-- **Goodness of fit with nondetects, Log-ROS data**: the sheet prints "--" for k hat
-  and theta hat, while the gamma graph of the same data computes them (k hat 1.0454).
-- **Full Precision ignored**: with the option on, the outlier tests, the classical ANOVA
-  table, the two-sample t and F table, the OLS tables and the panel of the GOF graphs
-  still show three or four significant digits.
-- **General Statistics with nondetects**: the sheet is titled "General Statistics on
-  Uncensored Data".
-- **Imputed nondetects with ROS, by group**: the imputed column of a group is written
-  from row 1 down, not in the rows of that group, so the values end up next to rows of
-  another group. One missing value in a group stops the imputation of the whole group
-  ("Bad Data was removed"), while the GOF with Log-ROS on the same data skips it.
-
-### Reading and saving files
-
-- **Numbers read as zero**: an `.xlsx` file whose numeric cells carry the attribute
-  `t="n"` (valid, and the default type) opens with every number at 0, without a warning;
-  the log says the sheets "were imported". openpyxl, and so pandas `to_excel`, always
-  writes this attribute: sheets exported from Python open in ProUCL full of zeros. The
-  same file without the attribute opens correctly.
-- **Save As `.xlsx`** wrote a real workbook once and, the next time, the XML of the grid
-  with an `.xlsx` extension, which Excel does not open as a sheet. `.xls` saves were
-  always real workbooks.
-- **Numbers saved as text**, with the decimal comma of the system ("0,7481823"): in Excel
-  they cannot be used in formulas.
-- **After Save As**, closing the sheet still asks whether to save it.
-- **A workbook with several sheets** opens as "name.xls", "name_a.xls", even from an
-  `.xlsx` file, and the sheet names are lost.
-
-### Interface
-
-- **Decimal fields** (Windows with a decimal comma): the defaults are written with a
-  comma ("0,95") but the field accepts only a point, so OK stays blocked ("Unable to parse
-  entry as a double value") even when nothing was changed. A typed comma turns into a
-  point, and the point of the numeric keypad does not work: every field must be retyped
-  with the point of the main keyboard.
-- **Crash**: in the two-sample dialog, choosing "Using Group Variable" without a group
-  variable and pressing OK closes ProUCL (unhandled .NET exception).
-- **Two modules, one name**: the classical and the nonparametric ANOVA both produce
-  ANOVACLASS.xls; Mann-Kendall and Theil-Sen both "Trend Test.gst"; the two time series
-  plots both "Time Series.gst"; the sample sizes for the two-sample t, the Wilcoxon-Mann-Whitney test and acceptance
-  sampling all SizeSStTest.xls, the name of the one-sample t. Other document names follow no common scheme.
-- **Menus change with the data**: General Statistics and other menus
-  have a "Full (w/o NDs) / With NDs" level only when the active sheet has `D_` columns, so
-  the same command has two paths.
-- **Graphs**: the x-axis labels of the Theil-Sen plot drop the decimals (ticks at 89.5
-  read "89"); titles are cut off at the initial size of the GOF graphs; on box plots the
-  labels of the line markers overlap; histogram axes have irregular steps.
-- **Small inconsistencies**: sheets without nondetects speak of "Detected data"; the standard deviation of the Kaplan-Meier
-  mean table is labeled "90KM SD"; the log panel shows a 12-hour clock without AM/PM; selection
-  dialogs differ between modules (where the group variable sits, which columns are
-  listed); text and numeric cells are mixed in one table; typos ("Regresion",
-  "Dependendant", "Number or Reported Events", "Inputed ROS Options"); the same quantity
-  has different labels on different sheets; About shows 5.2.0 while the program reports
-  version 5.1.0.0.
