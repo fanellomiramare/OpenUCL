@@ -280,7 +280,7 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
         }
         let [normal, gamma, lognormal] = verdicts("yes");
         let mut note = format!(
-            "decision GOF on the detected data at the flowchart levels (section 7.3.1): normal at 0.01 {normal}, \
+            "decision GOF on the detected data at the flowchart levels (section 7.3.2): normal at 0.01 {normal}, \
              gamma at 0.05 {gamma}, lognormal at 0.10 {lognormal}; n = {n}"
         );
         if let Some(fit) = distribution.fit {
