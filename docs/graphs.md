@@ -183,8 +183,8 @@ back.
   (i − 0.375)/(n + 0.25); the gamma one (i − 0.5)/n and the bias-corrected shape k\*. These are ProUCL's
   own: R agrees with its GOF Statistics sheet to 7 decimals in 9 cases out of 9.
 - **Counting the nondetects** (ProUCL's Using Censored Plot): only the detects are points, at quantiles that
-  leave room for the nondetects. With more than one detection limit OpenUCL uses the Helsel-Cohn positions, and
-  writes ProUCL's line beside its own ([why](differences-from-proucl.md#censored-q-q-plot)).
+  leave room for the nondetects. With more than one detection limit OpenUCL uses the Helsel-Cohn positions,
+  ProUCL others ([why](differences-from-proucl.md#censored-q-q-plot)).
 - **95% band**: 1.96 pointwise standard errors of an order statistic around the line. It guides the eye; the
   decision belongs to the [goodness-of-fit tests](../README.md#what-openucl-computes-today).
 - **Trend lines**: Theil-Sen passes through the median time and the median value, after averaging the values

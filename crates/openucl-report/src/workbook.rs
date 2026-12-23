@@ -185,7 +185,7 @@ fn write_sheet(worksheet: &mut Worksheet, sheet: &Sheet, styles: &Styles) -> Res
             row += 1;
         }
         if let Some(notice) = &sheet.notice {
-            worksheet.write_with_format(row, 0, "Parity", &styles.notice)?.write_with_format(
+            worksheet.write_with_format(row, 0, "Note", &styles.notice)?.write_with_format(
                 row,
                 1,
                 notice,

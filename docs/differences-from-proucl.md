@@ -260,14 +260,11 @@ OpenUCL uses Royston's 1995 algorithm (AS R94), as R and scipy do. It stayed wit
 0.0002 of the exact W on every data set checked. Conclusions can differ from
 ProUCL's near the cut-off, and so can the recommended UCL.
 
-To make such cases visible, every goodness-of-fit table also shows ProUCL's own
-Shapiro-Wilk ("Shapiro-Wilk as ProUCL 5.2", 1965 table or AS 181), for comparison
-only. When it would change the recommended UCL, the UCL sheet adds an amber card,
-"ProUCL 5.2 suggests", with ProUCL's choice and the reason. Among about 200 reference
-data sets this happens twice: random-136 (n = 60, normal for OpenUCL at 0.01, not for
+Among about 200 reference
+data sets the recommended UCL changes twice: random-136 (n = 60, normal for OpenUCL at 0.01, not for
 ProUCL: Student's t 1.2108 against approximate gamma 1.2215) and the Nitrate trend
 data (n = 202, lognormal for ProUCL at 0.10: H-UCL 14.4878 against Student's t
-14.4883).
+14.4883). The sheets give OpenUCL's result only; up to v0.24.0 they also repeated ProUCL's.
 
 ### Rosner outlier test
 
@@ -302,7 +299,7 @@ there: a nondetect below 10 is placed above a detected 9, although it may be sma
 
 OpenUCL uses the plotting positions for several detection limits (Helsel and Cohn 1988), the same as in the ROS
 methods of both programs, so its line is the one that LROS imputes from. With one detection limit below every
-detect the two plots are the same. The sheet gives both lines; the tests, on the detects, do not change.
+detect the two plots are the same. The tests, on the detects, do not change.
 
 | Lognormal censored plot | ProUCL's method | OpenUCL |
 |---|---|---|

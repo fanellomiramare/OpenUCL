@@ -2,7 +2,6 @@
 //! Tests → With NDs → GOF Statistics, Full Precision, on Zn of Zn-Cu-two-zones-NDs.xls.
 
 use openucl_core::Observation;
-use openucl_core::qq::{Distribution, QqPlot};
 use openucl_data::Series;
 use openucl_report::graph::Nondetects::{self, *};
 use openucl_report::{FULL_PRECISION, Focus, Source, gof, set_digits};
@@ -108,17 +107,6 @@ fn every_treatment_as_proucl() {
     set_digits(6);
 }
 
-/// Using Censored Plot → Lognormal, all of Zn: the panel beside ProUCL's graph.
-#[test]
-fn censored_plot_as_proucl() {
-    let plot = QqPlot::censored(&zinc().observations, Distribution::Lognormal, true).unwrap();
-    let largest = plot.x.iter().copied().fold(f64::MIN, f64::max);
-    for (found, printed) in [(plot.slope, 0.774), (plot.intercept, 2.615), (plot.r, 0.946), (largest, 2.554)]
-    {
-        assert!((found - printed).abs() <= 5e-4, "{found} != {printed}");
-    }
-}
-
 #[test]
 fn the_sheet_has_every_treatment() {
     let source = Source::of_bytes("zn.xls".into(), b"data");
@@ -130,11 +118,11 @@ fn the_sheet_has_every_treatment() {
     assert_eq!(gof::HEADER[at], "normal_nros");
     assert_eq!(report.cells[at..at + 3], ["does not fit", "not defined", "not defined"]);
     let text = report.sheet.render_text();
-    for part in ["(LOG ROS)", "DL/2 (substituted)", "Censored plot, as ProUCL 5.2"] {
+    for part in ["(LOG ROS)", "DL/2 (substituted)", "Censored plot"] {
         assert!(text.contains(part), "{part}\n{text}");
     }
     let note = gof::censored_note(&s, Focus::Lognormal).unwrap();
-    assert!(note.contains("ProUCL 5.2 ranks") && note.contains("(Helsel-Cohn)"), "{note}");
+    assert!(!note.contains("ProUCL") && note.contains("(Helsel-Cohn)"), "{note}");
 
     // Without nondetects there is one treatment, and nothing on the others.
     let detects = series(s.observations.iter().copied().filter(|o| !o.nondetect).collect());

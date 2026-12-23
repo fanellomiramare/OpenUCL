@@ -118,7 +118,7 @@ pub fn report(s: &Series, source: &Source, options: BtvOptions, focus: Focus) ->
     let keep = |family| focus.shows(family);
 
     let section = sheet.section("upper percentiles", &["percentile", "value", "reference"]);
-    let reference = "order 1 + p(n-1), as Excel and ProUCL (TG section 3.3.1)";
+    let reference = "order 1 + p(n-1), as Excel (TG section 3.3.1)";
     if keep(NONPARAMETRIC) {
         section.row([&format!("{coverage}% nonparametric"), &num(np.percentile), reference]);
     }
@@ -233,7 +233,7 @@ fn nd_sections(sheet: &mut Sheet, b: &NdBtv, k: usize, utl: &str, coverage: &str
     section.row([&format!("d2max (for USL, n = {})", b.n), &num(b.factors.usl), D2MAX]);
     section.row(["USL normal-KM", &num(p.normal.usl), "TG 5.3.4.1"]);
     if let Some(g) = p.gamma_percentile.filter(|_| focus.shows(GAMMA)) {
-        let reference = "TG 5.3.2.3, chi-square quantile (what ProUCL prints)";
+        let reference = "TG 5.3.2.3, chi-square quantile";
         section.row(["percentile gamma-KM (chi-square)", &num(g), reference]);
     }
     let scales = [
@@ -268,7 +268,7 @@ fn nd_sections(sheet: &mut Sheet, b: &NdBtv, k: usize, utl: &str, coverage: &str
             reference.to_string()
         }
     };
-    let reference = "order 1 + p(n-1), as Excel and ProUCL (TG section 3.3.1)";
+    let reference = "order 1 + p(n-1), as Excel (TG section 3.3.1)";
     section.row([&format!("{coverage}% percentile"), &num(np.percentile), &check(np.percentile, reference)]);
     section.row(["UPL1", &num(np.upl), &check(np.upl, "TG eq. 3-17")]);
     let achieved = format!("achieved CC = {} (TG eq. 3-11, binomial coverage)", num(np.utl_achieved_cc));

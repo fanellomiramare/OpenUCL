@@ -141,7 +141,7 @@ impl Job<'_> {
                 let distribution = if lognormal { "LOGNORMAL" } else { "NORMAL" };
                 let title = format!("GOODNESS OF FIT, {distribution} (alpha = {})", num(alpha));
                 let mut notes = vec![
-                    "Shapiro-Wilk by AS R94 (Royston 1995), up to n = 2000 as in ProUCL; Lilliefors critical \
+                    "Shapiro-Wilk by AS R94 (Royston 1995), up to n = 2000; Lilliefors critical \
                      values by Abdi and Molin (2007)."
                         .to_string(),
                 ];

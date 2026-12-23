@@ -145,7 +145,7 @@ one table, each cell with its Q-Q plot. And trends in time, well by well, with r
 
 ### Where ProUCL gets it wrong
 
-Three numbers out of four are the same in OpenUCL and ProUCL 5.2, to the last digit printed. These are the serious exceptions: ProUCL can give a wrong result,
+Of the numbers that OpenUCL and ProUCL 5.2 both print, three out of four are the same to the last digit. These are the serious exceptions: ProUCL can give a wrong result,
 or lead to another decision, and nothing on its sheet warns. OpenUCL gives the correct one.
 
 | 🔴 Serious error | Case | ProUCL 5.2 | Correct |
@@ -171,7 +171,7 @@ or lead to another decision, and nothing on its sheet warns. OpenUCL gives the c
 ## What OpenUCL computes today
 
 The numbers on the sheets, and the UCL suggested, have been computed a second time in R on the 28 example files of
-ProUCL 5.2 and two made for the purpose: 44 358 numbers, with [the results for each module and file](docs/validation.md)
+ProUCL 5.2 and two made for the purpose: 44 025 numbers, with [the results for each module and file](docs/validation.md)
 and [what is not covered](docs/validation.md#what-is-not-covered). Most modules are also checked against live ProUCL 5.2 output and the worked examples of its Technical Guide.
 The tests run in CI on all three systems.
 

@@ -153,7 +153,7 @@ pub fn report(s: &Series, source: &Source, alpha: f64, values: bool) -> Result<R
     }
     section.row(["p (one-sided, normal approximation)", &p_value(mk.approximate)]);
     section.row([&format!("trend at alpha {level}"), trend]);
-    section.note("the p-values are one-sided, in the direction of S, as ProUCL's.");
+    section.note("the p-values are one-sided, in the direction of S.");
     section.note(match mk.exact {
         Some(_) => "the conclusion is that of the exact p, as in the Technical Guide below n = 23.",
         None if s.observations.len() < 23 => {
@@ -177,12 +177,9 @@ pub fn report(s: &Series, source: &Source, alpha: f64, values: bool) -> Result<R
         section.row([&format!("{confidence}% LCL of the slope"), &slope(ts.lower)]);
         section.row([&format!("{confidence}% UCL of the slope"), &slope(ts.upper)]);
         section.row(["Mann-Kendall S of the averaged values", &num(ts.mann_kendall.s)]);
-        section.note("values at the same time are averaged first, as ProUCL's default (Average Replicates).");
+        section.note("values at the same time are averaged first.");
         section.note("the line passes through the median time and the median value.");
-        section.note(
-            "limits by Gilbert (1987): the UCL is the slope of rank M2 + 1; ProUCL 5.2 takes rank M2, which \
-             gives a smaller UCL.",
-        );
+        section.note("limits by Gilbert (1987): the UCL is the slope of rank M2 + 1.");
         sheet.key.push(Fact::new(
             format!("Theil-Sen slope per {name}"),
             slope(ts.slope),

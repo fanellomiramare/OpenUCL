@@ -227,7 +227,7 @@ fn the_workbook_holds_every_word_and_number_of_the_sheet_in_order() {
             shown.extend(["Warning".to_string(), warning.clone()]);
         }
         if let Some(notice) = &sheet.notice {
-            shown.extend(["Parity".to_string(), notice.clone()]);
+            shown.extend(["Note".to_string(), notice.clone()]);
         }
         if let Some(why) = &sheet.why {
             shown.extend(["Why".to_string(), why.clone()]);
@@ -304,26 +304,13 @@ fn gamma_adjusted(report: &Report) -> f64 {
     row.unwrap().cells[1].parse().unwrap()
 }
 
+/// Decision #131: a sheet gives OpenUCL's results only. On these data ProUCL suggests another UCL.
 #[test]
-fn ucl_says_what_proucl_would_suggest_when_its_shapiro_wilk_differs() {
+fn a_ucl_sheet_gives_one_suggestion_and_one_shapiro_wilk() {
     let source = Source::of_bytes("random.xls".into(), b"data");
     let report = ucl::report(&random_136(), &source, ucl::UclOptions::default(), Focus::All).unwrap();
-    let card = report.sheet.key.iter().find(|f| f.label == "ProUCL 5.2 suggests").expect("the ProUCL card");
-    assert_eq!(card.tone, openucl_report::sheet::Tone::Notice);
-    assert_eq!(card.detail, "approximate gamma UCL");
-    let notice = report.sheet.notice.as_deref().unwrap();
-    assert!(notice.starts_with("OpenUCL finds the detects normal at 0.01, ProUCL does not."), "{notice}");
-    let gof = report.sheet.sections.iter().find(|s| s.name.starts_with("goodness of fit")).unwrap();
-    let row = gof
-        .rows
-        .iter()
-        .find(|r| r.cells[0] == "Shapiro-Wilk as ProUCL 5.2 (AS 181)")
-        .expect("the ProUCL row");
-    assert!(row.cells[2].starts_with("p = "));
-    // Series where both agree have no card.
-    let agree = ucl::report(&series(false), &source, ucl::UclOptions::default(), Focus::All).unwrap();
-    assert!(
-        agree.sheet.notice.is_none()
-            && agree.sheet.key.iter().all(|f| f.tone != openucl_report::sheet::Tone::Notice)
-    );
+    let text = report.sheet.render_text();
+    assert_eq!(text.matches("uggest").count(), 1, "{text}");
+    assert_eq!(text.matches(" Shapiro-Wilk").count(), 2, "{text}"); // the values and their logarithms
+    assert!(!text.contains("ProUCL"), "{text}");
 }

@@ -37,7 +37,7 @@ const COMMANDS: [Command; 11] = [
     Command {
         name: "ucl",
         files: "<file>",
-        about: "UCLs of the mean with the ProUCL 5.2 recommendation",
+        about: "UCLs of the mean, with the one suggested by the Technical Guide",
         options: &["--alpha", "--boot", "--seed", "--out", "--bundle", "--workbook"],
         examples: &["ucl wells.csv -o results", "ucl data.xls --value-col TCE"],
     },

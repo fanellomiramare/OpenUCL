@@ -353,16 +353,16 @@ impl Analysis {
                  value. Outliers can hide one another: if you fear more than one, ask for more suspects.",
             ),
             Analysis::OneSample { .. } | Analysis::TwoSample { .. } => None,
-            Analysis::Anova { .. } => Some(
-                "No options, as ProUCL: the sheet gives the p-values, with the conclusion at alpha 0.05.",
-            ),
+            Analysis::Anova { .. } => {
+                Some("No options: the sheet gives the p-values, with the conclusion at alpha 0.05.")
+            }
             Analysis::Trend { .. } => {
                 Some("Lines, bands and scale are beside the graph and change it at once.")
             }
             Analysis::Graph(_) => None,
             Analysis::Ros(Model::Normal) => Some(
                 "Not for strongly skewed data or data with outliers (ProUCL User Guide 2.2). Normal ROS can \
-                 give negative values: ProUCL no longer uses it for UCLs and BTVs.",
+                 give negative values: UCLs and BTVs do not use it.",
             ),
             Analysis::Ros(_) => {
                 Some("Not for strongly skewed data or data with outliers (ProUCL User Guide 2.2).")

@@ -308,7 +308,7 @@ pub fn draw(kind: Kind, subject: &Subject, groups: &[Group], look: &Look) -> Res
                     _ => Distribution::Normal,
                 };
                 let plot = match look.distribution {
-                    _ if look.counts_nondetects() => QqPlot::censored(set.observations, distribution, false),
+                    _ if look.counts_nondetects() => QqPlot::censored(set.observations, distribution),
                     Focus::Gamma => QqPlot::gamma(&set.y),
                     Focus::Lognormal => QqPlot::lognormal(&set.y),
                     _ => QqPlot::normal(&set.y),
@@ -960,8 +960,8 @@ fn qq_plot(subject: &Subject, plots: &[(&Set, QqPlot)], look: &Look) -> Figure {
         _ if look.counts_nondetects() => {
             "Quantiles that count the nondetects: plotting positions for several detection limits (Helsel-Cohn)."
         }
-        true => "Positions (i-0.5)/n and bias-corrected shape, as ProUCL.",
-        false => "Blom plotting positions, as ProUCL.",
+        true => "Positions (i-0.5)/n and bias-corrected shape.",
+        false => "Blom plotting positions.",
     };
     let tests = look.tests.map(|alpha| {
         format!(

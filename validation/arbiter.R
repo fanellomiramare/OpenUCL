@@ -240,17 +240,12 @@ gof <- function(s) {
         r <- rbind(r, line(paste0(name, ", Gamma"), qgamma((1:n - 0.5) / n, f$k_star, scale = f$theta_star), y))
     }
   }
-  if (any(nd)) { # the censored plot, ours and with ProUCL's positions
-    o <- order(x, !nd); x <- x[o]; nd <- nd[o]; n <- length(x); y <- x[!nd]; f <- if (all(y > 0)) gamma_fit(y)
-    blom <- ppoints(n, 3 / 8)
-    for (own in c(TRUE, if (max(abs(positions(x, nd, FALSE) - blom)) > 1e-12) FALSE)) {
-      name <- if (own) "Censored plot, " else "Censored plot, as ProUCL 5.2, "
-      p <- (if (own) positions(x, nd, FALSE) else blom)[!nd]
-      g <- (if (own) positions(x, nd, TRUE) else (1:n - 0.5) / n)[!nd]
-      r <- rbind(r, line(paste0(name, "Normal"), qnorm(p), y))
-      if (all(y > 0)) r <- rbind(r, line(paste0(name, "Lognormal"), qnorm(p), log(y)))
-      if (!is.null(f)) r <- rbind(r, line(paste0(name, "Gamma"), qgamma(g, f$k_star, scale = f$theta_star), y))
-    }
+  if (any(nd)) { # the censored plot
+    o <- order(x, !nd); x <- x[o]; nd <- nd[o]; y <- x[!nd]; f <- if (all(y > 0)) gamma_fit(y)
+    p <- positions(x, nd, FALSE)[!nd]; g <- positions(x, nd, TRUE)[!nd]
+    r <- rbind(r, line("Censored plot, Normal", qnorm(p), y))
+    if (all(y > 0)) r <- rbind(r, line("Censored plot, Lognormal", qnorm(p), log(y)))
+    if (!is.null(f)) r <- rbind(r, line("Censored plot, Gamma", qgamma(g, f$k_star, scale = f$theta_star), y))
   }
   r
 }
