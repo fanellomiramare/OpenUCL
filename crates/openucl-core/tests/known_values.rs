@@ -347,6 +347,17 @@ fn gamma_critical_values_with_3_and_4_observations() {
     }
 }
 
+/// Beyond the published tables (n = 1000): 8000 samples each in R. The critical value stayed at that of 1000.
+#[test]
+fn gamma_kolmogorov_smirnov_critical_values_beyond_1000_observations() {
+    for (n, k_hat, d) in
+        [(2000, 0.5, 0.0217), (2000, 11.0, 0.0202), (5000, 0.5, 0.0136), (5000, 11.0, 0.0129)]
+    {
+        let gof = openucl_core::gamma::GammaGof { n, k_hat, a2: 0.0, d: 0.0 };
+        assert!((gof.d_critical(0.05).unwrap() / d - 1.0).abs() < 0.03, "n = {n}, k = {k_hat}");
+    }
+}
+
 /// pgamma of R. Audit S5, 9: with 1000 terms the sums stopped short, and data that hardly vary
 /// were "not gamma".
 #[test]

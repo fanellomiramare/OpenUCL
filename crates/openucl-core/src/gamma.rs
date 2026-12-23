@@ -113,10 +113,12 @@ impl GammaGof {
     }
 
     /// Critical value of D; `alpha` must be 0.10, 0.05 or 0.01. D scales as 1/sqrt(n):
-    /// linear in n would be 1% too high at n = 11-12 (checked by simulation).
+    /// linear in n would be 1% too high at n = 11-12 (checked by simulation). The same rule goes
+    /// on from the last row of the table, n = 1000.
     pub fn d_critical(&self, alpha: f64) -> Result<f64> {
         let table = by_level(alpha, [&KS001, &KS005, &KS010])?;
-        Ok(interpolate(table, self.n, self.k_hat, |n| 1.0 / n.sqrt()))
+        let beyond = (N_ROWS[N_ROWS.len() - 1] / self.n as f64).sqrt().min(1.0);
+        Ok(interpolate(table, self.n, self.k_hat, |n| 1.0 / n.sqrt()) * beyond)
     }
 
     pub fn conclusion(&self, alpha: f64) -> Result<Conclusion> {
