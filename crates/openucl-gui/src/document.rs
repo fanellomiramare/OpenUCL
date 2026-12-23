@@ -1,6 +1,7 @@
 //! Open documents: a data table or the results of a module, with the name shown in the
 //! documents panel, and how they are saved. Kept apart from the window so that it can be tested.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use openucl_data::{Cell, Table};
@@ -301,6 +302,21 @@ fn replace(path: &Path, write: impl FnOnce(&Path) -> Result<(), String>) -> Resu
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Whether a column holds names such as the wells "1.1" and "1.10", the same number for Excel. In a
+/// column of measures "0.5" and "0.50" are one value: names repeat, and have no nondetects.
+fn names_alike(table: &Table, column: usize) -> bool {
+    let cells = || table.rows.iter().filter_map(|row| row.get(column)).filter(|c| **c != Cell::Empty);
+    let flags = format!("D_{}", table.columns[column]);
+    if table.columns.iter().any(|c| c.eq_ignore_ascii_case(&flags))
+        || cells().any(|c| matches!(c, Cell::Text(t) if t.starts_with('<')))
+    {
+        return false;
+    }
+    let written: BTreeSet<String> = cells().filter(|c| c.as_number().is_some()).map(display).collect();
+    let numbers: BTreeSet<u64> = cells().filter_map(Cell::as_number).map(f64::to_bits).collect();
+    numbers.len() < written.len() && 2 * written.len() <= cells().count()
+}
+
 fn write_xlsx(table: &Table, sheet: Option<&str>, path: &Path) -> Result<(), String> {
     use rust_xlsxwriter::{Format as Style, Workbook};
     let fail = |e: rust_xlsxwriter::XlsxError| e.to_string();
@@ -314,12 +330,16 @@ fn write_xlsx(table: &Table, sheet: Option<&str>, path: &Path) -> Result<(), Str
     for (column, name) in table.columns.iter().enumerate() {
         worksheet.write_string_with_format(0, column as u16, name, &bold).map_err(fail)?;
     }
+    let names: Vec<bool> = (0..table.columns.len()).map(|column| names_alike(table, column)).collect();
     for (row, cells) in table.rows.iter().enumerate() {
         for (column, cell) in cells.iter().enumerate() {
+            let name = names.get(column) == Some(&true);
             let (row, column) = (row as u32 + 1, column as u16);
             match cell {
-                // "007" is a name. shortcut: "1.10" becomes the number 1.1, which a value column
-                // needs; write it as a text if wells named so are to be told apart after a Save.
+                Cell::Number(_) | Cell::Written(..) if name => {
+                    worksheet.write_string(row, column, display(cell)).map(|_| ())
+                }
+                // "007" is a name.
                 Cell::Written(_, t) if t.starts_with('0') && !t.starts_with("0.") => {
                     worksheet.write_string(row, column, t).map(|_| ())
                 }
@@ -405,6 +425,23 @@ mod tests {
             document.saved(name.into(), name.into());
             assert_eq!(document.can_save_in_place(), ours, "{name}");
         }
+    }
+
+    #[test]
+    fn the_wells_1_1_and_1_10_stay_two_in_excel_and_the_measures_stay_numbers() {
+        let dir = std::env::temp_dir().join(format!("openucl-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = "Well,X,Y,D_Y\n1.1,0.5,0.5,1\n1.1,<0.50,0.50,1\n1.10,0.50,0.5,0\n1.10,0.5,0.50,1\n";
+        std::fs::write(dir.join("a.csv"), text).unwrap();
+        let table = Table::read(&dir.join("a.csv"), &TableOptions::default()).unwrap();
+        let path = dir.join("b.xlsx");
+        save(&Content::Data(table), None, &path).unwrap();
+        let back = Table::read(&path, &TableOptions::default()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let column = |c: usize| back.rows.iter().map(|r| display(&r[c])).collect::<Vec<_>>();
+        assert_eq!(column(0), ["1.1", "1.1", "1.10", "1.10"]);
+        assert_eq!(column(1), ["0.5", "<0.50", "0.5", "0.5"]);
+        assert_eq!(column(2), ["0.5"; 4]);
     }
 
     #[test]
