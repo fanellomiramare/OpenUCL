@@ -116,6 +116,11 @@ impl Ros {
         if observations.iter().any(|o| !o.nondetect && o.value <= 0.0) {
             return err("Lognormal ROS requires strictly positive detected observations.");
         }
+        let detects = || observations.iter().filter(|o| !o.nondetect).map(|o| o.value);
+        // The line would be flat: every nondetect equal to the detects, whatever its limit.
+        if detects().count() > 1 && detects().is_sorted_by(|a, b| a == b) {
+            return err("Lognormal ROS requires detected values that differ.");
+        }
         let line = Line::fit(observations, false, normal::quantile, f64::ln)?;
         let imputed = line.imputed.iter().map(|(v, _)| v.exp());
         Ok(Self::assemble(&line, imputed, 0))

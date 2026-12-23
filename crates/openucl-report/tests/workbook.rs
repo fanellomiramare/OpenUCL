@@ -353,6 +353,22 @@ fn a_test_that_cannot_be_done_is_not_a_failed_test() {
 }
 
 #[test]
+fn identical_detects_are_not_called_not_normal() {
+    let text = ucl_text("2 2 2 2 2 2 2 2 <1 <1 <1");
+    assert!(text.contains("Suggested 95% UCL: 1.98746 (KM (t))"), "{text}");
+    assert!(text.contains("normal not applicable, gamma not applicable, lognormal not applicable"), "{text}");
+    assert!(
+        text.contains("detected values all identical, no distribution can be tested: KM (t) UCL"),
+        "{text}"
+    );
+    assert!(
+        text.contains("LROS not available: Lognormal ROS requires detected values that differ."),
+        "{text}"
+    );
+    assert!(!text.contains("not normal") && !text.contains("LROS (t)"), "{text}");
+}
+
+#[test]
 fn a_ucl_sheet_says_how_many_nondetects_gros_raised() {
     let text = ucl_text("1 2 5 <1 <1 <1 <1 <1 <1 <1 <1 <1");
     let note =

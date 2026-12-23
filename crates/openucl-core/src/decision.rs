@@ -76,6 +76,8 @@ pub struct Distribution {
     pub normal: bool,
     pub gamma: bool,
     pub lognormal: bool,
+    /// All the values are the same: no test can be done.
+    pub identical: bool,
     /// Gamma fit of the detects, when it exists.
     pub fit: Option<GammaMle>,
     /// sd of ln(detects); None when a value is <= 0.
@@ -91,6 +93,7 @@ impl Distribution {
             normal: holds(normality(detects, NORMAL_ALPHA)),
             gamma: holds(GammaGof::compute(detects).and_then(|g| g.conclusion(GAMMA_ALPHA))),
             lognormal: logs.as_ref().is_some_and(|x| holds(normality(x, LOGNORMAL_ALPHA))),
+            identical: detects.is_sorted_by(|a, b| a == b),
             fit: GammaMle::fit(detects).ok(),
             sd_log: logs.filter(|x| x.len() >= 2).map(|x| standard_deviation(&x)),
         }
@@ -138,6 +141,9 @@ pub struct Recommendation {
     pub rationale: String,
 }
 
+/// Only with nondetects: without them there is no limit at all.
+const IDENTICAL: &str = "detected values all identical, no distribution can be tested";
+
 /// Follows the flowcharts for `n` observations, with nondetects or without.
 pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &Candidates) -> Recommendation {
     let branch = if dist.normal {
@@ -169,11 +175,20 @@ pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &C
             &[t_method],
             if nondetects { "Figure C-1" } else { "2.5.2.1, Figure C-1" },
         ),
-        Branch::Undetermined => {
-            Choice::none(format!("{data} not normal at alpha 0.01 and n = {n} < 10"), "Figure C-1")
-        }
+        Branch::Undetermined => Choice::none(
+            if dist.identical {
+                format!("{IDENTICAL}, and n = {n} < 10")
+            } else {
+                format!("{data} not normal at alpha 0.01 and n = {n} < 10")
+            },
+            "Figure C-1",
+        ),
         Branch::Nonparametric => Choice::new(
-            format!("{data} not normal at alpha 0.01, not gamma at 0.05, not lognormal at 0.10"),
+            if dist.identical {
+                IDENTICAL.to_string()
+            } else {
+                format!("{data} not normal at alpha 0.01, not gamma at 0.05, not lognormal at 0.10")
+            },
             &[t_method],
             if nondetects { "Figure C-1" } else { "2.5.2.4, Figure C-1" },
         ),

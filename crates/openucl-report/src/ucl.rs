@@ -100,9 +100,9 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
     };
     let verdicts = |yes| {
         [
-            verdict(distribution.normal, true, yes),
+            verdict(distribution.normal, !distribution.identical, yes),
             verdict(distribution.gamma, distribution.fit.is_some(), yes),
-            verdict(distribution.lognormal, distribution.sd_log.is_some(), yes),
+            verdict(distribution.lognormal, distribution.sd_log.is_some() && !distribution.identical, yes),
         ]
     };
     let choice = recommend(cc, n, has_nd, &distribution, &candidates);
