@@ -1,0 +1,6 @@
+[advisories]
+# RUSTSEC-2026-0628: a crafted .xls, .xlsb or .ods makes calamine 0.38 panic or take all the memory.
+# Versions 0.39 and 0.40 refuse two of ProUCL's example files. The panics are caught
+# (openucl-data, with_workbook) and .xlsb and .ods are not opened; a crafted .xls that the user opens
+# can still close the program for lack of memory. Remove when a fixed version reads those files.
+ignore = ["RUSTSEC-2026-0628"]
