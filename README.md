@@ -13,6 +13,8 @@ one small program, with nothing else to install.
 [![Release](https://img.shields.io/github/v/release/fanellomiramare/OpenUCL)](https://github.com/fanellomiramare/OpenUCL/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
+**New here?** The [User Guide](docs/user-guide.pdf) goes from your data to a result you can explain, one question at a time.
+
 **Download** — [Windows](#download) · [macOS](#download) · [Linux](#download) · [All releases](https://github.com/fanellomiramare/OpenUCL/releases)
 
 *Not affiliated with or endorsed by the U.S. EPA. "ProUCL" is a U.S. EPA product,
@@ -102,6 +104,8 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 >
 > **From v1.0.0-beta to v1.0.0-beta.2** some results change too: the gamma UCLs on GROS, the gamma test above 1 000 values, and
 > the lognormal ROS (LROS) when a detected value is zero or less. [What changes, with the numbers](https://github.com/fanellomiramare/OpenUCL/releases/tag/v1.0.0-beta.2).
+> **v1.0.0-beta.3** computes the same numbers as v1.0.0-beta.2. It corrects one thing in the window: the data of a CSV file saved
+> as `.xlsx` could still turn the well `1.10` into `1.1`, and join the two. Check the files saved that way.
 >
 > Earlier corrections that change results:
 > - [v0.21.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.21.0): in files with one observation per row, nondetects
@@ -261,6 +265,7 @@ Every formula is in the [OpenUCL Technical Guide](docs/technical-guide.pdf), wit
 | 5 | Sample sizes | the eight DQO plans, with exact sizes and power curves | ✅ v0.24: [in the window](docs/graphs.md#sample-sizes) |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ✅ v1.0.0-beta: [compared with R and with saved ProUCL sheets](docs/validation.md); then the whole program reviewed |
 | 6 | Technical Guide → 1.0.0-beta.2 | every formula, with worked examples and simulations | ✅ v1.0.0-beta.2: [the guide](docs/technical-guide.pdf), cited by the sheets; the errors found while writing it are corrected |
+| 6 | User Guide and installers → 1.0.0-beta.3 | the window step by step; one installer per system | ✅ v1.0.0-beta.3: [the guide](docs/user-guide.pdf), the installers, and warnings where a choice can change the answer |
 
 Everything planned for the beta is in it. Before 1.0.0 it needs use on real data: if a result, a file or a dialog does not
 convince you, [open an issue](https://github.com/fanellomiramare/OpenUCL/issues).
@@ -269,6 +274,8 @@ Version-by-version changelog: [Releases](https://github.com/fanellomiramare/Open
 
 ## Documentation
 
+- **[OpenUCL User Guide](docs/user-guide.pdf)** (PDF, 64 pages) — the window step by step, one question per chapter: from
+  opening a file to writing the report, with the common mistakes and what each message means
 - **[OpenUCL Technical Guide](docs/technical-guide.pdf)** (PDF, 141 pages) — the formulas, the assumptions, worked examples,
   simulations of how the methods behave, and what each row of a sheet means. Each release also has it as a web page
 - [Graphs](docs/graphs.md) — examples, the window, and how they are computed

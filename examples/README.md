@@ -1,13 +1,15 @@
 # OpenUCL examples
 
-Small ready-made inputs for trying OpenUCL. `workshop.csv` is
-a plain table, one value per row; the others are in the packed format (see
-[its documentation](../docs/format-packed.md)). Run the commands from this folder. The release archives contain only the program, so
+Small ready-made inputs for trying OpenUCL. `workshop.csv` and `wells.csv` are
+plain tables, one value per row; the others are in the packed format (see
+[its documentation](../docs/format-packed.md)). The [User Guide](../docs/user-guide.pdf) works through the first three in the window. Run the commands from this folder. The release archives contain only the program, so
 download the files from here or clone the repository.
 
 | file | what it is | try it with |
 |---|---|---|
 | [`workshop.csv`](workshop.csv) | invented nickel data, 16 background and 20 site samples, three nondetects written `<5`: a first file for the window, too | `openucl ucl workshop.csv --value-col Nickel --group-col Area` |
+| [`wells.csv`](wells.csv) | invented TCE data, two wells every three months for three years: a trend on real dates | `openucl trend wells.csv --long --value-col TCE --group-col Well --time-col Date` |
+| [`many-wells.csv`](many-wells.csv) | invented data, 30 wells × 4 substances: 120 results at once | `openucl ucl many-wells.csv -o results --workbook` |
 | [`demo-packed.csv`](demo-packed.csv) | 6 series (3 wells × 2 parameters, three series with nondetects) — the batch example | `openucl btv demo-packed.csv -o demo-out` |
 | [`x-example-packed.csv`](x-example-packed.csv) | series X of the Technical Guide Example 2-2 (n = 25) | `openucl ucl x-example-packed.csv` |
 
