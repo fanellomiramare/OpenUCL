@@ -156,6 +156,9 @@ Writing the Technical Guide of OpenUCL, after version 1.0.0-beta, found these. E
   [1% of its detection limit](differences-from-proucl.md#gros-limits-and-the-unit-of-the-data).
 - **Gamma Kolmogorov-Smirnov test above 1 000 observations**: the critical value stayed that of n = 1 000, and data that are not gamma could pass.
 - **Lognormal ROS with a detected value of zero or less**: the value was dropped without a word. Now there is no LROS, and a warning.
+- **Detected values all equal**: the sheet called them "not normal" and gave an LROS. Now it says that no distribution can be checked. The suggested UCL is the same.
+- **Sample sizes for the Wilcoxon tests**: a chance such as 96% beside a number of samples with which the test can never reject. Now it is
+  [0%, with the fewest samples needed](differences-from-proucl.md#differences-in-the-sample-sizes).
 
 ## What is not covered
 

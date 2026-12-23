@@ -14,3 +14,4 @@
 # download from https://www.epa.gov/land-research/proucl-software)
 docs_proucl_5.2/
 *.pdf
+!docs/technical-guide.pdf

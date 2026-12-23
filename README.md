@@ -93,6 +93,9 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 > as one. On the command line the nondetects counted as detected, with a warning, when their `D_` column was not named.
 > Check the results of such files: [v1.0.0-beta](https://github.com/fanellomiramare/OpenUCL/releases/tag/v1.0.0-beta).
 >
+> **From v1.0.0-beta to v1.0.0-beta.2** some results change too: the gamma UCLs on GROS, the gamma test above 1 000 values, and
+> the lognormal ROS (LROS) when a detected value is zero or less. [What changes, with the numbers](https://github.com/fanellomiramare/OpenUCL/releases/tag/v1.0.0-beta.2).
+>
 > Earlier corrections that change results:
 > - [v0.21.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.21.0): in files with one observation per row, nondetects
 >   written `<0.5` were left out without a warning, which usually makes the UCL too high; `1E31` was used as a number; a blank `D_`
@@ -174,6 +177,9 @@ ProUCL 5.2 and two made for the purpose: 44 025 numbers, with [the results for e
 and [what is not covered](docs/validation.md#what-is-not-covered). Most modules are also checked against live ProUCL 5.2 output and the worked examples of its Technical Guide.
 The tests run in CI on all three systems.
 
+Every formula is in the [OpenUCL Technical Guide](docs/technical-guide.pdf), with worked examples. The `eq. 5.4` or
+`section 8.3.5` beside a result on a sheet is its place in the guide.
+
 - **Data reading** — CSV, XLS and XLSX; nondetects from ProUCL's `D_` columns, from a flag
   column with a separate detection limit, or written `<0.5`. Cells that cannot be used are
   always reported, never dropped in silence
@@ -247,6 +253,7 @@ The tests run in CI on all three systems.
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ✅ v0.23: [box plots, histograms, Q-Q plots, goodness of fit with nondetects, trends](docs/graphs.md) |
 | 5 | Sample sizes | the eight DQO plans, with exact sizes and power curves | ✅ v0.24: [in the window](docs/graphs.md#sample-sizes) |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ✅ v1.0.0-beta: [compared with R and with saved ProUCL sheets](docs/validation.md); then the whole program reviewed |
+| 6 | Technical Guide → 1.0.0-beta.2 | every formula, with worked examples and simulations | ✅ v1.0.0-beta.2: [the guide](docs/technical-guide.pdf), cited by the sheets; the errors found while writing it are corrected |
 
 Everything planned for the beta is in it. Before 1.0.0 it needs use on real data: if a result, a file or a dialog does not
 convince you, [open an issue](https://github.com/fanellomiramare/OpenUCL/issues).
@@ -255,6 +262,8 @@ Version-by-version changelog: [Releases](https://github.com/fanellomiramare/Open
 
 ## Documentation
 
+- **[OpenUCL Technical Guide](docs/technical-guide.pdf)** (PDF, 141 pages) — the formulas, the assumptions, worked examples,
+  simulations of how the methods behave, and what each row of a sheet means. Each release also has it as a web page
 - [Graphs](docs/graphs.md) — examples, the window, and how they are computed
 - [Packed series format](docs/format-packed.md) — one series per row, nondetects as `<DL`,
   with the complete batch-output walkthrough
