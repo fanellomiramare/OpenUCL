@@ -1352,6 +1352,10 @@ fn main() -> eframe::Result {
         // The same settings folder (theme, window size) for every version.
         viewport: ViewportBuilder::default()
             .with_app_id("OpenUCL")
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/openucl.png"))
+                    .expect("the icon is a valid PNG"),
+            )
             .with_inner_size([1200.0, 780.0])
             .with_drag_and_drop(true),
         ..Default::default()

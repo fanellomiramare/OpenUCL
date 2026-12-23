@@ -17,5 +17,8 @@ png = "0.18"
 rfd = "0.17"
 rust_xlsxwriter = "0.106"
 
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
 [lints]
 workspace = true
