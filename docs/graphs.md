@@ -41,8 +41,9 @@ under the bars are the single values. A normal, gamma or lognormal curve can be 
 
 ![Lognormal Q-Q plot of zinc in two zones, with 95% bands](images/qq-plot.png)
 
-Normal, gamma or lognormal, with the least squares line, its correlation R and a 95% band: when a
-distribution fits, about 95 points in 100 fall in the band. Here the lognormal fits Basin Trough (R 0.988) and not
+Normal, gamma or lognormal, with the least squares line, its correlation R and a 95% band. The band is
+computed point by point for a known line, and the line drawn follows the points: when a normal or lognormal distribution
+fits, nearly every point falls in the band; with a gamma, about 97 in 100. Here the lognormal fits Basin Trough (R 0.988) and not
 Alluvial Fan (R 0.818).
 
 Graphs are on white. A dark background is a choice of its own, for a slide:
