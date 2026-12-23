@@ -151,8 +151,12 @@ jobs:
           path: zips
 
       - run: |
-          mkdir -p out
-          for part in cli gui; do unzip -q "zips/$part-${{ matrix.package }}.zip" -d "stage/$part"; done
+          mkdir -p out stage
+          for part in cli gui; do
+            zip=zips/$part-${{ matrix.package }}.zip
+            if [ "$RUNNER_OS" = Windows ]; then 7z x "$zip" "-ostage/$part"
+            else unzip -q "$zip" -d "stage/$part"; fi
+          done
 
       - name: Windows
         if: runner.os == 'Windows'
@@ -160,7 +164,7 @@ jobs:
           MSYS2_ARG_CONV_EXCL: '*'
         run: |
           version=$(stage/cli/openucl --version | tr -d '\r' | cut -d' ' -f2)
-          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Qp "/DVersion=$version" '/DStage=..\stage' '/O..\out' packaging/windows.iss
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Qp "/DVersion=$version" '/DStage=..\stage' /Oout packaging/windows.iss
 
       - name: Try it on Windows
         if: runner.os == 'Windows'
