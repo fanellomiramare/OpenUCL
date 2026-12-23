@@ -175,10 +175,9 @@ interface faults.
 
 ## What OpenUCL computes today
 
-Checked against the worked examples of the public ProUCL 5.2 Technical Guide, against R
-and, for most modules, against live ProUCL 5.2 output. The Rust engine was compared with
-the earlier C# one on about 140 000 values, and the differences found are listed in the
-[v0.17.0 release notes](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.17.0).
+Every number on the sheets has been computed a second time in R on the 28 example files of ProUCL 5.2:
+41 485 numbers, with [the results for each module and file](docs/validation.md). Most modules
+are also checked against live ProUCL 5.2 output and the worked examples of its Technical Guide.
 The tests run in CI on all three systems.
 
 - **Data reading** — CSV, XLS and XLSX; nondetects from ProUCL's `D_` columns, from a flag
@@ -195,8 +194,8 @@ The tests run in CI on all three systems.
 - **UCLs with nondetects** — Kaplan-Meier (t, z, Chebyshev, bootstrap, gamma, H-UCL),
   LROS and GROS
 - **UCL recommendation** — the ProUCL 5.2 decision flowcharts, with the reasoning
-  printed on the sheet. With nondetects, three branches are confirmed on live
-  ProUCL output (normal and the two KM-gamma ones)
+  printed on the sheet. Every UCL it can choose is checked in R; with nondetects, three
+  branches are also confirmed on live ProUCL output (normal and the two KM-gamma ones)
 - **Background values** — percentiles, UPLs, UTLs and USLs, with and without nondetects
   (with nondetects: Kaplan-Meier limits, and nonparametric limits from all the values,
   each nondetect at its detection limit, as ProUCL)
@@ -252,10 +251,10 @@ The tests run in CI on all three systems.
 | 4 | Desktop GUI | new interface in Rust: editable data grid, every module | 🔄 window, data grid, light and dark theme, .xlsx results, full precision; every module computed by the engine; editable grid with undo; packed files and a summary of many results; computation on every core |
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ✅ v0.23: [box plots, histograms, Q-Q plots, goodness of fit with nondetects, trends](docs/graphs.md) |
 | 5 | Sample sizes | the eight DQO plans, with exact sizes and power curves | ✅ v0.24: [in the window](docs/graphs.md#sample-sizes) |
-| 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ⬜ planned |
+| 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | 🔄 [compared with R and with saved ProUCL sheets](docs/validation.md); last ProUCL runs and an independent audit to come |
 
-The window computes every module of the command line. Next comes the validation campaign that
-leads to 1.0.0-beta.
+The window computes every module of the command line. What is left before 1.0.0-beta: the last
+runs in ProUCL and an independent audit.
 
 Version-by-version changelog: [Releases](https://github.com/fanellomiramare/OpenUCL/releases).
 
@@ -266,6 +265,7 @@ Version-by-version changelog: [Releases](https://github.com/fanellomiramare/Open
   with the complete batch-output walkthrough
 - [Where OpenUCL differs from ProUCL](docs/differences-from-proucl.md) — every known
   difference, with figures and checks
+- [Validation](docs/validation.md) — every number against R and ProUCL, and [how to repeat it](validation/README.md)
 - [Examples](examples/README.md) — ready-made inputs and the exact commands to try them
 - [ProUCL Technical Guide 5.2](https://www.epa.gov/land-research/proucl-software) —
   the methodological reference (public domain); each implementation cites the

@@ -1,0 +1,146 @@
+series	ASHALL7groups.xls	Id5		Site ID
+series	ASHALL7groups.xls	Ca		Site ID
+series	ASHALL7groups.xls	Na		Site ID
+series	ASHALL7groups.xls	K		Site ID
+series	ASHALL7groups.xls	Cl		Site ID
+series	ASHALL7groups.xls	SO4		Site ID
+series	ASHALL7groups.xls	ALK		Site ID
+series	ASHALL7groups.xls	Id5		
+series	ASHALL7groups.xls	Ca		
+series	ASHALL7groups.xls	Na		
+series	ASHALL7groups.xls	K		
+series	ASHALL7groups.xls	Cl		
+series	ASHALL7groups.xls	SO4		
+series	ASHALL7groups.xls	ALK		
+series	Al-with-Outlier.xls	Aluminum		
+series	Blood_PB.xls	bloodPb	D_bloodPb	
+series	Ex- lognormal-Gamma.xls	X		
+series	FULLIRIS-with-NDs.xls	sp-length	d_sp-length	
+series	FULLIRIS-with-NDs.xls	sp-length	d_sp-length	count
+series	FULLIRIS-with-NDs.xls	sp-width	d_sp-width	
+series	FULLIRIS-with-NDs.xls	sp-width	d_sp-width	count
+series	FULLIRIS-with-NDs.xls	pt-length	d_pt-length	
+series	FULLIRIS-with-NDs.xls	pt-length	d_pt-length	count
+series	FULLIRIS-with-NDs.xls	pt-width	d_pt-width	
+series	FULLIRIS-with-NDs.xls	pt-width	d_pt-width	count
+series	ISM-discrete-data.xlsx	Ln(5,1.5)-200		
+series	ISM-discrete-data.xlsx	Existing-ISM		
+series	ISM-discrete-data.xlsx	ISM_Full_Data		
+series	Ln(2,2)-data-Gen-Stats.xls	ln(2,2)		
+series	MW-1-8-9.xls	Mn-GW		
+series	MW-1-8-9.xls	Mn-GW		Well ID
+series	Nitrate-data-trend-test.xls	Nitrate		
+series	Oahu.xls	Arsenic	D_Arsenic	
+series	Onsite-Lead.xls	OS_Lead		
+series	SuperFund.xls	Aluminum		
+series	SuperFund.xls	Arsenic		
+series	SuperFund.xls	Chromium		
+series	SuperFund.xls	Iron		
+series	SuperFund.xls	Lead		
+series	SuperFund.xls	Manganese		
+series	SuperFund.xls	Thallium		
+series	SuperFund.xls	Vanadium		
+series	SuperFund.xls	Benzo(a)pyrene		
+series	SuperFund.xls	Naphthalene		
+series	SuperFund.xls	Benzo(a)pyrene (w/o)		
+series	TCE-NDs-Blanks-data.xls	TCE	D_TCE	
+series	TRS-Real-data-with-NDs.xls	A-DL	D_A-DL	
+series	Tarone-ware-data.xls	Bckgrnd	D_Bckgrnd	
+series	Tarone-ware-data.xls	Comp	D_Comp	
+series	Tarone-ware-data.xls	Bckgrnd+100	D_Bckgrnd+100	
+series	Tarone-ware-data.xls	Bckgrnd+240	D_Bckgrnd+240	
+series	Theil-Sen-with missing-vals.xls	Val-A-miss		
+series	Time-series-by-groups.xls	data		MW
+series	Trend data-with missing.xls	U (mg/L)		
+series	Trend-MW-28-Real-data.xls	MW-28		
+series	Trend-MW-Real-data.xls	MW-28		
+series	Trend-Sulfate -OLS.xls	Sulfate		
+series	Trend-Theil-sodium.xls	Sodium		
+series	WMW-with NDs.xls	Background	D_Background	
+series	WMW-with NDs.xls	Site	D_Site	
+series	WMW-with ties.xls	X3		
+series	WMW-with ties.xls	Y3		
+series	WSR EPA (2006).xls	WSR1		
+series	WSR EPA (2006).xls	WSR2		
+series	WSR EPA (2006).xls	Arsenic	D_Arsenic	
+series	Zn-Cu-two-zones-NDs.xls	Cu	D_Cu	
+series	Zn-Cu-two-zones-NDs.xls	Cu	D_Cu	Zone
+series	Zn-Cu-two-zones-NDs.xls	Zn	D_Zn	
+series	Zn-Cu-two-zones-NDs.xls	Zn	D_Zn	Zone
+series	pyrene-She-data.xls	Pyrene	D_Pyrene	
+series	silver-data.xls	Silver	D_Silver	
+series	silver-data.xls	Silver		
+series	branches.xlsx	norm3
+series	branches.xlsx	norm4
+series	branches.xlsx	none9
+series	branches.xlsx	gam20low
+series	branches.xlsx	gam60low
+series	branches.xlsx	gam60
+series	branches.xlsx	ln15
+series	branches.xlsx	ln20sd
+series	branches.xlsx	ln40
+series	branches.xlsx	non30
+series	branches-nds.xlsx	nd8	D_nd8
+series	branches-nds.xlsx	g12low	D_g12low
+series	branches-nds.xlsx	g30	D_g30
+series	branches-nds.xlsx	g60	D_g60
+series	branches-nds.xlsx	g60low	D_g60low
+series	branches-nds.xlsx	l30	D_l30
+series	branches-nds.xlsx	l30sd	D_l30sd
+series	branches-nds.xlsx	l80	D_l80
+one	WSR EPA (2006).xls	WSR1			1000	0.5	50
+one	WSR EPA (2006).xls	WSR2			4	0.5	1
+one	WSR EPA (2006).xls	Arsenic	D_Arsenic		2.5	0.1	0.5
+one	SuperFund.xls	Aluminum			8000	0.5	1000
+one	SuperFund.xls	Lead			20	0.1	5
+one	SuperFund.xls	Manganese			100	0.3	20
+one	Blood_PB.xls	bloodPb	D_bloodPb		0.1	0.1	0.02
+one	Zn-Cu-two-zones-NDs.xls	Zn	D_Zn	Zone	15	0.1	5
+one	pyrene-She-data.xls	Pyrene	D_Pyrene		200	0.1	50
+one	ASHALL7groups.xls	Ca		Site ID	50	0.5	5
+one	MW-1-8-9.xls	Mn-GW		Well ID	1000	0.5	100
+one	Onsite-Lead.xls	OS_Lead			20	0.5	5
+one	TCE-NDs-Blanks-data.xls	TCE	D_TCE		5	0.2	1
+one	Nitrate-data-trend-test.xls	Nitrate			15	0.5	1
+two	WMW-with ties.xls	X3		Y3		5
+two	WMW-with NDs.xls	Site	D_Site	Background	D_Background	2
+two	Tarone-ware-data.xls	Comp	D_Comp	Bckgrnd	D_Bckgrnd	1
+two	Tarone-ware-data.xls	Comp	D_Comp	Bckgrnd+100	D_Bckgrnd+100	1
+two	SuperFund.xls	Aluminum		Iron		1000
+two	SuperFund.xls	Lead		Thallium		1
+two	Zn-Cu-two-zones-NDs.xls	Cu	D_Cu	Zn	D_Zn	5
+groups	Zn-Cu-two-zones-NDs.xls	Zn	D_Zn	Zone	Alluvial Fan	Basin Trough	5
+groups	Zn-Cu-two-zones-NDs.xls	Cu	D_Cu	Zone	Alluvial Fan	Basin Trough	5
+groups	FULLIRIS-with-NDs.xls	sp-length	d_sp-length	count	1	2	0.5
+groups	FULLIRIS-with-NDs.xls	pt-width	d_pt-width	count	1	2	0.5
+groups	ASHALL7groups.xls	Ca		Site ID	1	4	5
+groups	ASHALL7groups.xls	SO4		Site ID	2	6	5
+groups	MW-1-8-9.xls	Mn-GW		Well ID	8	9	100
+anova	ASHALL7groups.xls	Id5		Site ID
+anova	ASHALL7groups.xls	Ca		Site ID
+anova	ASHALL7groups.xls	Na		Site ID
+anova	ASHALL7groups.xls	K		Site ID
+anova	ASHALL7groups.xls	Cl		Site ID
+anova	ASHALL7groups.xls	SO4		Site ID
+anova	ASHALL7groups.xls	ALK		Site ID
+anova	FULLIRIS-with-NDs.xls	sp-length	d_sp-length	count
+anova	FULLIRIS-with-NDs.xls	sp-width	d_sp-width	count
+anova	FULLIRIS-with-NDs.xls	pt-length	d_pt-length	count
+anova	FULLIRIS-with-NDs.xls	pt-width	d_pt-width	count
+anova	Zn-Cu-two-zones-NDs.xls	Zn	D_Zn	Zone
+anova	Zn-Cu-two-zones-NDs.xls	Cu	D_Cu	Zone
+anova	Zn-Cu-two-zones-NDs.xls	Zn		Zone
+anova	Zn-Cu-two-zones-NDs.xls	Cu		Zone
+anova	MW-1-8-9.xls	Mn-GW		Well ID
+anova	Time-series-by-groups.xls	data		MW
+trend	Trend-MW-28-Real-data.xls	MW-28			Time (days)-6
+trend	Trend-MW-28-Real-data.xls	MW-28			
+trend	Trend-MW-Real-data.xls	MW-28			Time (days)-6
+trend	Trend-Sulfate -OLS.xls	Sulfate			Date
+trend	Trend-Theil-sodium.xls	Sodium			Date
+trend	Nitrate-data-trend-test.xls	Nitrate			Index
+trend	Theil-Sen-with missing-vals.xls	Val-A-miss			Evt-a-miss
+trend	Trend data-with missing.xls	U (mg/L)			Event
+trend	Trend data-with missing.xls	U (mg/L)			Date
+trend	Time-series-by-groups.xls	data		MW	Event
+trend	MW-1-8-9.xls	Mn-GW		Well ID	index

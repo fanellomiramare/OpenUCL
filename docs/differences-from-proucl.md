@@ -209,6 +209,8 @@ detect the two plots are the same. The sheet gives both lines; the tests, on the
 
 ### Small numerical differences
 
+- **Gamma Anderson-Darling with a far outlier**: ProUCL loses digits in the upper tail. Zinc of Zn-Cu-two-zones-NDs, nondetects
+  at DL: 9.20175 instead of 9.20173. The conclusions are the same.
 - **Gamma UCLs**: up to 0.00003 in relative terms, because ProUCL's chi-square quantile
   is approximate (OpenUCL's agrees with R).
 - **Gamma Anderson-Darling and Kolmogorov-Smirnov critical values**: up to 0.6% between
@@ -426,8 +428,9 @@ not have them.
 - **Mann-Kendall with repeated times**. Two measurements at the same time should count 0
   in S. ProUCL sorts by time and then by increasing value, so each such pair counts +1,
   pushing S towards an upward trend. MW-28 against Time (days)-6, three repeated times:
-  S = −133 and z = −5.000 instead of −136 and −5.114. OpenUCL counts such pairs 0 when
-  a time column is given (`--time-col`, or the time column in the window).
+  S = −133 and z = −5.000 instead of −136 and −5.125. The standard deviation of S ignores them
+  too: 26.4008 instead of 26.3439. OpenUCL counts such pairs 0, and corrects the variance as Kendall (1970) does,
+  when a time column is given (`--time-col`, or the time column in the window). Up to v0.24 it corrected S only.
 - **Theil-Sen confidence interval of the slope**. The upper limit is the M2-th ordered
   slope; Gilbert (1987), the source of the method, takes the (M2 + 1)-th, so the interval
   is one rank too narrow (42.16 instead of 42.92 on Val-A-miss). The Technical Guide also
