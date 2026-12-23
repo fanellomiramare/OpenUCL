@@ -113,8 +113,8 @@ fn compute(cc: f64, observations: &[Observation]) -> ([String; 3], Vec<Option<f6
     v.push(g.and_then(|g| g.limits.adjusted).map(|a| a.ucl));
     let l = nd.as_ref().and_then(|u| u.km_lognormal);
     v.extend([l.map(|l| l.mean_log), l.map(|l| l.sd_log), l.map(|l| l.h), l.map(|l| l.h_ucl)]);
-    let lros = nd.as_ref().and_then(|u| u.lros.as_ref());
-    let gros = nd.as_ref().and_then(|u| u.gros.as_ref());
+    let lros = nd.as_ref().and_then(|u| u.lros.as_ref().ok());
+    let gros = nd.as_ref().and_then(|u| u.gros.as_ref().ok());
     v.extend([lros.map(|u| u.student_t), lros.map(|u| u.percentile_bootstrap), gros.map(|u| u.student_t)]);
     v.extend(gamma_columns(gros.and_then(|u| u.gamma)));
     let positive = observations.iter().all(|o| o.nondetect || o.value > 0.0);
@@ -122,7 +122,9 @@ fn compute(cc: f64, observations: &[Observation]) -> ([String; 3], Vec<Option<f6
     v.extend([line.as_ref().map(|r| r.intercept), line.as_ref().map(|r| r.slope)]);
     let line = nondetects.then(|| Ros::gamma(observations).ok()).flatten();
     v.extend([line.as_ref().map(|r| r.intercept), line.as_ref().map(|r| r.slope)]);
-    v.push(line.as_ref().map(|r| f64::from(r.negative_imputations)));
+    // C# had a floor of 0.01 in any unit: where it, or ours, comes into play the limits are not comparable.
+    let floored = line.as_ref().is_some_and(|r| r.raised > 0 || r.data[d.len()..].iter().any(|v| *v <= 0.01));
+    v.push(line.as_ref().map(|_| f64::from(floored)));
     (text, v.into_iter().map(|x| x.filter(|x| !x.is_nan())).collect())
 }
 
@@ -165,6 +167,9 @@ fn every_result_matches_the_csharp_engine() {
             if skip_ros && ROS_COLUMNS.contains(name) {
                 continue;
             }
+            if shape("gr_neg") == 1.0 && ["gros_t", "gros_app", "gros_adj", "gr_neg"].contains(name) {
+                continue;
+            }
             if detects < 5 && (name.starts_with("a2_c") || name.starts_with("ks_c")) {
                 continue; // C# used the row of n = 5
             }
@@ -205,6 +210,16 @@ fn a_detect_below_the_only_limit_uses_helsel_cohn_positions() {
     assert!((ros.intercept - 1.838568326145).abs() < 1e-11, "{}", ros.intercept);
     assert!((ros.slope - 0.786660623769).abs() < 1e-11, "{}", ros.slope);
     assert!((ros.data[7] - 2.543736).abs() < 1e-6, "{}", ros.data[7]);
+}
+
+/// ln(0) made the line infinite, and the nondetects were imputed as 0 without a warning.
+#[test]
+fn lognormal_ros_needs_positive_detects() {
+    for values in ["0;1;2;3;<1;5", "-1;1;2;3;<1;5"] {
+        let data = values.split(';').map(observation).collect::<Vec<_>>();
+        assert!(Ros::lognormal(&data).is_err(), "{values}");
+        assert!(Ros::normal(&data).is_ok(), "{values}");
+    }
 }
 
 #[test]

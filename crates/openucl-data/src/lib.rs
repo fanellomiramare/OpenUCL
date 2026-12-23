@@ -62,6 +62,16 @@ impl Series {
     pub fn detects(&self) -> Vec<f64> {
         self.observations.iter().filter(|o| !o.nondetect).map(|o| o.value).collect()
     }
+
+    /// For a packed file, whose series has no rows to name. A limit below 0 is left alone: the data may be
+    /// logarithms.
+    pub fn zero_limits(&self) -> Option<String> {
+        match self.observations.iter().filter(|o| o.nondetect && o.value == 0.0).count() {
+            0 => None,
+            1 => Some("1 nondetect has a detection limit of 0: check it".into()),
+            n => Some(format!("{n} nondetects have a detection limit of 0: check them")),
+        }
+    }
 }
 
 /// ProUCL's code of a missing value, with everything above it (User Guide 1.2.4).

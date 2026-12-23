@@ -93,6 +93,9 @@ Older releases and changelogs: [Releases](https://github.com/fanellomiramare/Ope
 > as one. On the command line the nondetects counted as detected, with a warning, when their `D_` column was not named.
 > Check the results of such files: [v1.0.0-beta](https://github.com/fanellomiramare/OpenUCL/releases/tag/v1.0.0-beta).
 >
+> **From v1.0.0-beta to v1.0.0-beta.2** some results change too: the gamma UCLs on GROS, the gamma test above 1 000 values, and
+> the lognormal ROS (LROS) when a detected value is zero or less. [What changes, with the numbers](https://github.com/fanellomiramare/OpenUCL/releases/tag/v1.0.0-beta.2).
+>
 > Earlier corrections that change results:
 > - [v0.21.0](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.21.0): in files with one observation per row, nondetects
 >   written `<0.5` were left out without a warning, which usually makes the UCL too high; `1E31` was used as a number; a blank `D_`
@@ -154,6 +157,7 @@ or lead to another decision, and nothing on its sheet warns. OpenUCL gives the c
 | Suggested UCL with nondetects 📘 | 30 lognormal values | **385** | none can be recommended |
 | Kaplan-Meier BCA bootstrap UCL | 12 values, 2 nondetects | **13.75** | 16.18 |
 | Gamma UCL with few, very skewed values | 8 values, 2 nondetects | **3 461** | 4 077 |
+| Gamma UCL on nondetects imputed by ROS (GROS) | arsenic, the same data in µg/L and in mg/L | **1.271 µg/L, or 0.00904 mg/L**, 7 times as much | the same limit in both units |
 | Land's H-UCL | 60 very skewed values | **105.5** (on the cautious side) | 84.7 |
 | Gehan test with tied values | copper in two zones | **z = −1.37, or −0.03** with the samples swapped | z = −0.71 either way |
 | Nondetects imputed by ROS, by group | zinc in two zones | **beside the rows of another group** | each in its own row |
@@ -162,7 +166,7 @@ or lead to another decision, and nothing on its sheet warns. OpenUCL gives the c
 
 > [!IMPORTANT]
 > ### 🔎 We checked 41 sheets saved from ProUCL 5.2, number by number
-> 🔴 **9 serious** · 🟠 **15 moderate** · 🟡 **15 minor** errors, each with the data and the numbers to check it yourself.
+> 🔴 **10 serious** · 🟠 **15 moderate** · 🟡 **15 minor** errors, each with the data and the numbers to check it yourself.
 >
 > ### 👉 [See all the errors, and every other difference](docs/differences-from-proucl.md)
 
@@ -172,6 +176,9 @@ The numbers on the sheets, and the UCL suggested, have been computed a second ti
 ProUCL 5.2 and two made for the purpose: 44 025 numbers, with [the results for each module and file](docs/validation.md)
 and [what is not covered](docs/validation.md#what-is-not-covered). Most modules are also checked against live ProUCL 5.2 output and the worked examples of its Technical Guide.
 The tests run in CI on all three systems.
+
+Every formula is in the [OpenUCL Technical Guide](docs/technical-guide.pdf), with worked examples. The `eq. 5.4` or
+`section 8.3.5` beside a result on a sheet is its place in the guide.
 
 - **Data reading** — CSV, XLS and XLSX; nondetects from ProUCL's `D_` columns, from a flag
   column with a separate detection limit, or written `<0.5`. Cells that cannot be used are
@@ -203,7 +210,7 @@ The tests run in CI on all three systems.
   (t, Satterthwaite, F, Wilcoxon-Mann-Whitney, and with nondetects Tarone-Ware and Gehan);
   several groups (one-way ANOVA, Kruskal-Wallis). One-sided, two-sided or with a substantial
   difference S; the window asks for the hypothesis [as a question](docs/differences-from-proucl.md#differences-in-the-hypothesis-tests). The rank and sign tests account for the
-  nondetects as the Technical Guide asks; t, F and ANOVA use the detected values only
+  nondetects as the EPA ProUCL guide asks; t, F and ANOVA use the detected values only
 - **Trend** — Mann-Kendall (exact p below 23 values without ties), Theil-Sen, OLS with its
   residuals; on dates, on numbers or on events in file order
 - **Graphs** — box plots, histograms, Q-Q plots and trends in time, by group and for several variables,
@@ -246,6 +253,7 @@ The tests run in CI on all three systems.
 | 5 | Graphs | Q-Q plots, box plots, histograms, time series | ✅ v0.23: [box plots, histograms, Q-Q plots, goodness of fit with nondetects, trends](docs/graphs.md) |
 | 5 | Sample sizes | the eight DQO plans, with exact sizes and power curves | ✅ v0.24: [in the window](docs/graphs.md#sample-sizes) |
 | 6 | Validation campaign → 1.0.0-beta | 28 ProUCL reference data sets, side-by-side comparison | ✅ v1.0.0-beta: [compared with R and with saved ProUCL sheets](docs/validation.md); then the whole program reviewed |
+| 6 | Technical Guide → 1.0.0-beta.2 | every formula, with worked examples and simulations | ✅ v1.0.0-beta.2: [the guide](docs/technical-guide.pdf), cited by the sheets; the errors found while writing it are corrected |
 
 Everything planned for the beta is in it. Before 1.0.0 it needs use on real data: if a result, a file or a dialog does not
 convince you, [open an issue](https://github.com/fanellomiramare/OpenUCL/issues).
@@ -254,6 +262,8 @@ Version-by-version changelog: [Releases](https://github.com/fanellomiramare/Open
 
 ## Documentation
 
+- **[OpenUCL Technical Guide](docs/technical-guide.pdf)** (PDF, 141 pages) — the formulas, the assumptions, worked examples,
+  simulations of how the methods behave, and what each row of a sheet means. Each release also has it as a web page
 - [Graphs](docs/graphs.md) — examples, the window, and how they are computed
 - [Packed series format](docs/format-packed.md) — one series per row, nondetects as `<DL`,
   with the complete batch-output walkthrough

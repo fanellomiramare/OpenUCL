@@ -65,8 +65,10 @@ pub struct Row {
 const WIDTH: usize = 100;
 
 impl Sheet {
-    /// `title` follows the name and version of the program; the time closes the header.
+    /// `title` follows the name and version of the program; what the references are to, and the time, close the header.
     pub fn new(title: &str, mut header: Vec<(&'static str, String)>) -> Self {
+        let guide = format!("equations and sections of the OpenUCL Technical Guide {}", crate::VERSION);
+        header.push(("references", guide));
         header.push(("generated", crate::utc_now()));
         let title = format!("OpenUCL {} - {title}", crate::VERSION);
         Self { title, header, key: Vec::new(), why: None, warning: None, notice: None, sections: Vec::new() }
@@ -93,7 +95,9 @@ impl Sheet {
                     Tone::Passed => " + ",
                     Tone::Notice => " * ",
                 };
-                out.push(format!("{marker}{}: {} ({})", fact.label, fact.value, fact.detail));
+                let detail =
+                    if fact.detail.is_empty() { String::new() } else { format!(" ({})", fact.detail) };
+                out.push(format!("{marker}{}: {}{detail}", fact.label, fact.value));
             }
             out.extend(self.warning.iter().map(|warning| format!("   warning: {warning}")));
             out.extend(self.notice.iter().map(|notice| format!("   note: {notice}")));

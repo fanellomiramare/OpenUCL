@@ -347,6 +347,17 @@ fn gamma_critical_values_with_3_and_4_observations() {
     }
 }
 
+/// Beyond the published tables (n = 1000): 8000 samples each in R. The critical value stayed at that of 1000.
+#[test]
+fn gamma_kolmogorov_smirnov_critical_values_beyond_1000_observations() {
+    for (n, k_hat, d) in
+        [(2000, 0.5, 0.0217), (2000, 11.0, 0.0202), (5000, 0.5, 0.0136), (5000, 11.0, 0.0129)]
+    {
+        let gof = openucl_core::gamma::GammaGof { n, k_hat, a2: 0.0, d: 0.0 };
+        assert!((gof.d_critical(0.05).unwrap() / d - 1.0).abs() < 0.03, "n = {n}, k = {k_hat}");
+    }
+}
+
 /// pgamma of R. Audit S5, 9: with 1000 terms the sums stopped short, and data that hardly vary
 /// were "not gamma".
 #[test]
@@ -433,4 +444,20 @@ fn bootstrap_limits_follow_the_unit_of_the_data() {
             close(small * 1000.0, large);
         }
     }
+}
+
+/// The floor of GROS was 0.01 in any unit: these limits (g30 of branches-nds.xlsx) fell by a fifth from ug/L to mg/L.
+#[test]
+fn gros_limits_follow_the_unit_of_the_data() {
+    let detects = [57.8, 3.71, 25.7, 26.7, 9.68, 60.5, 18.6, 33.6, 60.1, 22.1, 13.0, 23.4, 66.0, 18.0];
+    let limits = [6.53, 6.53, 3.22, 6.53, 3.22, 3.22];
+    let adjusted = |unit: f64| {
+        let detects = detects.iter().map(|v| Observation::detect(v / unit));
+        let data: Vec<_> = detects.chain(limits.iter().map(|v| Observation::nondetect(v / unit))).collect();
+        let ros = openucl_core::censored::Ros::gamma(&data).unwrap();
+        assert!(ros.data[14..].iter().any(|v| (v * unit - 0.0322).abs() < 1e-12), "1% of 3.22");
+        let ucls = Ucls::compute(&ros.data, 0.95, Bootstrap::default()).unwrap();
+        ucls.gamma.unwrap().limits.adjusted.unwrap().ucl * unit
+    };
+    assert!((adjusted(1000.0) / adjusted(1.0) - 1.0).abs() < 1e-9);
 }

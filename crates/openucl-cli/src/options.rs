@@ -162,6 +162,9 @@ impl Options {
             for s in series.iter().filter(|s| s.left_out > 0) {
                 eprintln!("warning: {}: {}", series_name(&s.point, &s.parameter), left_out(s.left_out));
             }
+            for (s, note) in series.iter().filter_map(|s| Some((s, s.zero_limits()?))) {
+                eprintln!("warning: {}: {note}", series_name(&s.point, &s.parameter));
+            }
             return Ok(series);
         }
         let table = self.table(file)?;

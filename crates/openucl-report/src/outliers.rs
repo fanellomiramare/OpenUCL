@@ -41,8 +41,8 @@ pub fn report(s: &Series, source: &Source, max_outliers: usize, half_dl: bool) -
         section.note("the tests use the detected values only.");
     }
     section.note(
-        "outlier tests are exploratory: confirm flagged values with site knowledge before exclusion (TG \
-         section 7.2).",
+        "outlier tests are exploratory: confirm flagged values with site knowledge before exclusion \
+         (section 10.9).",
     );
     section.note("both tests assume normality of the data without the suspected outliers.");
 

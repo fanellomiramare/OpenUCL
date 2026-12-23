@@ -2,6 +2,7 @@
 //! Tests → With NDs → GOF Statistics, Full Precision, on Zn of Zn-Cu-two-zones-NDs.xls.
 
 use openucl_core::Observation;
+use openucl_core::censored::Ros;
 use openucl_data::Series;
 use openucl_report::graph::Nondetects::{self, *};
 use openucl_report::{FULL_PRECISION, Focus, Source, gof, set_digits};
@@ -72,6 +73,12 @@ fn statistic(s: &Series, treatment: Nondetects, focus: Focus, test: &str) -> f64
 fn every_treatment_as_proucl() {
     set_digits(FULL_PRECISION);
     let s = zinc();
+    // ProUCL raises the gamma ROS values below 0.01 to 0.01, OpenUCL to 1% of the detection limit:
+    // here the values are ProUCL's, 0.01 for the 20 nondetects the line puts below zero.
+    let ros = Ros::gamma(&s.observations).unwrap();
+    assert_eq!(ros.raised, 20);
+    let raised = std::iter::repeat_n(0.01, ros.raised);
+    let as_proucl = series(ros.data[..97].iter().copied().chain(raised).map(Observation::detect).collect());
     let near = |found: f64, printed: f64, what: &str| {
         assert!((found - printed).abs() < 2e-6, "{what}: {found} != {printed}");
     };
@@ -91,17 +98,18 @@ fn every_treatment_as_proucl() {
         (LognormalRos, Focus::Lognormal, 0.9748412, [0.1251927, 0.0]),
     ] {
         let what = format!("{treatment:?} {focus:?}");
-        let cells = gof::cells(&s, treatment, 0.05).unwrap();
+        let (s, treatment) = if treatment == GammaRos { (&as_proucl, Hidden) } else { (&s, treatment) };
+        let cells = gof::cells(s, treatment, 0.05).unwrap();
         let at = gof::DISTRIBUTIONS.iter().position(|f| *f == focus).unwrap();
         near(cells[at].plot.as_ref().unwrap().r, r, &what);
         assert_eq!(gof::phrase(cells[at].conclusion), "does not fit", "{what}");
         if focus == Focus::Gamma {
             // ProUCL takes 1 - F at 620, which has few digits left (R: 9.201734 for AtLimit).
-            let a2 = statistic(&s, treatment, focus, "A-D");
+            let a2 = statistic(s, treatment, focus, "A-D");
             assert!((a2 - statistics[0]).abs() < 3e-5, "{what}: {a2}");
-            near(statistic(&s, treatment, focus, "K-S"), statistics[1], &what);
+            near(statistic(s, treatment, focus, "K-S"), statistics[1], &what);
         } else {
-            near(statistic(&s, treatment, focus, "Lilliefors"), statistics[0], &what);
+            near(statistic(s, treatment, focus, "Lilliefors"), statistics[0], &what);
         }
     }
     set_digits(6);

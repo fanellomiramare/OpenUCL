@@ -695,6 +695,9 @@ impl DataCheck {
                 check.notes.push(format!("Row {number}, {} at {}: {out}.", s.parameter, s.point));
                 text += &format!(", {out}");
             }
+            if let Some(note) = s.zero_limits() {
+                check.notes.push(format!("Row {number}, {} at {}: {note}.", s.parameter, s.point));
+            }
             check.rows.insert(row, (2, Mark::Series, text));
             points.insert(s.point.clone());
             parameters.insert(s.parameter.clone());

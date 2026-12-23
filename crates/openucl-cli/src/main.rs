@@ -126,8 +126,10 @@ impl Job<'_> {
             (_, true) => {
                 let tabulated = gamma_level(alpha);
                 let title = format!("GOODNESS OF FIT, GAMMA (alpha = {})", num(tabulated));
-                let mut notes =
-                    vec!["critical values: Singh, Singh and Iaci (2002), TG Appendix A.".to_string()];
+                let mut notes = vec![
+                    "critical values: Singh, Singh and Iaci (2002); OpenUCL Technical Guide, section A.3."
+                        .to_string(),
+                ];
                 if tabulated != alpha {
                     let used = num(tabulated);
                     notes.push(format!(
@@ -160,7 +162,7 @@ impl Job<'_> {
 
     fn nondetect_estimates(&mut self, o: &Options) -> Result<usize> {
         let title = "ESTIMATES WITH NONDETECTS";
-        let notes = ["KM = Kaplan-Meier (TG eq. 4-1..4-3); LROS, GROS = robust ROS (TG section 4.5).".into()];
+        let notes = ["KM = Kaplan-Meier (eq. 4.2-4.4 of the OpenUCL Technical Guide); LROS, GROS = robust ROS (sections 4.3.3, 4.3.4).".into()];
         self.listing(o, "ndstats", title, &listing::NONDETECT_HEADER, &notes, listing::nondetect_estimates)
     }
 

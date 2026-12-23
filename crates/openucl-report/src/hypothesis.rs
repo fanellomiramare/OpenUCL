@@ -10,7 +10,8 @@ use openucl_data::Series;
 use crate::sheet::{Fact, Section, Sheet, Tone};
 use crate::ucl::values_fact;
 use crate::{
-    Pick, Report, Source, cell, identification, nondetects, num, p_value, percent, series_header, yes_no,
+    Pick, Report, Source, cell, identification, nondetects, num, p_equals, p_value, percent, series_header,
+    yes_no,
 };
 
 /// `difference` is the substantial difference S; `p0` and what follows are the proportion test.
@@ -88,16 +89,16 @@ impl TestOptions {
     /// The conclusion in words: red when the data exceed the reference (Form 1), green when they
     /// are shown below it (Form 2), amber when they only differ; `side` says which way.
     fn verdict(self, label: &str, test: &Test, [shown, not_shown]: [String; 2], side: &str) -> Fact {
-        let p = p_value(test.p_value);
+        let p = p_equals(test.p_value);
         let label = format!("{label}, {}", self.form());
         if !test.rejects(self.alpha) {
-            return Fact::new(label, not_shown, format!("H0 kept, p = {p}"), Tone::Plain);
+            return Fact::new(label, not_shown, format!("H0 kept, {p}"), Tone::Plain);
         }
         let (tone, detail) = match self.alternative {
-            Alternative::Greater => (Tone::Failed, format!("H0 rejected, p = {p}")),
-            Alternative::Less => (Tone::Passed, format!("H0 rejected, p = {p}")),
+            Alternative::Greater => (Tone::Failed, format!("H0 rejected, {p}")),
+            Alternative::Less => (Tone::Passed, format!("H0 rejected, {p}")),
             // Short enough for one line of a card.
-            Alternative::TwoSided => (Tone::Notice, format!("p = {p}; {side}")),
+            Alternative::TwoSided => (Tone::Notice, format!("{p}; {side}")),
         };
         Fact::new(label, shown, detail, tone)
     }
@@ -127,7 +128,7 @@ fn censoring(pooled: &[Observation]) -> Option<String> {
     let detects = pooled.iter().filter(|o| !o.nondetect && o.value < limit).count();
     Some(format!(
         "all the nondetects and the {detects} detected values below the largest detection limit, {}, are tied \
-         (TG section 6.9.1.2)",
+         (section 12.3.4)",
         num(limit)
     ))
 }
@@ -255,8 +256,8 @@ pub fn one_sample(
     }
     if nd > 0 && ranks {
         section.note(
-            "sign: the nondetects below Cs count as below it, the others are left out (TG section 6.6.3.2); \
-             signed-rank: half the detection limit replaces the nondetects (TG section 6.6.4.2).",
+            "sign: the nondetects below Cs count as below it, the others are left out (section 11.3.8); \
+             signed-rank: half the detection limit replaces the nondetects (section 11.3.8).",
         );
         let unplaced = data.iter().filter(|o| o.nondetect && o.value >= reference).count();
         if unplaced > 0 {
@@ -321,7 +322,7 @@ fn proportion(
         section.row([name, "", "-", "-", ""]);
         section.note(format!(
             "proportion: the exact p decides. The normal approximation would give {}: it \
-             is not reliable here, because the smaller of n P0 and n (1 - P0) is {}, below 5 (TG section 6.6.2).",
+             is not reliable here, because the smaller of n P0 and n (1 - P0) is {}, below 5 (section 11.5).",
             p_value(approximate.p_value),
             num(test.expected)
         ));
@@ -342,8 +343,8 @@ fn proportion(
     sheet.key.push(options.verdict("Proportion", &exact, words, side(higher)));
     if approximate.rejects(options.alpha) != exact.rejects(options.alpha) {
         sheet.notice = Some(format!(
-            "the normal approximation, p = {}, would {} H0: the exact p decides.",
-            p_value(approximate.p_value),
+            "the normal approximation, {}, would {} H0: the exact p decides.",
+            p_equals(approximate.p_value),
             if approximate.rejects(options.alpha) { "reject" } else { "keep" }
         ));
     }
@@ -478,7 +479,7 @@ pub fn two_sample(
             cells.extend([z, p, reject]);
         }
         section.note(
-            "Gehan and Tarone-Ware include the nondetects at their detection limits (TG sections 6.9.2-6.9.3); \
+            "Gehan and Tarone-Ware include the nondetects at their detection limits (sections 12.3.5, 12.3.6); \
              the normal approximation is unreliable below 10 observations per sample.",
         );
         section.note(format!(
@@ -572,7 +573,7 @@ pub fn anova(groups: &[&Series], source: &Source, alpha: f64, pick: Pick) -> Res
         } else {
             format!("No difference shown in {what}")
         };
-        Fact::new(label, value, format!("p = {}, alpha {level}", p_value(p)), Tone::Plain)
+        Fact::new(label, value, format!("{}, alpha {level}", p_equals(p)), Tone::Plain)
     };
     let columns = ["source", "SS", "df", "MS", "F", "p (upper tail)"];
     let mut hidden = Section::default();
@@ -626,7 +627,7 @@ pub fn anova(groups: &[&Series], source: &Source, alpha: f64, pick: Pick) -> Res
         }
     }
     if let Some(ties) = censoring(&observations.concat()) {
-        section.note(format!("{ties}, as in the Wilcoxon-Mann-Whitney test (TG section 9.3)."));
+        section.note(format!("{ties}, as in the Wilcoxon-Mann-Whitney test (section 13.3.3)."));
     }
     sheet.key = key;
     Ok(Report { sheet, cells, warnings })

@@ -254,6 +254,44 @@ fn values_left_out_are_reported_on_the_terminal_the_sheet_and_the_summary() {
 }
 
 #[test]
+fn a_detection_limit_of_zero_is_reported() {
+    let folder = Folder::new("zerolimit");
+    let long = folder.file("long.csv", "Zn;Cu;D_Cu\n1;0;0\n<0;2;1\n3;-1;0\n4;4;1\n<0;5;1\n");
+    let (_, _, errors) = run(&["summary", &long, "--long"]);
+    assert!(
+        errors.contains("warning: 2 nondetects of Zn have a detection limit of 0: check them (rows 2, 5)"),
+        "{errors}"
+    );
+    assert!(
+        errors.contains("warning: 1 nondetect of Cu has a detection limit of 0: check it (row 1)"),
+        "{errors}"
+    );
+    let packed = folder.file("packed.csv", "p;x;v\nA;Zn;\"1;2;<0;4\"\n");
+    let (_, _, errors) = run(&["summary", &packed]);
+    assert!(errors.contains("warning: A / Zn: 1 nondetect has a detection limit of 0: check it"), "{errors}");
+}
+
+#[test]
+fn a_very_small_p_is_not_written_as_equal_to_less_than() {
+    let folder = Folder::new("smallp");
+    let rows = (1..=20).map(|i| format!("A;{i}\nB;{}\n", 100 * i * i));
+    let file = folder.file("p.csv", &format!("G;Zn\nA;900000\n{}", rows.collect::<String>()));
+    let by_group = folder.file(
+        "g.csv",
+        &format!("G;Zn\n{}", (1..=20).map(|i| format!("A;{i}\nB;{}\n", 500 + i)).collect::<String>()),
+    );
+    for args in [
+        vec!["test1", &file, "--value-col", "Zn", "--cs", "1e6", "--lower"],
+        vec!["test1", &by_group, "--value-col", "Zn", "--cs", "1e6", "--two-sided"],
+        vec!["anova", &by_group, "--value-col", "Zn", "--group-col", "G"],
+        vec!["ucl", &file, "--value-col", "Zn"],
+    ] {
+        let (_, text, errors) = run(&args);
+        assert!(text.contains("p < 0.0001") && !text.contains("= <"), "{args:?}\n{errors}{text}");
+    }
+}
+
+#[test]
 fn a_worksheet_is_chosen_by_name() {
     let book =
         concat!(env!("CARGO_MANIFEST_DIR"), "/../openucl-data/tests/data/two-sheets-typed-numbers.xlsx");

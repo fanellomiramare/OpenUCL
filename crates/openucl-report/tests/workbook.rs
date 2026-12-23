@@ -312,5 +312,75 @@ fn a_ucl_sheet_gives_one_suggestion_and_one_shapiro_wilk() {
     let text = report.sheet.render_text();
     assert_eq!(text.matches("uggest").count(), 1, "{text}");
     assert_eq!(text.matches(" Shapiro-Wilk").count(), 2, "{text}"); // the values and their logarithms
-    assert!(!text.contains("ProUCL"), "{text}");
+    // The guide of the EPA may be named, for its flowcharts and its advice.
+    assert!(!text.replace("the EPA ProUCL guide", "").contains("ProUCL"), "{text}");
+}
+
+/// The text of the UCL sheet; `<` marks a nondetect.
+fn ucl_text(values: &str) -> String {
+    let observation = |v: &str| match v.strip_prefix('<') {
+        Some(limit) => Observation::nondetect(limit.parse().unwrap()),
+        None => Observation::detect(v.parse().unwrap()),
+    };
+    let s = Series { observations: values.split(' ').map(observation).collect(), ..series(false) };
+    let source = Source::of_bytes("values.csv".into(), b"data");
+    ucl::report(&s, &source, ucl::UclOptions::default(), Focus::All).unwrap().sheet.render_text()
+}
+
+#[test]
+fn no_suggestion_leaves_no_empty_brackets() {
+    let text = ucl_text("1 1 1 1 1 1 1 1 90");
+    assert!(text.contains("Suggested 95% UCL: none\n"), "{text}");
+}
+
+#[test]
+fn a_ucl_sheet_says_why_a_nondetect_method_is_missing() {
+    let text = ucl_text("0 1 2 3 <1 5 4 6 <2 7 8 3");
+    for why in [
+        "KM H-UCL not applicable: a value or a detection limit is zero or less.",
+        "LROS not available: Lognormal ROS requires strictly positive detected observations.",
+        "GROS not available: Gamma fit requires strictly positive observations.",
+    ] {
+        assert!(text.contains(why), "{text}");
+    }
+    assert!(!ucl_text("1 2 3 <1 5 4 6 <2 7 8 3").contains("not available"));
+}
+
+#[test]
+fn a_test_that_cannot_be_done_is_not_a_failed_test() {
+    let text = ucl_text("0 1 2 3 <1 5 4 6 <2 7 8 3");
+    assert!(text.contains("normal fits, gamma not applicable, lognormal not applicable"), "{text}");
+    assert!(text.contains("gamma at 0.05 not applicable, lognormal at 0.10 not applicable"), "{text}");
+}
+
+#[test]
+fn identical_detects_are_not_called_not_normal() {
+    let text = ucl_text("2 2 2 2 2 2 2 2 <1 <1 <1");
+    assert!(text.contains("Suggested 95% UCL: 1.98746 (KM (t))"), "{text}");
+    assert!(text.contains("normal not applicable, gamma not applicable, lognormal not applicable"), "{text}");
+    assert!(
+        text.contains("detected values all identical, no distribution can be tested: KM (t) UCL"),
+        "{text}"
+    );
+    assert!(
+        text.contains("LROS not available: Lognormal ROS requires detected values that differ."),
+        "{text}"
+    );
+    assert!(!text.contains("not normal") && !text.contains("LROS (t)"), "{text}");
+}
+
+#[test]
+fn limits_above_every_detect_are_noted_beside_the_kaplan_meier_limits() {
+    let note = "2 of the 3 nondetects have a detection limit above every detected value";
+    assert!(ucl_text("1 2 3 4 5 6 7 8 9 3 <2 <50 <50").contains(note));
+    assert!(!ucl_text("1 2 3 4 5 6 7 8 9 3 <2 <9").contains("above every detected value"));
+}
+
+#[test]
+fn a_ucl_sheet_says_how_many_nondetects_gros_raised() {
+    let text = ucl_text("1 2 5 <1 <1 <1 <1 <1 <1 <1 <1 <1");
+    let note =
+        "GROS: 9 of the 9 nondetects raised to the minimum, 1% of their detection limit: prefer KM or LROS";
+    assert!(text.contains(note), "{text}");
+    assert!(!ucl_text("0.5 0.7 1.5 1.7 2.8 3.2 <1 <1").contains("raised"));
 }

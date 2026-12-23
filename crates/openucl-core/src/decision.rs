@@ -76,6 +76,8 @@ pub struct Distribution {
     pub normal: bool,
     pub gamma: bool,
     pub lognormal: bool,
+    /// All the values are the same: no test can be done.
+    pub identical: bool,
     /// Gamma fit of the detects, when it exists.
     pub fit: Option<GammaMle>,
     /// sd of ln(detects); None when a value is <= 0.
@@ -91,6 +93,7 @@ impl Distribution {
             normal: holds(normality(detects, NORMAL_ALPHA)),
             gamma: holds(GammaGof::compute(detects).and_then(|g| g.conclusion(GAMMA_ALPHA))),
             lognormal: logs.as_ref().is_some_and(|x| holds(normality(x, LOGNORMAL_ALPHA))),
+            identical: detects.is_sorted_by(|a, b| a == b),
             fit: GammaMle::fit(detects).ok(),
             sd_log: logs.filter(|x| x.len() >= 2).map(|x| standard_deviation(&x)),
         }
@@ -111,7 +114,7 @@ impl Candidates<'_> {
     fn value(&self, method: Method) -> Option<f64> {
         let gamma = |u: Option<&Ucls>| u.and_then(|u| u.gamma).map(|g| g.limits);
         let km_gamma = self.nd.and_then(|u| u.km_gamma).map(|g| g.limits);
-        let gros = gamma(self.nd.and_then(|u| u.gros.as_ref()));
+        let gros = gamma(self.nd.and_then(|u| u.gros.as_ref().ok()));
         let value = match method {
             Method::StudentT => return self.full.map(|u| u.student_t).filter(|v| v.is_finite()),
             Method::KmT => return self.nd.map(|u| u.km_t).filter(|v| v.is_finite()),
@@ -138,6 +141,9 @@ pub struct Recommendation {
     pub rationale: String,
 }
 
+/// Only with nondetects: without them there is no limit at all.
+const IDENTICAL: &str = "detected values all identical, no distribution can be tested";
+
 /// Follows the flowcharts for `n` observations, with nondetects or without.
 pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &Candidates) -> Recommendation {
     let branch = if dist.normal {
@@ -153,7 +159,7 @@ pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &C
     };
     if (cc - 0.95).abs() > 1e-9 {
         let rationale = format!(
-            "the flowcharts suggest a UCL only at 95% confidence (TG Appendix C); the {}% UCLs are \
+            "the flowcharts of the EPA ProUCL guide suggest a UCL only at 95% confidence; the {}% UCLs are \
              all listed above (distribution branch: {}).",
             significant(cc * 100.0, 4),
             branch.label()
@@ -167,15 +173,24 @@ pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &C
         Branch::Normal => Choice::new(
             format!("{data} normal or approximately normal at alpha 0.01"),
             &[t_method],
-            if nondetects { "Figure C-1" } else { "2.5.2.1, Figure C-1" },
+            "Figure C-1",
         ),
-        Branch::Undetermined => {
-            Choice::none(format!("{data} not normal at alpha 0.01 and n = {n} < 10"), "Figure C-1")
-        }
+        Branch::Undetermined => Choice::none(
+            if dist.identical {
+                format!("{IDENTICAL}, and n = {n} < 10")
+            } else {
+                format!("{data} not normal at alpha 0.01 and n = {n} < 10")
+            },
+            "Figure C-1",
+        ),
         Branch::Nonparametric => Choice::new(
-            format!("{data} not normal at alpha 0.01, not gamma at 0.05, not lognormal at 0.10"),
+            if dist.identical {
+                IDENTICAL.to_string()
+            } else {
+                format!("{data} not normal at alpha 0.01, not gamma at 0.05, not lognormal at 0.10")
+            },
             &[t_method],
-            if nondetects { "Figure C-1" } else { "2.5.2.4, Figure C-1" },
+            "Figure C-1",
         ),
         Branch::Gamma => {
             let fit = dist.fit.expect("the gamma branch requires a gamma fit");
@@ -223,7 +238,7 @@ impl Choice {
         Recommendation {
             suggestions,
             branch,
-            rationale: format!("{}: {outcome} (TG {}).", self.path, self.source),
+            rationale: format!("{}: {outcome} ({} of the EPA ProUCL guide).", self.path, self.source),
         }
     }
 }
@@ -242,7 +257,7 @@ fn lognormal(path: String, n: usize, sd_log: f64) -> Choice {
         return Choice::none(format!("{path}; H flag, n > 1001"), "Figure C-3");
     }
     let method = if n >= 28 || sd_log < 1.5 { Method::HUcl } else { Method::StudentT };
-    Choice::new(path, &[method], "Table 2-13, Figure C-3")
+    Choice::new(path, &[method], "Figure C-3")
 }
 
 /// Figure C-4.

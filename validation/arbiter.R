@@ -79,7 +79,7 @@ gros <- function(x, nd) {
   f <- gamma_fit(x[!nd]); limits <- sort(x[nd])
   v <- ros(x, nd, function(p) qgamma(p, f$k, scale = f$theta), gamma = TRUE)
   low <- (sum(!nd) + 1):length(v)
-  v[low] <- pmax(v[low], pmin(0.01, limits))
+  v[low] <- pmax(v[low], 0.01 * limits)
   v
 }
 
@@ -772,7 +772,7 @@ results$place <- ifelse(results$section == "key results" & (results$module == "s
                  ifelse(results$module == "gof" & startsWith(results$section, "goodness of fit ("), results$section, ""))
 text <- sub("^(W|D|A2|p) = |^\u2248 ", "", sub(" ?\\(two-sided\\)$|%$", "", results$text))
 text <- sub("^10% .*\\| 5% ([0-9.E+-]+) \\|.*", "\\1", sub("^(\\d+) \\+ \\d+$", "\\1", text))
-results$bound <- text == "<1e-4"
+results$bound <- text %in% c("<1e-4", "p < 0.0001")
 results$number <- suppressWarnings(as.numeric(ifelse(results$bound, "1e-4", text)))
 key <- function(d, place, row) paste(d$module, d$file, d$case, d$options, place, row, d$column, sep = "\t")
 wanted <- key(expected, expected$section, expected$row)
