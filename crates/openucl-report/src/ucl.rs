@@ -16,7 +16,7 @@ use openucl_data::Series;
 use crate::sheet::{Fact, Section, Sheet, Tone};
 use crate::{
     Focus, Report, Source, cell, detect_cells, identification, nondetect_percent, nondetects, num, p_value,
-    percent, series_header, yes_no,
+    percent, series_header,
 };
 
 #[rustfmt::skip]
@@ -91,6 +91,19 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
 
     let distribution = Distribution::evaluate(&detects);
     let candidates = Candidates { full: full.as_ref(), h_ucl: land.map(|l| l.1), nd: nd.as_ref() };
+    // Not failed, but impossible: a value is zero or less, or all are the same.
+    let verdict = |holds: bool, defined: bool, yes: &'static str| match (defined, holds) {
+        (false, _) => "not applicable",
+        (_, true) => yes,
+        (_, false) => "no",
+    };
+    let verdicts = |yes| {
+        [
+            verdict(distribution.normal, true, yes),
+            verdict(distribution.gamma, distribution.fit.is_some(), yes),
+            verdict(distribution.lognormal, distribution.sd_log.is_some(), yes),
+        ]
+    };
     let choice = recommend(cc, n, has_nd, &distribution, &candidates);
     let add =
         |section: &mut Section, family, method: Option<Method>, name: &str, value: f64, reference: &str| {
@@ -222,13 +235,8 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
     let mut key = vec![values_fact(s)];
     match focus {
         Focus::All | Focus::Nonparametric => {
-            let holds = |b: bool| if b { "fits" } else { "no" };
-            let fits = format!(
-                "normal {}, gamma {}, lognormal {}",
-                holds(distribution.normal),
-                holds(distribution.gamma),
-                holds(distribution.lognormal)
-            );
+            let [normal, gamma, lognormal] = verdicts("fits");
+            let fits = format!("normal {normal}, gamma {gamma}, lognormal {lognormal}");
             key.push(fact("Distribution of the detects", choice.branch.label().into(), fits, Tone::Plain));
         }
         _ => {
@@ -269,12 +277,10 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
                 section.row([&format!("or {ucl}"), "alternative suggested by the same flowchart branch"]);
             }
         }
+        let [normal, gamma, lognormal] = verdicts("yes");
         let mut note = format!(
-            "decision GOF on the detected data at the flowchart levels (TG Appendix C): normal at 0.01 {}, gamma \
-             at 0.05 {}, lognormal at 0.10 {}; n = {n}",
-            yes_no(distribution.normal),
-            yes_no(distribution.gamma),
-            yes_no(distribution.lognormal)
+            "decision GOF on the detected data at the flowchart levels (TG Appendix C): normal at 0.01 {normal}, \
+             gamma at 0.05 {gamma}, lognormal at 0.10 {lognormal}; n = {n}"
         );
         if let Some(fit) = distribution.fit {
             note += &format!(", k-hat = {}, k* = {}", num(fit.k_hat), num(fit.k_star));
