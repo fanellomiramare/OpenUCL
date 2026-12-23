@@ -12,7 +12,8 @@ here = os.path.dirname(os.path.abspath(__file__))
 expected = collections.defaultdict(dict)
 with open(os.path.join(output, "compared.tsv"), encoding="utf-8") as lines:
     for r in csv.DictReader(lines, delimiter="\t", quoting=csv.QUOTE_NONE):
-        if r["value"] != "NA" and r["kind"] == "exact" and r["ok"] == "TRUE":
+        if r["value"] != "NA" and r["kind"] == "exact" and r["ok"] == "TRUE" \
+                and r["section"] != "key results" and r["column"] != "method":
             expected[r["module"], r["file"], r["case"], r["options"]][r["section"], r["row"], r["column"]] = float(r["value"])
 
 
@@ -20,7 +21,7 @@ def commands():
     """Module, file, options of the export, options of the program and whether the values are flagged."""
     for line in open(os.path.join(here, "cases.tsv"), encoding="utf-8"):
         kind, file, *f = line.rstrip("\n").split("\t") + [""] * 6
-        columns = ["--value-col", f[0]] + (["--nd-flag-col", f[1]] if f[1] else [])
+        columns = ["--value-col", f[0]] + ["--nd-flag-col", f[1] or "none"]
         groups = ["--group-col", f[2]] if f[2] else []
         if kind == "series":
             yield "ucl", file, "", columns + groups, f

@@ -10,7 +10,7 @@ pub struct Sheet {
     pub why: Option<String>,
     /// A caution about the results above, in words, such as data that do not fit the model.
     pub warning: Option<String>,
-    /// Where ProUCL 5.2 would conclude otherwise, and why (plan 1.2).
+    /// What to know when a less exact method would conclude otherwise.
     pub notice: Option<String>,
     pub sections: Vec<Section>,
 }
@@ -32,7 +32,7 @@ pub enum Tone {
     Suggested,
     Failed,
     Passed,
-    /// In amber: what ProUCL 5.2 would give instead, or a result to look at.
+    /// In amber: a result to look at.
     Notice,
 }
 
@@ -96,7 +96,7 @@ impl Sheet {
                 out.push(format!("{marker}{}: {} ({})", fact.label, fact.value, fact.detail));
             }
             out.extend(self.warning.iter().map(|warning| format!("   warning: {warning}")));
-            out.extend(self.notice.iter().map(|notice| format!("   parity: {notice}")));
+            out.extend(self.notice.iter().map(|notice| format!("   note: {notice}")));
             out.extend(self.why.iter().map(|why| format!("   why: {why}")));
             out.push(line("-"));
         }

@@ -115,7 +115,7 @@ impl Ucls {
         let gamma = GammaMle::fit(data)
             .ok()
             .map(|fit| GammaUcls { fit, limits: GammaLimits::new(mean, fit.k_star, n, alpha) });
-        let boot = bootstrap_ucls(data, mean, se, alpha, bootstrap);
+        let boot = bootstrap_ucls(data, mean, sd, alpha, bootstrap);
 
         Ok(Self {
             mean,
@@ -125,7 +125,7 @@ impl Ucls {
             modified_t: mean + mu3 / (6.0 * sd * sd * nf) + t * se,
             clt: mean + z * se,
             adjusted_clt: mean + (z + skewness * (1.0 + 2.0 * z * z) / (6.0 * nf.sqrt())) * se,
-            chebyshev: mean + chebyshev_factor(alpha) * se,
+            chebyshev: chebyshev(mean, se, cc),
             gamma,
             standard_bootstrap: boot.standard,
             percentile_bootstrap: boot.percentile,
@@ -139,6 +139,15 @@ pub(crate) fn chebyshev_factor(alpha: f64) -> f64 {
     (1.0 / alpha - 1.0).sqrt()
 }
 
+/// Chebyshev UCL of a mean with standard error `se` (TG eq. 2-46).
+pub fn chebyshev(mean: f64, se: f64, cc: f64) -> f64 {
+    mean + chebyshev_factor(1.0 - cc) * se
+}
+
+/// A resample of one value repeated has no spread: what rounding leaves of it, over this part of
+/// the spread of the data, would make its t statistic millions.
+pub(crate) const NO_SPREAD: f64 = 1e-9;
+
 struct BootstrapUcls {
     standard: f64,
     percentile: f64,
@@ -146,20 +155,15 @@ struct BootstrapUcls {
     t: f64,
 }
 
-fn bootstrap_ucls(data: &[f64], mean_all: f64, se: f64, alpha: f64, options: Bootstrap) -> BootstrapUcls {
+fn bootstrap_ucls(data: &[f64], mean_all: f64, sd: f64, alpha: f64, options: Bootstrap) -> BootstrapUcls {
     let nf = data.len() as f64;
     let mut rng = SeededRng::new(options.seed);
+    let mut resample = vec![0.0; data.len()];
     let (means, pivots): (Vec<f64>, Vec<f64>) = (0..options.runs)
         .map(|_| {
-            let (mut sum, mut squares) = (0.0, 0.0);
-            for _ in data {
-                let v = data[rng.next_index(data.len())];
-                sum += v;
-                squares += v * v;
-            }
-            let m = sum / nf;
-            let variance = (squares - nf * m * m) / (nf - 1.0);
-            let pivot = if variance > 0.0 { nf.sqrt() * (m - mean_all) / variance.sqrt() } else { 0.0 };
+            resample.fill_with(|| data[rng.next_index(data.len())]);
+            let (m, spread) = (mean(&resample), standard_deviation(&resample));
+            let pivot = if spread > NO_SPREAD * sd { nf.sqrt() * (m - mean_all) / spread } else { 0.0 };
             (m, pivot)
         })
         .unzip();
@@ -172,7 +176,7 @@ fn bootstrap_ucls(data: &[f64], mean_all: f64, se: f64, alpha: f64, options: Boo
         percentile: ordered(&means, 1.0 - alpha),
         // The mean of the leave-one-out means is the sample mean.
         bca: bca(&means, mean_all, mean_all, leave_one_out, alpha),
-        t: mean_all - ordered(&pivots, alpha) * se,
+        t: mean_all - ordered(&pivots, alpha) * sd / nf.sqrt(),
     }
 }
 
@@ -186,7 +190,11 @@ pub(crate) fn bca(
     alpha: f64,
 ) -> f64 {
     let runs = ordered_estimates.len() as f64;
-    let below = ordered_estimates.partition_point(|m| *m < point) as f64;
+    // Estimates equal to the point but for the rounding are not below it, or the limit would change
+    // with the unit of the data.
+    let [first, last] = [ordered_estimates[0], ordered_estimates[ordered_estimates.len() - 1]];
+    let rounding = 1e-12 * first.abs().max(last.abs());
+    let below = ordered_estimates.partition_point(|m| *m < point - rounding) as f64;
     // The normal quantile is infinite at 0 and 1.
     let z0 = if below == 0.0 {
         -6.0

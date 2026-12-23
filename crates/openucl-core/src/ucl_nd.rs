@@ -4,7 +4,7 @@ use crate::censored::{KaplanMeier, Ros};
 use crate::gamma::bias_corrected_shape;
 use crate::rng::SeededRng;
 use crate::sample::{mean, ordered, sorted};
-use crate::ucl::{Bootstrap, GammaLimits, Ucls, bca, chebyshev_factor, check_confidence};
+use crate::ucl::{Bootstrap, GammaLimits, Ucls, bca, chebyshev, check_confidence};
 use crate::{Observation, Result, err, land, normal, student_t};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -89,7 +89,7 @@ impl NdUcls {
             km,
             km_t: km.mean + student_t::quantile(cc, n as f64 - 1.0) * km.se,
             km_z: km.mean + normal::quantile(cc) * km.se,
-            km_chebyshev: km.mean + chebyshev_factor(alpha) * km.se,
+            km_chebyshev: chebyshev(km.mean, km.se, cc),
             km_percentile_bootstrap: ordered(&means, 1.0 - alpha),
             km_bca_bootstrap: bca(&means, km.mean, mean(&jackknife), jackknife.iter().copied(), alpha),
             km_bootstrap_t: km.mean - ordered(&sorted(&pivots), alpha) * km.se,

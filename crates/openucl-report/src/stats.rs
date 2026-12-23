@@ -108,7 +108,7 @@ pub fn report(s: &Series, source: &Source, log: bool) -> Result<Report, String> 
     section.row(["skewness", &num((n > 2).then(|| skewness(&detects)))]);
     section.row(["kurtosis", &num((n > 3).then(|| kurtosis(&detects)))]);
     section.row(["CV", &num(sd / m)]);
-    section.note("MAD/0.675: the median absolute deviation divided by 0.6745, as ProUCL computes it.");
+    section.note("MAD/0.675: the median absolute deviation divided by 0.6745.");
 
     let all: Vec<f64> = s.observations.iter().map(|o| o.value).collect();
     let name =
@@ -117,7 +117,7 @@ pub fn report(s: &Series, source: &Source, log: bool) -> Result<Report, String> 
     for (p, label) in PERCENTILES {
         section.row([label, &num(percentile(&all, p))]);
     }
-    section.note("between ordered values, as ProUCL and Excel's PERCENTILE.");
+    section.note("between ordered values, as Excel's PERCENTILE.");
 
     let mut cells = identification(s);
     cells.extend(detect_cells(&detects));

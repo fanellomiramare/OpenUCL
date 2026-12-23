@@ -141,7 +141,7 @@ impl Job<'_> {
                 let distribution = if lognormal { "LOGNORMAL" } else { "NORMAL" };
                 let title = format!("GOODNESS OF FIT, {distribution} (alpha = {})", num(alpha));
                 let mut notes = vec![
-                    "Shapiro-Wilk by AS R94 (Royston 1995), up to n = 2000 as in ProUCL; Lilliefors critical \
+                    "Shapiro-Wilk by AS R94 (Royston 1995), up to n = 2000; Lilliefors critical \
                      values by Abdi and Molin (2007)."
                         .to_string(),
                 ];
@@ -307,7 +307,7 @@ impl Job<'_> {
             let show = |c: &Cell| match c {
                 Cell::Empty => "''".to_string(),
                 Cell::Number(v) => num(*v),
-                Cell::Text(s) => format!("'{s}'"),
+                Cell::Text(s) | Cell::Written(_, s) => format!("'{s}'"),
             };
             let cells: Vec<String> = row.iter().map(show).collect();
             writeln!(self.out, "{i:>4}: {}", cells.join(" | "))?;
@@ -385,6 +385,13 @@ impl Job<'_> {
         let files = match batch {
             Some(b) => {
                 let sheets = b.sheets_dir().display().to_string();
+                let earlier = b.earlier_sheets();
+                if earlier > 0 {
+                    eprintln!(
+                        "warning: {sheets} also holds {earlier} earlier sheet{}, not of this run",
+                        if earlier == 1 { "" } else { "s" }
+                    );
+                }
                 let mut workbook = String::new();
                 if o.has("--workbook") {
                     let path = b.write_workbook(&self.arguments, header, &kept)?;

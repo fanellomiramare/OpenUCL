@@ -39,17 +39,38 @@ command runs.
   single value such as `1,5` is ambiguous (read as two values) — set `--value-sep`
   in that case.
 
+## Decimal or thousands?
+
+`1,234` is 1.234 in Italy and 1234 in the United States. OpenUCL looks at the other values of the same
+column (in the packed layout, of the same cell):
+
+| The column also holds | Then `1,234` is |
+|---|---|
+| `2,5` or `0,125`, which can only be decimals | 1.234 |
+| `1,234,567`, `1,234.5` or `0.5`: the comma can only mark thousands | 1234 |
+| nothing that tells, in a CSV file separated by `;` | 1.234 |
+| nothing that tells, in any other file, or values that contradict each other | left out, with a warning that names it |
+
+Numbers stored as numbers in an Excel file have no such doubt.
+
+## Text of a CSV file
+
+- UTF-8, UTF-16 with its mark, or Windows-1252, the encoding of Excel's plain "CSV".
+- A cell between double quotes may hold separators and line ends; `""` is a quote.
+- Names of points and groups are kept as written: the well `1.10` is not `1.1`, nor is `001` the well `1`.
+
 ## Nondetects in the long layout
 
-ProUCL treats any column whose name starts with `D_` as a nondetect flag column. OpenUCL
-does not pick those columns by itself, because the name of a parameter may start with
-`D_` too: the flag column must be named with `--nd-flag-col`.
+As in ProUCL, the column `D_TCE` flags the nondetects of the column `TCE`, without being named; a
+note on the terminal says so. A column `D_X` without a column `X` is a variable like any other.
 
 ```
-openucl ucl data.xls --value-col TCE --nd-flag-col D_TCE
-openucl anova data.xls --group-col Zone --value-col Zn --value-col Cu --nd-flag-col D_Zn --nd-flag-col D_Cu
+openucl ucl data.xls --value-col TCE
+openucl anova data.xls --group-col Zone --value-col Zn --value-col Cu
 ```
 
+- `--nd-flag-col` names a flag column with another name. `--nd-flag-col none` counts every value as
+  detected, whatever its flag says.
 - One `--nd-flag-col` holds for every variable. To give each variable its own, repeat the
   option once for each `--value-col`, in the same order.
 - In a `D_` column holding 0/1, `0` marks the nondetects, as in ProUCL; in any other flag
@@ -61,8 +82,8 @@ openucl anova data.xls --group-col Zone --value-col Zn --value-col Cu --nd-flag-
 - A blank cell of a `D_` column beside a value marks a nondetect, as in ProUCL.
 - Any other text among the values, and `1E31` and over, is left out: a warning gives the text
   and the row, counted from 1 under the header, as `openucl dump` shows them.
-- If a variable has a `D_` column with nondetects and the command does not use it, a
-  warning says so: without it, the detection limits count as detected values.
+- If a variable has a `D_` column with nondetects and `--nd-flag-col` names another column or
+  `none`, a warning says so: the detection limits then count as detected values.
 
 A CSV file is read in the long layout with `--long`, or when one of the options above is
 given; `.xls` and `.xlsx` files always are. `--sheet <name>` selects a worksheet, by name or

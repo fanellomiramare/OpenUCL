@@ -54,16 +54,11 @@ impl QqPlot {
 
     /// The censored plot (TG figures 4-2 and 4-11, ProUCL's Using Censored Plot): only the detects are points, at
     /// quantiles that count the nondetects. The positions are the ones of the ROS methods, for one
-    /// or more detection limits. `as_proucl`: every nondetect takes the rank of its limit, as if
-    /// measured there, which is the same only with one limit below every detect.
-    pub fn censored(
-        observations: &[Observation],
-        distribution: Distribution,
-        as_proucl: bool,
-    ) -> Result<Self> {
+    /// or more detection limits.
+    pub fn censored(observations: &[Observation], distribution: Distribution) -> Result<Self> {
         let ordered = sort_observations(observations);
         let gamma = distribution == Distribution::Gamma;
-        let positions = if as_proucl || ordered.iter().all(|o| !o.nondetect) {
+        let positions = if ordered.iter().all(|o| !o.nondetect) {
             let (first, more) = if gamma { (0.5, 0.0) } else { (0.625, 0.25) };
             let n = ordered.len() as f64 + more;
             (0..ordered.len()).map(|i| (i as f64 + first) / n).collect()
@@ -200,6 +195,16 @@ mod tests {
         assert!(QqPlot::normal(&[5.0; 6]).is_err());
     }
 
+    /// ProUCL's censored plot, lognormal: every nondetect takes the rank of its limit, as if measured
+    /// there. Kept as evidence for docs/differences-from-proucl.md.
+    fn censored_as_proucl(sample: &[Observation]) -> QqPlot {
+        let ordered = sort_observations(sample);
+        let position = |i: usize| (i as f64 + 0.625) / (ordered.len() as f64 + 0.25);
+        let detects = ordered.iter().enumerate().filter(|(_, o)| !o.nondetect);
+        let (x, y) = detects.map(|(i, o)| (normal::quantile(position(i)), o.value.ln())).unzip();
+        QqPlot::fit(x, y, None).unwrap()
+    }
+
     /// TG example 4-9 (n = 25, 11 nondetects at 7 limits): the panel of ProUCL's censored plot
     /// in figure 4-11.
     #[test]
@@ -211,7 +216,7 @@ mod tests {
             .into_iter()
             .chain(detects.map(Observation::detect))
             .collect();
-        let plot = QqPlot::censored(&sample, Distribution::Lognormal, true).unwrap();
+        let plot = censored_as_proucl(&sample);
         for (found, printed, digits) in [
             (plot.slope, 2.64, 0.005),
             (plot.intercept, 0.576, 5e-4),
@@ -220,21 +225,28 @@ mod tests {
         ] {
             assert!((found - printed).abs() <= digits, "{found} != {printed}");
         }
+        // Zinc of Zn-Cu-two-zones-NDs, printed beside ProUCL's graph.
+        let measured = values(&DETECTS, 1.0).into_iter().map(Observation::detect);
+        let zinc: Vec<_> =
+            measured.chain(values(&NONDETECTS, 1.0).into_iter().map(Observation::nondetect)).collect();
+        let zinc = censored_as_proucl(&zinc);
+        for (found, printed) in [(zinc.slope, 0.774), (zinc.intercept, 2.615), (zinc.r, 0.946)] {
+            assert!((found - printed).abs() <= 5e-4, "{found} != {printed}");
+        }
         // The same line as the ROS that imputes the nondetects, not ProUCL's.
-        let own = QqPlot::censored(&sample, Distribution::Lognormal, false).unwrap();
+        let own = QqPlot::censored(&sample, Distribution::Lognormal).unwrap();
         let ros = crate::censored::Ros::lognormal(&sample).unwrap();
         assert!((own.slope - ros.slope).abs() < 1e-9 && (own.intercept - ros.intercept).abs() < 1e-9);
         assert!((own.slope - plot.slope).abs() > 0.05, "{} {}", own.slope, plot.slope);
 
-        // One limit below every detect: the two agree, for the three distributions.
+        // One limit below every detect: the two agree.
         let one: Vec<Observation> =
             [Observation::nondetect(0.1); 5].into_iter().chain(detects.map(Observation::detect)).collect();
+        assert_eq!(QqPlot::censored(&one, Distribution::Lognormal).unwrap(), censored_as_proucl(&one));
+        // Without nondetects it is the ordinary plot.
         for d in [Distribution::Normal, Distribution::Gamma, Distribution::Lognormal] {
-            let plots = [false, true].map(|as_proucl| QqPlot::censored(&one, d, as_proucl).unwrap());
-            assert_eq!(plots[0], plots[1]);
-            // Without nondetects it is the ordinary plot.
             let detects = detects.map(Observation::detect);
-            let plain = QqPlot::censored(&detects, d, false).unwrap();
+            let plain = QqPlot::censored(&detects, d).unwrap();
             let values = detects.map(|o| o.value);
             let expected = match d {
                 Distribution::Normal => QqPlot::normal(&values),

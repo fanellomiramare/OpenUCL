@@ -3,11 +3,14 @@
 
 use openucl_core::anova::{Anova, KruskalWallis};
 use openucl_core::btv::{Btv, BtvOptions, NdBtv};
+use openucl_core::gamma::GammaGof;
 use openucl_core::lognormal::hall_bootstrap;
 use openucl_core::noncentral_t::tolerance_factor;
 use openucl_core::outliers::{Dixon, Rosner};
+use openucl_core::special::{gamma_p, gamma_q};
 use openucl_core::trend::Trend;
-use openucl_core::ucl::Bootstrap;
+use openucl_core::ucl::{Bootstrap, Ucls};
+use openucl_core::ucl_nd::NdUcls;
 use openucl_core::{Alternative, Observation, one_sample, two_sample};
 
 const X: [f64; 7] = [2.1, 3.4, 1.9, 5.6, 4.4, 3.3, 2.8];
@@ -264,56 +267,6 @@ fn hall_bootstrap_holds_without_skewness() {
     assert!((5.0..7.0).contains(&exact), "{exact}");
 }
 
-/// ProUCL 5.2's Shapiro-Wilk (decision #94, plan 1.2) against its live output: the 1965 table
-/// up to n = 50 (run M on SuperFund, run K on the Oahu detects), AS 181 above (silver, n = 56).
-#[test]
-fn shapiro_wilk_as_proucl_matches_its_output() {
-    use openucl_core::gof::ProUclShapiroWilk;
-    let w = |x: &[f64]| ProUclShapiroWilk::compute(x).unwrap();
-    let aluminum = [
-        6280., 3830., 3900., 5130., 9310., 15300., 9730., 7840., 10400., 16200., 6350., 10700., 15400.,
-        12500., 2850., 9040., 2700., 1710., 3430., 6790., 11600., 4110., 7230., 4610.,
-    ];
-    let iron = [
-        4600., 4330., 13000., 4300., 11300., 18700., 10000., 8900., 12400., 18200., 7340., 10900., 14400.,
-        11800., 4090., 15300., 6030., 3060., 4470., 9230.,
-    ];
-    let vanadium =
-        [12., 8.4, 11., 9., 22., 32., 19., 17., 21., 32., 15., 21., 28., 25., 8., 24., 11., 7.2, 8.1, 16.];
-    let oahu = [0.5, 0.5, 0.5, 0.6, 0.7, 0.7, 0.9, 1.5, 1.7, 2.8, 3.2];
-    for (x, expected) in
-        [(&aluminum[..], 0.9391002), (&iron, 0.9360343), (&vanadium, 0.9245089), (&oahu, 0.7767117)]
-    {
-        assert!((w(x).w - expected).abs() < 5e-7, "W {} expected {expected}", w(x).w);
-        assert_eq!(w(x).p_value, None, "ProUCL uses the 1965 table up to n = 50");
-    }
-    let aluminum = w(&aluminum);
-    assert_eq!(aluminum.critical_value(0.05), Some(0.916));
-    assert_eq!(aluminum.passes(0.05), Some(true));
-    assert_eq!(aluminum.passes(0.03), None);
-
-    let silver: Vec<f64> =
-        "0.1 0.1 0.1 0.1 0.2 0.2 0.2 0.2 0.2 0.3 0.5 0.5 0.7 0.8 1 1 1 1 1 1 1 1 1 1 1 1 1 1.2 1.4 \
-                            1.5 2 2 2 2 2 2.5 2.7 3.2 4.4 5 5 5 5 6 10 10 10 10 10 10 20 20 20 25 90 560"
-            .split_whitespace()
-            .map(|v| v.parse().unwrap())
-            .collect();
-    let logs = |x: &[f64]| x.iter().map(|v| v.ln()).collect::<Vec<_>>();
-    let without_560 = &silver[..55];
-    for (x, expected_w, expected_p) in [
-        (silver.clone(), 0.2058465, None),
-        (logs(&silver), 0.9512797, Some(0.0464454)),
-        (without_560.to_vec(), 0.4256735, None),
-        (logs(without_560), 0.9589167, Some(0.1141161)),
-    ] {
-        let sw = w(&x);
-        assert!((sw.w - expected_w).abs() < 5e-7, "W {} expected {expected_w}", sw.w);
-        if let Some(p) = expected_p {
-            // ProUCL's p differs by up to 4e-7 (single precision in AS 181).
-            assert!((sw.p_value.unwrap() - p).abs() < 5e-7, "p {:?} expected {p}", sw.p_value);
-        }
-    }
-}
 /// SuperFund.xls, one of ProUCL's example files.
 #[rustfmt::skip]
 const ALUMINUM: [f64; 24] = [6280.0, 3830.0, 3900.0, 5130.0, 9310.0, 15300.0, 9730.0, 7840.0, 10400.0, 16200.0, 6350.0, 10700.0, 15400.0, 12500.0, 2850.0, 9040.0, 2700.0, 1710.0, 3430.0, 6790.0, 11600.0, 4110.0, 7230.0, 4610.0];
@@ -391,5 +344,93 @@ fn gamma_critical_values_with_3_and_4_observations() {
         let gof = openucl_core::gamma::GammaGof { n, k_hat, a2: 0.0, d: 0.0 };
         assert!((gof.a2_critical(0.05).unwrap() - a2).abs() < 0.0005, "A-D, n = {n}, k = {k_hat}");
         assert!((gof.d_critical(0.05).unwrap() - d).abs() < 0.0005, "K-S, n = {n}, k = {k_hat}");
+    }
+}
+
+/// pgamma of R. Audit S5, 9: with 1000 terms the sums stopped short, and data that hardly vary
+/// were "not gamma".
+#[test]
+fn incomplete_gamma_of_a_large_shape() {
+    #[rustfmt::skip]
+    let known = [
+        (9e4, 88200.0, 7.73632114145489e-10, 0.999999999226368),
+        (9e4, 89400.0, 0.0225698628762405, 0.977430137123759),
+        (9e4, 89910.0, 0.382474274874497, 0.617525725125503),
+        (9e4, 90000.0, 0.500443269227808, 0.499556730772192),
+        (9e4, 90300.0, 0.84134519310295, 0.15865480689705),
+        (9e4, 91200.0, 0.999966041748025, 3.39582519745911e-05),
+        (1.1e5, 108010.02512578676, 7.92054476610888e-10, 0.999999999207945),
+        (1.1e5, 109336.67504192892, 0.0225870982121877, 0.977412901787812),
+        (1.1e5, 109900.50125628934, 0.382437447744211, 0.617562552255789),
+        (1.1e5, 110000.0, 0.500400952098159, 0.499599047901841),
+        (1.1e5, 110331.66247903554, 0.841345111906541, 0.158654888093459),
+        (1.1e5, 111326.64991614217, 0.999966264997763, 3.37350022371066e-05),
+        (1.26e7, 12578702.112780841, 9.66793823478322e-10, 0.999999999033206),
+        (1.26e7, 12592900.70426028, 0.0227349195744491, 0.977265080425551),
+        (1.26e7, 12598935.105639042, 0.382121169621841, 0.617878830378159),
+        (1.26e7, 12600000.0, 0.500037463085091, 0.499962536914909),
+        (1.26e7, 12603549.647869859, 0.841344749268513, 0.158655250731487),
+        (1.26e7, 12614198.59147944, 0.999968139845818, 3.18601541821712e-05),
+        (1e13, 9999981026334.04, 9.86565229500165e-10, 0.999999999013435),
+        (1e13, 9999993675444.68, 0.022750114875148, 0.977249885124852),
+        (1e13, 9999999051316.701, 0.382088614300907, 0.617911385699093),
+        (1e13, 10000000000000.0, 0.500000042052209, 0.499999957947791),
+        (1e13, 10000003162277.66, 0.841344746067619, 0.158655253932381),
+        (1e13, 10000012649110.64, 0.99996832854656, 3.1671453439844e-05),
+    ];
+    for (a, x, p, q) in known {
+        let (mine_p, mine_q) = (gamma_p(a, x), gamma_q(a, x));
+        assert!((mine_p - p).abs() < 1e-9 && (mine_q - q).abs() < 1e-9, "{a} {x}: {mine_p} {mine_q}");
+    }
+    let nearly_constant = [999.2, 999.6, 999.9, 1000.0, 1000.1, 1000.3, 1000.4, 1000.9, 1001.1, 1001.3];
+    let gof = GammaGof::compute(&nearly_constant).unwrap();
+    assert!((gof.d - 0.1366593694).abs() < 1e-5 && (gof.a2 - 0.2044137723).abs() < 1e-5, "{gof:?}");
+}
+
+/// Audit S5, 3: rounding left a spread to resamples of one repeated value, and the limit was 6e7.
+/// R, with a million resamples: 0.7365466.
+#[test]
+fn bootstrap_t_survives_repeated_values() {
+    let ucl = |data: &[f64]| Ucls::compute(data, 0.95, Bootstrap::default()).unwrap();
+    let limit = ucl(&[0.1, 0.1, 0.1, 0.4, 0.9]).bootstrap_t;
+    close(limit, ucl(&[10.0, 10.0, 10.0, 40.0, 90.0]).bootstrap_t / 100.0);
+    assert!((limit / 0.7365466 - 1.0).abs() < 0.05, "{limit}");
+    // Id5 of ProUCL's ASHALL7groups.xls, well 6: 1e8 when the spread came from the sum of the squares.
+    let counts = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 9, 1, 9, 1].map(f64::from);
+    assert!(ucl(&counts).bootstrap_t < 10.0);
+}
+
+/// Audit S5, 8: equal means differed in the last digit, and the BCA limit with the unit.
+#[test]
+fn bootstrap_limits_follow_the_unit_of_the_data() {
+    for n in 4..=20_usize {
+        // One decimal, many ties.
+        let tenths: Vec<f64> = (0..n).map(|i| ((i * i * 7 + 3 * i) % 13 + 11) as f64).collect();
+        let limits = |unit: f64| -> Vec<f64> {
+            // As a file is read: the double nearest to the decimal number.
+            let read = |v: &f64| if unit < 1.0 { v / 10.0 } else { v * unit };
+            let data: Vec<f64> = tenths.iter().map(read).collect();
+            let u = Ucls::compute(&data, 0.95, Bootstrap::default()).unwrap();
+            let hall = hall_bootstrap(&data, 0.95, Bootstrap::default()).unwrap();
+            let censored: Vec<Observation> = data
+                .iter()
+                .enumerate()
+                .map(|(i, v)| Observation { value: *v, nondetect: i % 4 == 1 })
+                .collect();
+            let nd = NdUcls::compute(&censored, 0.95, Bootstrap::default()).unwrap();
+            vec![
+                u.standard_bootstrap,
+                u.percentile_bootstrap,
+                u.bca_bootstrap,
+                u.bootstrap_t,
+                hall,
+                nd.km_percentile_bootstrap,
+                nd.km_bca_bootstrap,
+                nd.km_bootstrap_t,
+            ]
+        };
+        for (small, large) in limits(0.1).into_iter().zip(limits(100.0)) {
+            close(small * 1000.0, large);
+        }
     }
 }

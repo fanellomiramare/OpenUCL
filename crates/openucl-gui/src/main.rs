@@ -2070,7 +2070,7 @@ mod tests {
         // The row corrected in the grid joins the others.
         let document = &mut screen.app.documents[0];
         let corrected = document.change(|table| {
-            table.set(2, 2, "3.1;2.5;4.8;6.2;1.7;2.9;3.8;5.1");
+            table.set(2, 2, "3.1;2.5;4.8;6.2;1.7;2.9;3.8;5.1", false);
             Ok(())
         });
         assert_eq!(corrected, Ok(()));

@@ -2,11 +2,13 @@
 //! comparison with R (`validation/README.md`):
 //! `cargo run --release -p openucl-report --example validation -- <folder of the ProUCL files> <results.tsv>`
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
+use std::sync::Mutex;
 
 use openucl_core::Alternative;
 use openucl_core::btv::BtvOptions;
+use openucl_core::rng::SeededRng;
 use openucl_core::sample_size::{Plan, Test};
 use openucl_core::ucl::Bootstrap;
 use openucl_data::{Selection, Series, Table, TableOptions};
@@ -19,6 +21,23 @@ use openucl_report::{
 
 /// Enough runs for the bootstrap limits to be told from those of another program.
 const RUNS: usize = 20_000;
+
+/// The random choices of the bootstrap methods for each size of sample, in `<results>.draws/<n>.bin`
+/// as u16: with the same resamples R has to find the same limits. One half more than the runs,
+/// because the Kaplan-Meier methods draw again a resample without detects.
+fn write_draws(folder: &Path, sizes: &BTreeSet<usize>) {
+    std::fs::create_dir_all(folder).unwrap();
+    std::thread::scope(|scope| {
+        for &n in sizes {
+            scope.spawn(move || {
+                let mut rng = SeededRng::new(Bootstrap::default().seed);
+                let draws = (0..n * RUNS * 3 / 2).map(|_| u16::try_from(rng.next_index(n)).unwrap());
+                let bytes: Vec<u8> = draws.flat_map(u16::to_le_bytes).collect();
+                std::fs::write(folder.join(format!("{n}.bin")), bytes).unwrap();
+            });
+        }
+    });
+}
 
 struct Dump {
     file: String,
@@ -67,7 +86,7 @@ fn sample(s: &Series) -> Sample {
     Sample { name: name(s), observations: s.observations.clone() }
 }
 
-fn run(folder: &Path, case: &str) -> Vec<String> {
+fn run(folder: &Path, case: &str, sizes: &Mutex<BTreeSet<usize>>) -> Vec<String> {
     set_digits(17);
     let mut fields = case.split('\t');
     let mut next = || fields.next().unwrap_or_default().to_string();
@@ -100,6 +119,8 @@ fn run(folder: &Path, case: &str) -> Vec<String> {
             let (value, flag, group) = (next(), next(), next());
             for s in &read(&value, &flag, &group, "") {
                 let id = name(s) + if flag.is_empty() { "" } else { "|ND" };
+                let detects = s.observations.iter().filter(|o| !o.nondetect).count();
+                sizes.lock().unwrap().extend([detects, s.observations.len()].into_iter().filter(|n| *n > 0));
                 let bootstrap = Bootstrap { runs: RUNS, ..Default::default() };
                 dump.sheet(["stats", &id, "raw"], stats::report(s, &source, false));
                 dump.sheet(["stats", &id, "log"], stats::report(s, &source, true));
@@ -164,7 +185,7 @@ fn run(folder: &Path, case: &str) -> Vec<String> {
 }
 
 /// The plans of the eight entries of ProUCL's menu: its own values, then a grid.
-fn sizes() -> Vec<String> {
+fn plans() -> Vec<String> {
     set_digits(17);
     let mut dump = Dump { file: "-".into(), lines: vec![] };
     let mut goals = GOALS.to_vec();
@@ -197,12 +218,14 @@ fn main() {
     let [folder, out] = arguments.as_slice() else { panic!("usage: validation <folder> <results.tsv>") };
     let cases = include_str!("../../../validation/cases.tsv");
     let mut lines = vec!["module\tfile\tcase\toptions\tsection\trow\tcolumn\ttext".to_string()];
+    let sizes = Mutex::new(BTreeSet::new());
     std::thread::scope(|scope| {
-        let folder = Path::new(folder);
-        let work: Vec<_> = cases.lines().map(|case| scope.spawn(move || run(folder, case))).collect();
+        let (folder, sizes) = (Path::new(folder), &sizes);
+        let work: Vec<_> = cases.lines().map(|case| scope.spawn(move || run(folder, case, sizes))).collect();
         lines.extend(work.into_iter().flat_map(|w| w.join().expect("a case failed")));
     });
-    lines.extend(sizes());
+    lines.extend(plans());
+    write_draws(&Path::new(out).with_extension("draws"), &sizes.into_inner().unwrap());
     std::fs::write(out, lines.join("\n") + "\n").unwrap();
     println!("{} numbers and words", lines.len() - 1);
 }

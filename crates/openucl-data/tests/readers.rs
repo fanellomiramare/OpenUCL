@@ -154,7 +154,7 @@ fn unusable_flags_short_rows_and_repeated_names_are_reported() {
     let flags = t.unused_flags();
     assert_eq!(flags.len(), 3, "{flags:?}");
     assert!(flags[0].starts_with("D_Zn is not used: it holds values other than 0 and 1, such as \"2\"."));
-    assert_eq!(flags[1], "D_Cu is not used: there is no column Cu.");
+    assert_eq!(flags[1], "D_Cu marks no nondetects: there is no column Cu.");
     assert!(flags[2].starts_with("D_Pb is not used: it is empty."));
 }
 
@@ -230,15 +230,15 @@ fn a_table_can_be_edited_and_stays_rectangular() {
     assert_eq!(t.short_rows, [3]);
     t.remove_rows(0..1);
     assert_eq!(t.short_rows, [2]);
-    t.set(1, 2, "b");
+    t.set(1, 2, "b", false);
     assert!(t.short_rows.is_empty());
 
     // Beyond the end the table grows; decimal commas and "<" are read as from a file.
-    t.set(4, 4, "0,5");
+    t.set(4, 4, "0,5", false);
     assert_eq!((t.rows.len(), &t.columns[3..]), (5, &["V4".to_string(), "V5".to_string()][..]));
     assert_eq!((t.number(4, 4), t.is_blank(3)), (Some(0.5), true));
     let block = [vec!["<0,2".to_string(), "x".into()], vec!["7".into()]];
-    t.paste(4, 4, &block, Some(&["zone".into(), "Cu".into()]));
+    t.paste(4, 4, &block, Some(&["zone".into(), "Cu".into()]), false);
     assert_eq!(t.reading(4, 4), Reading::Below(0.2));
     assert_eq!(&t.columns[4..], ["zone (2)", "Cu"]);
     t.insert_column(1);
@@ -303,4 +303,115 @@ fn times_are_events_that_leave_room_for_the_missing_values_numbers_or_dates() {
     assert!(t.holds_dates(1) && !t.holds_dates(2));
     let packed = packed("times-packed.csv", "point;parameter;values\nMW-1;TCE;5|NA|7\n");
     assert_eq!(packed[0].as_ref().unwrap().times, [1.0, 3.0]);
+}
+
+/// Audit S5, 1: "1,234" is 1234 in the United States and 1.234 in Italy.
+#[test]
+fn an_ambiguous_comma_is_read_as_the_rest_of_the_column_says_or_left_out() {
+    let read = |content: &str| -> Vec<Option<f64>> {
+        let t = table("commas.csv", content);
+        (0..t.rows.len()).map(|row| t.number(row, 0)).collect()
+    };
+    let some = |values: [f64; 2]| values.map(Some).to_vec();
+    assert_eq!(read("Zn,x\n\"1,234\",\n\"2,5\",\n"), some([1.234, 2.5]));
+    assert_eq!(read("Zn,x\n\"1,234\",\n\"0,125\",\n"), some([1.234, 0.125]));
+    assert_eq!(read("Zn,x\n\"1,234\",\n\"1,234,567\",\n"), some([1234.0, 1234567.0]));
+    assert_eq!(read("Zn,x\n\"1,234\",\n\"-1,234.5\",\n"), some([1234.0, -1234.5]));
+    assert_eq!(read("Zn,x\n\"1,234\",\n0.5,\n"), some([1234.0, 0.5]));
+    assert_eq!(read("Zn;x\n1,234;\n900;\n"), some([1.234, 900.0]));
+    // Nothing tells, or the numbers disagree.
+    assert_eq!(read("Zn,x\n\"1,234\",\n900,\n"), [None, Some(900.0)]);
+    assert_eq!(read("Zn;x\n1,234;\n0.5;\n"), [None, Some(0.5)]);
+    assert_eq!(read("Zn,x\n\"1,234\",\n\"2,5\",\n\"1,234,567\",\n"), [None, Some(2.5), Some(1234567.0)]);
+    assert_eq!(read("Zn\n\"1,234\"\n900\n"), [None, Some(900.0)]);
+    // One column does not speak for another.
+    let t = table("two.csv", "Zn,Cu\n\"1,234\",\"2,5\"\n\"<1,234\",\"<1,234\"\n");
+    assert_eq!((t.reading(0, 0), t.reading(1, 0)), (Reading::Ambiguous, Reading::Ambiguous));
+    assert_eq!(t.reading(1, 1), Reading::Below(1.234));
+    // The column is still seen, and the warning names the cells.
+    assert_eq!(t.numeric_columns(&[]), ["Zn", "Cu"]);
+    let selection = Selection { value_columns: vec!["Zn".into()], ..Default::default() };
+    let (series, notes) = t.series_and_notes(&selection).unwrap();
+    assert_eq!((series[0].observations.len(), series[0].left_out), (0, 2));
+    assert_eq!(
+        notes,
+        ["Zn: 2 cells are left out, because their comma may mark decimals or thousands (write them \
+          without): \"1,234\" (row 1), \"<1,234\" (row 2)"]
+    );
+
+    // Packed: the list tells, or the ';' between its values.
+    let s = packed("lists.csv", "p,a,v\nW,Zn,\"1,234;900\"\nW,Cu,\"1,234|0.5\"\nW,Pb,\"1,234|900\"\n");
+    let list = |i: usize| (s[i].as_ref().unwrap().detects(), s[i].as_ref().unwrap().left_out);
+    assert_eq!(list(0), (vec![1.234, 900.0], 0));
+    assert_eq!(list(1), (vec![1234.0, 0.5], 0));
+    assert_eq!(list(2), (vec![900.0], 1));
+
+    // Pasted or typed: as this computer writes numbers.
+    let mut t = table("paste.csv", "Zn\n1\n");
+    t.paste(0, 0, &[vec!["1,234".into()], vec!["900".into()]], None, true);
+    t.set(2, 0, "1,234", false);
+    assert_eq!((t.number(0, 0), t.reading(2, 0)), (Some(1.234), Reading::Ambiguous));
+}
+
+/// Audit S5, 2: the wells 1.10 and 1.1 were one group.
+#[test]
+fn groups_keep_the_text_of_the_file() {
+    let t = table("wells.csv", "Zn,Well\n5,1.10\n10,1.10\n80,1.1\n7.00,001\n8,1\n9,1e5\n");
+    let selection = Selection {
+        value_columns: vec!["Zn".into()],
+        group_column: Some("Well".into()),
+        ..Default::default()
+    };
+    let series = t.series(&selection).unwrap();
+    let points: Vec<&str> = series.iter().map(|s| s.point.as_str()).collect();
+    assert_eq!(points, ["1.10", "1.1", "001", "1", "1e5"]);
+    assert_eq!(series[0].detects(), [5.0, 10.0]);
+    // A value or a flag is only a number, however it is written.
+    assert_eq!(series[2].detects(), [7.0]);
+    let t = table("flags.csv", "Zn,D_Zn\n5,0.0\n10,1.0\n");
+    assert_eq!(t.status_column("Zn"), Some("D_Zn"));
+}
+
+/// Audit S5, 4: Excel saves a plain CSV in Windows-1252.
+#[test]
+fn a_file_that_is_not_utf8_is_read_as_windows_1252() {
+    let t = Table::read(&file("1252.csv", b"Citt\xE0,Zn\nPerch\xE8,5\n"), &TableOptions::default()).unwrap();
+    assert_eq!((t.columns[0].as_str(), &*t.text(0, 0)), ("Città", "Perchè"));
+    let bytes = b"p;a;v\nCitt\xE0;Zn;1|2\n";
+    let s = packed::read(&file("1252p.csv", bytes), PackedOptions::default()).unwrap().next().unwrap();
+    assert_eq!(s.unwrap().point, "Città");
+}
+
+/// Audit S5, 7.
+#[test]
+fn a_line_end_between_quotes_does_not_break_the_row() {
+    let t = table("lines.csv", "Name,Zn\r\n\"line1\r\nline2\",5\r\nb,6\r\n");
+    assert_eq!((t.number(0, 1), t.number(1, 1)), (Some(5.0), Some(6.0)));
+    assert_eq!(t.group_of(0, 0), "line1 line2");
+    assert!(t.short_rows.is_empty());
+    let error = Table::read(&file("wide2.csv", b"a,b\n\"x\ny\",1\n1,2,3\n"), &TableOptions::default());
+    assert!(error.unwrap_err().0.contains("line 4: 3 fields"));
+    // Quotes that are inches, or that never close, are characters.
+    let t = table("inches.csv", "Pipe,Zn\n3\" pipe,5\n\"4 pipe,6\n5,7\n");
+    assert_eq!((t.rows.len(), &*t.text(0, 0), t.number(0, 1)), (3, "3\" pipe", Some(5.0)));
+    assert_eq!(
+        openucl_data::records("a,\"b\nc,d", ','),
+        [(1, vec!["a".to_string(), "\"b".into()]), (2, vec!["c".to_string(), "d".into()])]
+    );
+}
+
+/// Audit S5, 6: Zn and Well in B2:C5, and a cell forgotten in XFD1048576.
+#[test]
+fn a_cell_forgotten_at_the_end_of_a_worksheet_takes_no_memory() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/far-cell.xlsx");
+    let t = Table::read(&path, &TableOptions::default()).unwrap();
+    assert_eq!(
+        (t.rows.len(), t.columns.len(), &t.columns[..2]),
+        (4, 16383, &["Zn".into(), "Well".into()][..])
+    );
+    // The text cells of Excel follow the same rules.
+    assert_eq!((t.number(0, 0), t.number(1, 0)), (Some(1234.0), Some(1250.5)));
+    assert_eq!((t.group_of(0, 1), t.group_of(1, 1)), ("1.10".into(), "1.1".into()));
+    let broken = file("broken.xls", b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1 not a workbook");
+    assert!(Table::read(&broken, &TableOptions::default()).is_err());
 }

@@ -62,7 +62,7 @@ pub fn caution(treatment: Nondetects) -> Option<&'static str> {
         ),
         _ => Some(
             "Substituted values come from the detection limits, not from measurements. They are here \
-             because ProUCL has them: decide on the detects.",
+             for comparison: decide on the detects.",
         ),
     }
 }
@@ -119,32 +119,25 @@ pub fn cells(s: &Series, treatment: Nondetects, alpha: f64) -> Result<[Cell; 3],
     }))
 }
 
-/// The line of the censored plot, OpenUCL's and ProUCL's.
-fn censored(s: &Series, focus: Focus) -> Option<[QqPlot; 2]> {
+/// The line of the censored plot.
+fn censored(s: &Series, focus: Focus) -> Option<QqPlot> {
     let distribution = match focus {
         Focus::Gamma => Distribution::Gamma,
         Focus::Lognormal => Distribution::Lognormal,
         _ => Distribution::Normal,
     };
-    let plot = |as_proucl| QqPlot::censored(&s.observations, distribution, as_proucl).ok();
-    Some([plot(false)?, plot(true)?])
+    QqPlot::censored(&s.observations, distribution).ok()
 }
 
-/// What the censored plot says, with ProUCL's numbers where they differ.
+/// What the censored plot says; None without nondetects.
 pub fn censored_note(s: &Series, focus: Focus) -> Option<String> {
-    let [own, proucl] = censored(s, focus).filter(|_| nondetects(s) > 0)?;
-    let line = |p: &QqPlot| {
-        format!("slope {}, intercept {}, R {}", num(p.slope), num(p.intercept), significant(p.r, 4))
-    };
-    let begin = "The plot counts the nondetects in the quantiles; the tests are still those of the detects.";
-    if own == proucl {
-        return Some(format!("{begin} As in ProUCL 5.2: {}.", line(&own)));
-    }
+    let plot = censored(s, focus).filter(|_| nondetects(s) > 0)?;
     Some(format!(
-        "{begin} ProUCL 5.2 ranks each nondetect at its detection limit, as if measured there: {}. OpenUCL uses \
-         the positions for several detection limits (Helsel-Cohn): {}.",
-        line(&proucl),
-        line(&own)
+        "The plot counts the nondetects in the quantiles, with the positions for several detection limits \
+         (Helsel-Cohn); the tests are still those of the detects. Slope {}, intercept {}, R {}.",
+        num(plot.slope),
+        num(plot.intercept),
+        significant(plot.r, 4)
     ))
 }
 
@@ -223,16 +216,13 @@ pub fn report(s: &Series, source: &Source, alpha: f64) -> Result<Report, String>
     }
     if all.len() > 1 {
         for focus in DISTRIBUTIONS {
-            if let Some([own, proucl]) = censored(s, focus) {
-                row("Censored plot", focus, &own);
-                if own != proucl {
-                    row("Censored plot, as ProUCL 5.2", focus, &proucl);
-                }
+            if let Some(plot) = censored(s, focus) {
+                row("Censored plot", focus, &plot);
             }
         }
         section.note(
-            "censored plot: the detects at quantiles that count the nondetects. ProUCL ranks each nondetect at its \
-             detection limit, as if measured there; OpenUCL uses the positions for several limits (Helsel-Cohn).",
+            "censored plot: the detects at quantiles that count the nondetects, with the positions for \
+             several detection limits (Helsel-Cohn).",
         );
     }
     section.note("least squares lines; the lognormal ones are on the natural logarithms.");

@@ -172,21 +172,57 @@ fn the_technical_guide_example_gives_the_published_ucls() {
     assert_eq!(ucl("gamma adjusted "), "74.2685");
 }
 
+/// Audit S5, 10: without --nd-flag-col the detection limits counted as detected values.
 #[test]
-fn an_unused_status_column_is_reported() {
+fn a_status_column_marks_the_nondetects_of_its_variable_by_itself() {
     let folder = Folder::new("status");
     let input = folder.file("data.csv", "Zn;d_Zn;Cu;D_Cu;Pb;D_Pb\n1;1;4;1;7;1\n2;0;5;0;8;1\n3;1;6;1;9;1\n");
-    let warned = |args: &[&str]| {
-        let (code, _, errors) = run(&[&["summary", &input], args].concat());
+    let summary = |args: &[&str]| {
+        let (code, text, errors) = run(&[&["summary", &input], args].concat());
         assert_eq!(code, 0);
-        ["d_Zn", "D_Cu", "D_Pb"].map(|c| errors.contains(&format!("column {c} marks nondetects")))
+        let nondetects = |name: &str| {
+            let row = text
+                .lines()
+                .map(|l| l.split_whitespace().collect::<Vec<_>>())
+                .find(|r| r.get(1) == Some(&name));
+            row.map(|r| r[3].to_string())
+        };
+        let warned =
+            ["d_Zn", "D_Cu", "D_Pb"].map(|c| errors.contains(&format!("column {c} marks nondetects")));
+        (["Zn", "Cu", "Pb", "d_Zn"].map(nondetects), warned)
     };
-    // Pb has only detects: nothing to report.
-    assert_eq!(warned(&["--long"]), [true, true, false]);
-    assert_eq!(warned(&["--value-col", "Zn"]), [true, false, false]);
-    assert_eq!(warned(&["--value-col", "Zn", "--nd-flag-col", "D_ZN"]), [false, false, false]);
+    let nd = |v: [&str; 4]| v.map(|n| (!n.is_empty()).then(|| n.to_string()));
+    // The status columns are not variables.
+    assert_eq!(summary(&["--long"]), (nd(["1", "1", "0", ""]), [false; 3]));
+    assert_eq!(summary(&["--value-col", "Zn"]), (nd(["1", "", "", ""]), [false; 3]));
+    assert_eq!(summary(&["--value-col", "Zn", "--nd-flag-col", "D_ZN"]), (nd(["1", "", "", ""]), [false; 3]));
+    let ignored = summary(&["--value-col", "Zn", "--nd-flag-col", "none"]);
+    assert_eq!(ignored, (nd(["0", "", "", ""]), [true, false, false]));
     // The flags of one variable say nothing about another.
-    assert_eq!(warned(&["--value-col", "Cu", "--nd-flag-col", "d_Zn"]), [false, true, false]);
+    let (_, warned) = summary(&["--value-col", "Cu", "--nd-flag-col", "d_Zn"]);
+    assert_eq!(warned, [false, true, false]);
+}
+
+/// Audit S5, 13 and 14.
+#[test]
+fn counts_are_numbers_in_the_workbook_and_earlier_sheets_are_reported() {
+    let folder = Folder::new("earlier");
+    let out = folder.0.join("out").display().to_string();
+    let a = folder.file("a.csv", "Zn;Cu\n1;4\n2;5\n3;7\n5;9\n");
+    let two = ["test2", &a, "--value-col", "Zn", "--value-col", "Cu", "--workbook", "-o", &out];
+    assert_eq!(run(&two).0, 0);
+    let sheet =
+        openucl_data::Table::read(&folder.0.join("out/a_test2_results.xlsx"), &Default::default()).unwrap();
+    let row = |first: &str| (0..sheet.rows.len()).find(|r| sheet.text(*r, 0) == first).unwrap();
+    let column =
+        |name: &str| (0..sheet.columns.len()).find(|c| sheet.text(row("result"), *c) == name).unwrap();
+    for name in ["n1", "n2"] {
+        assert_eq!(sheet.rows[row("result") + 1][column(name)], openucl_data::Cell::Number(4.0), "{name}");
+    }
+
+    let ucl = |columns: &[&str]| run(&[&["ucl", &a, "-o", &out], columns].concat()).2;
+    assert!(!ucl(&["--value-col", "Zn", "--value-col", "Cu"]).contains("not of this run"));
+    assert!(ucl(&["--value-col", "Zn"]).contains("also holds 1 earlier sheet, not of this run"));
 }
 
 #[test]
@@ -201,7 +237,7 @@ fn values_left_out_are_reported_on_the_terminal_the_sheet_and_the_summary() {
     let (code, _, errors) = run(&args);
     assert_eq!(code, 0, "{errors}");
     for expected in [
-        "warning: D_Cu is not used: there is no column Cu.",
+        "warning: D_Cu marks no nondetects: there is no column Cu.",
         "warning: Zn: 2 cells are not numbers and are left out: \"ND\" (row 3), \"3.2 J\" (row 4)",
         "warning: 1 value of Zn is 1E31 or more and counts as missing, as in ProUCL (row 6)",
         "warning: 1 blank in D_Zn beside a value of Zn marks a nondetect, as in ProUCL (row 7)",

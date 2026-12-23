@@ -36,7 +36,7 @@ pub fn report(s: &Series, source: &Source, max_outliers: usize, half_dl: bool) -
     sheet.key.push(Fact::new("Values tested", detects.len().to_string(), tested, Tone::Plain));
     let section = sheet.section("notes", &[]);
     if half_dl && nd > 0 {
-        section.note("nondetects enter at half their detection limit (DL/2), as ProUCL's DL/2 Estimates.");
+        section.note("nondetects enter at half their detection limit (DL/2).");
     } else if nd > 0 {
         section.note("the tests use the detected values only.");
     }
@@ -98,10 +98,7 @@ pub fn report(s: &Series, source: &Source, max_outliers: usize, half_dl: bool) -
                     "at 5%: {at_5} potential outliers; at 1%: {at_1} potential outliers (critical values: \
                      generalized ESD, Rosner 1983)."
                 ));
-                section.note(
-                    "every stage uses the sample standard deviation; ProUCL 5.2 uses the population one at \
-                     the first stage, which makes its first R slightly larger.",
-                );
+                section.note("every stage uses the sample standard deviation.");
                 let values = |k: usize| r.steps[..k].iter().map(|s| s.value).collect::<Vec<_>>();
                 found = Some(([values(at_5), values(at_1)], "Rosner"));
                 if r.steps.len() == 1 {

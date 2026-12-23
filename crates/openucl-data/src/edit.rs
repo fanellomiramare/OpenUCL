@@ -7,6 +7,7 @@ use openucl_core::Observation;
 use openucl_core::censored::{GROS_FLOOR, Ros};
 
 use crate::table::unique_names;
+use crate::text::{Commas, cells};
 use crate::{Cell, DataError, Reading, Result, Table};
 
 /// The regression that imputes the nondetects (ProUCL: Imputed NDs using ROS Methods).
@@ -39,6 +40,10 @@ pub struct Imputed {
     pub notes: Vec<String>,
 }
 
+fn hint(decimal_comma: bool) -> Commas {
+    if decimal_comma { Commas::Decimal } else { Commas::Unknown }
+}
+
 impl Table {
     /// Adds blank rows and columns at the end, up to these sizes.
     pub fn grow(&mut self, rows: usize, columns: usize) {
@@ -50,9 +55,14 @@ impl Table {
     }
 
     /// Writes a cell as if it were read from a file; beyond the end, the table grows.
-    pub fn set(&mut self, row: usize, column: usize, text: &str) {
+    /// `decimal_comma`: as numbers are written on this computer.
+    pub fn set(&mut self, row: usize, column: usize, text: &str, decimal_comma: bool) {
+        self.put(row, column, Cell::read(text, hint(decimal_comma)));
+    }
+
+    fn put(&mut self, row: usize, column: usize, cell: Cell) {
         self.grow(row + 1, column + 1);
-        self.rows[row][column] = Cell::parse(text);
+        self.rows[row][column] = cell;
         self.short_rows.retain(|r| *r != row + 1);
     }
 
@@ -117,12 +127,19 @@ impl Table {
 
     /// Writes a block of texts with its first cell at (row, column); `names` are the names of
     /// its columns, when it has them.
-    pub fn paste(&mut self, row: usize, column: usize, block: &[Vec<String>], names: Option<&[String]>) {
+    pub fn paste(
+        &mut self,
+        row: usize,
+        column: usize,
+        block: &[Vec<String>],
+        names: Option<&[String]>,
+        decimal_comma: bool,
+    ) {
         let width = block.iter().map(Vec::len).chain(names.map(<[_]>::len)).max().unwrap_or(0);
         self.grow(row + block.len(), column + width);
-        for (r, cells) in block.iter().enumerate() {
-            for (c, text) in cells.iter().enumerate() {
-                self.set(row + r, column + c, text);
+        for (r, cells) in cells(block, hint(decimal_comma), 0).into_iter().enumerate() {
+            for (c, cell) in cells.into_iter().enumerate() {
+                self.put(row + r, column + c, cell);
             }
         }
         for (c, name) in names.unwrap_or_default().iter().enumerate().filter(|(_, n)| !n.trim().is_empty()) {

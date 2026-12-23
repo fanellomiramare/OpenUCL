@@ -87,7 +87,7 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: '*-osx-universal'
           merge-multiple: true
@@ -98,6 +98,12 @@ jobs:
           failed=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" \
             --jq '[.jobs[] | select((.name | contains("osx")) and .conclusion == "failure")] | length')
           if [ "$failed" != 0 ]; then echo "A test failed on macOS: nothing is uploaded."; exit; fi
-          for file in out/*.zip; do
-            if [ -e "$file" ]; then gh release upload "$TAG" "$file"; fi
+          cd out
+          gh release download "$TAG" --pattern SHA256SUMS || echo "no SHA256SUMS yet"
+          for file in *.zip; do
+            if [ -e "$file" ]; then
+              gh release upload "$TAG" "$file"
+              sha256sum "$file" >> SHA256SUMS
+              gh release upload "$TAG" SHA256SUMS --clobber
+            fi
           done

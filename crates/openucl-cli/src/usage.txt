@@ -20,8 +20,9 @@ input options:
   --sheet <name>        Excel: worksheet to read, by name or number (default: the first)
   --value-col <name>    long: value column, repeatable (default: all numeric columns)
   --group-col <name>    long: group column, one series per group
-  --nd-flag-col <name>  long: column flagging the nondetects; once for all the variables,
-                        or once for each --value-col, in the same order
+  --nd-flag-col <name>  long: column flagging the nondetects (default: D_X for the variable
+                        X, as ProUCL); once for all the variables, or once for each
+                        --value-col, in the same order; none: every value is detected
   --nd-flag-value <s>   long: flag value of the nondetects (default: 0 in a ProUCL D_ column
                         holding 0/1, ND in any other)
   --dl-col <name>       long: detection limits (default: the value column holds them)

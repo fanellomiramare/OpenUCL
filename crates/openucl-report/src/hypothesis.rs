@@ -199,7 +199,8 @@ pub fn one_sample(
     let mut key = vec![values_fact(s)];
     if pick.shows(Pick::T) && detects.len() > 1 {
         let detail = format!("standard deviation {}", num(standard_deviation(&detects)));
-        key.push(Fact::new("Mean", num(mean(&detects)), detail, Tone::Plain));
+        let label = if detects.len() < s.observations.len() { "Mean of the detects" } else { "Mean" };
+        key.push(Fact::new(label, num(mean(&detects)), detail, Tone::Plain));
     }
     let ranks = pick.shows(Pick::Sign) || pick.shows(Pick::SignedRank);
     if ranks {
@@ -238,8 +239,7 @@ pub fn one_sample(
     {
         section.row(["  normal approximation (z)", "", &num(z.statistic), &p_value(z.p_value), ""]);
         section.note(
-            "Wilcoxon signed-rank: the exact p decides; the approximation is the one ProUCL prints above 20 \
-             values.",
+            "Wilcoxon signed-rank: the exact p decides; the normal approximation is there for comparison.",
         );
     }
     if difference > 0.0 {
@@ -316,11 +316,11 @@ fn proportion(
     let reliable = test.expected >= 5.0;
     if reliable {
         section.row([name, "", &num(approximate.statistic), &p_value(approximate.p_value), ""]);
-        section.note("proportion: the exact p decides; the approximation is the p ProUCL prints.");
+        section.note("proportion: the exact p decides; the normal approximation is there for comparison.");
     } else {
         section.row([name, "", "-", "-", ""]);
         section.note(format!(
-            "proportion: the exact p decides. The normal approximation, the p ProUCL prints, would give {}: it \
+            "proportion: the exact p decides. The normal approximation would give {}: it \
              is not reliable here, because the smaller of n P0 and n (1 - P0) is {}, below 5 (TG section 6.6.2).",
             p_value(approximate.p_value),
             num(test.expected)
@@ -342,7 +342,7 @@ fn proportion(
     sheet.key.push(options.verdict("Proportion", &exact, words, side(higher)));
     if approximate.rejects(options.alpha) != exact.rejects(options.alpha) {
         sheet.notice = Some(format!(
-            "with its normal approximation, p = {}, ProUCL 5.2 would {} H0.",
+            "the normal approximation, p = {}, would {} H0: the exact p decides.",
             p_value(approximate.p_value),
             if approximate.rejects(options.alpha) { "reject" } else { "keep" }
         ));

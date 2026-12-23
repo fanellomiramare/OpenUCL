@@ -265,7 +265,7 @@ fn mean(goal: &Goal, n: usize, mine: Option<usize>, (confidence, sd, margin): (f
         "With {n} samples, the mean of the data is within {} of the true mean in {level}% of cases.",
         num(margin)
     );
-    let how = "Formula 8-4 of the ProUCL Technical Guide, as ProUCL: n = z²s²/Δ² + z²/2, rounded up. The mean \
+    let how = "Formula 8-4 of the ProUCL Technical Guide: n = z²s²/Δ² + z²/2, rounded up. The mean \
                must be close to normal: skewed data need more samples.";
     let sections = vec![deviations(goal, sd, "Samples needed"), method(how)];
     Parts { words, facts, sections, cells: Default::default() }
@@ -315,7 +315,7 @@ fn lot(n: usize, mine: Option<usize>, (confidence, share, allowed): (f64, f64, u
         percent(share),
         percent(confidence)
     );
-    let how = "Exact binomial distribution, as ProUCL (Technical Guide 8.4.2). The lot is taken as much larger \
+    let how = "Exact binomial distribution (ProUCL Technical Guide 8.4.2). The lot is taken as much larger \
                than the sample: if it is not, fewer items are enough.";
     Parts { words, facts, sections: vec![table, method(how)], cells: Default::default() }
 }
@@ -331,7 +331,7 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
 
     let (value, detail) = match two {
         true => (format!("{n} + {n}"), format!("{n} in each sample, {} in all", 2 * n)),
-        false => (n.to_string(), "ProUCL's formula".into()),
+        false => (n.to_string(), "Technical Guide formula".into()),
     };
     let mut facts = vec![Fact::new("Samples needed", value, detail, Tone::Suggested)];
     let detail = match exact.filter(|_| falls_short) {
@@ -387,24 +387,24 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
         sections.push(deviations(goal, sd, column));
     }
     sections.push(method(match test {
-        Test::T => "Formulas 8-5 and 8-6 of the ProUCL Technical Guide, as ProUCL. Exact: noncentral t distribution.",
+        Test::T => "Formulas 8-5 and 8-6 of the ProUCL Technical Guide. Exact: noncentral t distribution.",
         Test::TwoSampleT => {
-            "Formulas 8-13 and 8-14 of the ProUCL Technical Guide, as ProUCL. Exact: noncentral t distribution."
+            "Formulas 8-13 and 8-14 of the ProUCL Technical Guide. Exact: noncentral t distribution."
         }
         Test::Proportion => {
-            "Formulas 8-7 and 8-8 of the ProUCL Technical Guide, as ProUCL: a normal approximation. Exact: the \
+            "Formulas 8-7 and 8-8 of the ProUCL Technical Guide: a normal approximation. Exact: the \
              binomial test of OpenUCL, with the number from which the chance never falls below the one asked for."
         }
         Test::Sign => {
-            "Formula 8-9 of the ProUCL Technical Guide, as ProUCL. Exact: the binomial test. Both take the data \
+            "Formula 8-9 of the ProUCL Technical Guide. Exact: the binomial test. Both take the data \
              as normal to turn the gray region into a share of values above the level."
         }
         Test::SignedRank => {
-            "Formulas 8-11 and 8-12 of the ProUCL Technical Guide, as ProUCL: 16% more than the t-test, to be \
+            "Formulas 8-11 and 8-12 of the ProUCL Technical Guide: 16% more than the t-test, to be \
              safe with any symmetric distribution. The chance is approximate."
         }
         Test::Wmw => {
-            "Formulas 8-15 and 8-16 of the ProUCL Technical Guide, as ProUCL: 16% more than the t-test. The \
+            "Formulas 8-15 and 8-16 of the ProUCL Technical Guide: 16% more than the t-test. The \
              chance is approximate. MARSSIM also asks to raise Noether's number by 20%: it is not raised here."
         }
     }));

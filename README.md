@@ -145,7 +145,7 @@ one table, each cell with its Q-Q plot. And trends in time, well by well, with r
 
 ### Where ProUCL gets it wrong
 
-On most numbers OpenUCL and ProUCL 5.2 agree to the last digit. These are the serious exceptions: ProUCL can give a wrong result,
+Of the numbers that OpenUCL and ProUCL 5.2 both print, three out of four are the same to the last digit. These are the serious exceptions: ProUCL can give a wrong result,
 or lead to another decision, and nothing on its sheet warns. OpenUCL gives the correct one.
 
 | 🔴 Serious error | Case | ProUCL 5.2 | Correct |
@@ -154,8 +154,8 @@ or lead to another decision, and nothing on its sheet warns. OpenUCL gives the c
 | Upper tolerance limit with nondetects, nonparametric | zinc, 117 values | **90** | 70 |
 | Proportion test on small samples 📘 | 7 of 24 above the limit | **p = 0.005** | p = 0.015 |
 | Suggested UCL with nondetects 📘 | 30 lognormal values | **385** | none can be recommended |
-| Kaplan-Meier BCA bootstrap UCL | 8 values, 2 nondetects | **706** | 932 |
-| Gamma UCL with few, very skewed values | the same 8 values | **3 461** | 4 077 |
+| Kaplan-Meier BCA bootstrap UCL | 12 values, 2 nondetects | **13.75** | 16.18 |
+| Gamma UCL with few, very skewed values | 8 values, 2 nondetects | **3 461** | 4 077 |
 | Land's H-UCL | 60 very skewed values | **105.5** (on the cautious side) | 84.7 |
 | Gehan test with tied values | copper in two zones | **z = −1.37, or −0.03** with the samples swapped | z = −0.71 either way |
 | Nondetects imputed by ROS, by group | zinc in two zones | **beside the rows of another group** | each in its own row |
@@ -163,16 +163,16 @@ or lead to another decision, and nothing on its sheet warns. OpenUCL gives the c
 📘 ProUCL's own Technical Guide says otherwise.
 
 > [!IMPORTANT]
-> ### 🔎 We ran every menu of ProUCL 5.2 and checked the results
+> ### 🔎 We checked 41 sheets saved from ProUCL 5.2, number by number
 > 🔴 **9 serious** · 🟠 **15 moderate** · 🟡 **15 minor** errors, each with the data and the numbers to check it yourself.
 >
 > ### 👉 [See all the errors, and every other difference](docs/differences-from-proucl.md)
 
 ## What OpenUCL computes today
 
-Every number on the sheets has been computed a second time in R on the 28 example files of ProUCL 5.2:
-41 485 numbers, with [the results for each module and file](docs/validation.md). Most modules
-are also checked against live ProUCL 5.2 output and the worked examples of its Technical Guide.
+The numbers on the sheets, and the UCL suggested, have been computed a second time in R on the 28 example files of
+ProUCL 5.2 and two made for the purpose: 44 025 numbers, with [the results for each module and file](docs/validation.md)
+and [what is not covered](docs/validation.md#what-is-not-covered). Most modules are also checked against live ProUCL 5.2 output and the worked examples of its Technical Guide.
 The tests run in CI on all three systems.
 
 - **Data reading** — CSV, XLS and XLSX; nondetects from ProUCL's `D_` columns, from a flag

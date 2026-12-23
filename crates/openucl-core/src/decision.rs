@@ -2,7 +2,7 @@
 
 use crate::format::significant;
 use crate::gamma::{GammaGof, GammaMle};
-use crate::gof::{Conclusion, normality, normality_as_proucl};
+use crate::gof::{Conclusion, normality};
 use crate::sample::standard_deviation;
 use crate::ucl::Ucls;
 use crate::ucl_nd::NdUcls;
@@ -95,19 +95,6 @@ impl Distribution {
             sd_log: logs.filter(|x| x.len() >= 2).map(|x| standard_deviation(&x)),
         }
     }
-
-    /// As ProUCL 5.2 sees it: its own Shapiro-Wilk in the normal and lognormal tests
-    /// (decision #94, plan 1.2); gamma is the same.
-    pub fn evaluate_as_proucl(detects: &[f64]) -> Self {
-        let holds = |c: crate::Result<Option<Conclusion>>| matches!(c, Ok(Some(c)) if c != Conclusion::Fail);
-        let logs: Option<Vec<f64>> =
-            detects.iter().all(|v| *v > 0.0).then(|| detects.iter().map(|v| v.ln()).collect());
-        Self {
-            normal: holds(normality_as_proucl(detects, NORMAL_ALPHA)),
-            lognormal: logs.as_ref().is_some_and(|x| holds(normality_as_proucl(x, LOGNORMAL_ALPHA))),
-            ..Self::evaluate(detects)
-        }
-    }
 }
 
 /// The computed UCLs the flowcharts choose from.
@@ -166,7 +153,7 @@ pub fn recommend(cc: f64, n: usize, nondetects: bool, dist: &Distribution, c: &C
     };
     if (cc - 0.95).abs() > 1e-9 {
         let rationale = format!(
-            "ProUCL 5.2 suggests UCLs only at 95% confidence (User Guide, UCL module); the {}% UCLs are \
+            "the flowcharts suggest a UCL only at 95% confidence (TG Appendix C); the {}% UCLs are \
              all listed above (distribution branch: {}).",
             significant(cc * 100.0, 4),
             branch.label()

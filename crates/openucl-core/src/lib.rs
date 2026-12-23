@@ -23,7 +23,6 @@ pub mod sample;
 pub mod sample_size;
 pub mod special;
 pub mod student_t;
-mod sw1965;
 pub mod trend;
 pub mod two_sample;
 pub mod ucl;

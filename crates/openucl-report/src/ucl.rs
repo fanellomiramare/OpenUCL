@@ -1,15 +1,15 @@
 //! UCL sheet: every UCL of a series and the one suggested by the ProUCL 5.2 flowcharts.
 
-use openucl_core::decision::{Candidates, Distribution, LOGNORMAL_ALPHA, Method, NORMAL_ALPHA, recommend};
+use openucl_core::decision::{Candidates, Distribution, Method, recommend};
 use openucl_core::format::significant;
 use openucl_core::gamma::GammaGof;
 use openucl_core::gof::{
-    Conclusion, Lilliefors, ProUclShapiroWilk, SHAPIRO_WILK_MAX_N, ShapiroWilk, normality, tabulated_alpha,
+    Conclusion, Lilliefors, SHAPIRO_WILK_MAX_N, ShapiroWilk, normality, tabulated_alpha,
 };
 use openucl_core::land;
 use openucl_core::lognormal::{Mvue, hall_bootstrap};
 use openucl_core::sample::{mean, standard_deviation};
-use openucl_core::ucl::{Bootstrap, GammaLimits, GammaUcls, Ucls};
+use openucl_core::ucl::{Bootstrap, GammaLimits, GammaUcls, Ucls, chebyshev};
 use openucl_core::ucl_nd::NdUcls;
 use openucl_data::Series;
 
@@ -24,6 +24,9 @@ pub const HEADER: [&str; 18] = [
     "point", "parameter", "n", "nd", "nd_pct", "min", "max", "median", "mean", "sd", "km_mean", "km_sd",
     "gof", "recommended_method", "recommended_ucl", "ucl_student_t", "ucl_gamma_adjusted", "ucl_km_t",
 ];
+
+/// The levels ProUCL prints of the Chebyshev limits, whatever the confidence asked for.
+const CHEBYSHEV_LEVELS: [f64; 4] = [0.90, 0.95, 0.975, 0.99];
 
 #[derive(Debug, Clone, Copy)]
 pub struct UclOptions {
@@ -89,11 +92,6 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
     let distribution = Distribution::evaluate(&detects);
     let candidates = Candidates { full: full.as_ref(), h_ucl: land.map(|l| l.1), nd: nd.as_ref() };
     let choice = recommend(cc, n, has_nd, &distribution, &candidates);
-    // Plan 1.2: what ProUCL 5.2 would suggest, when its Shapiro-Wilk changes the choice.
-    let proucl = Distribution::evaluate_as_proucl(&detects);
-    let other = (proucl.normal != distribution.normal || proucl.lognormal != distribution.lognormal)
-        .then(|| recommend(cc, n, has_nd, &proucl, &candidates))
-        .filter(|other| other.suggestions != choice.suggestions);
     let add =
         |section: &mut Section, family, method: Option<Method>, name: &str, value: f64, reference: &str| {
             if focus.shows(family) {
@@ -168,8 +166,13 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
         row(NONPARAMETRIC, None, "jackknife", u.student_t, "equals the t-UCL for a mean");
         row(NONPARAMETRIC, None, "CLT", u.clt, "TG eq. 2-40");
         row(NORMAL, None, "adjusted CLT (Chen)", u.adjusted_clt, "TG eq. 2-42");
-        let reference = "TG eq. 2-46; not recommended by ProUCL 5.2";
+        let reference = "TG eq. 2-46; not recommended by the TG";
         row(NONPARAMETRIC, None, "Chebyshev (mean, sd)", u.chebyshev, reference);
+        for level in CHEBYSHEV_LEVELS.into_iter().filter(|level| percent(*level) != percent(cc)) {
+            let name = format!("{}% Chebyshev (mean, sd)", percent(level));
+            let se = u.sd / (detects.len() as f64).sqrt();
+            row(NONPARAMETRIC, None, &name, chebyshev(u.mean, se, level), reference);
+        }
         if let Some(limits) = gamma.map(|g| g.limits) {
             let reference = "TG eq. 2-34 (use when n>=50)";
             row(GAMMA, Some(Method::ApproximateGamma), "gamma approximate", limits.approximate, reference);
@@ -196,9 +199,9 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
                 row(LOGNORMAL, None, "MVUE SE (lognormal)", mvue.se, "TG eq. 2-16 (SE of the MVUE mean)");
                 let columns = ["confidence", "UCL", "reference"];
                 let section = sheet.section("chebyshev on mvue (lognormal, historical)", &columns);
-                for level in [0.90, 0.95, 0.975, 0.99] {
+                for level in CHEBYSHEV_LEVELS {
                     let name = format!("{}% Chebyshev (MVUE)", percent(level));
-                    let reference = "TG eq. 2-47 (MVUE mean + SE); not recommended by ProUCL 5.2";
+                    let reference = "TG eq. 2-47 (MVUE mean + SE); not recommended by the TG";
                     section.row([&name, &num(mvue.chebyshev_ucl(level)), reference]);
                 }
                 let section = sheet.section("land h-ucl (lognormal)", &["quantity", "value", "reference"]);
@@ -251,18 +254,6 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
     } else {
         key.push(suggested("Suggested by All..."));
     }
-    if let Some(other) = &other {
-        let (value, detail) = match other.suggestions.first() {
-            Some((method, value)) => {
-                let label = method.label();
-                let ucl = if label.contains("UCL") { label.to_string() } else { format!("{label} UCL") };
-                (num(*value), ucl)
-            }
-            None => ("No UCL".to_string(), "the flowcharts give none".to_string()),
-        };
-        key.push(Fact::new("ProUCL 5.2 suggests", value, detail, Tone::Notice));
-        sheet.notice = Some(proucl_notice(&distribution, &proucl));
-    }
     sheet.key = key;
 
     if focus == Focus::All {
@@ -296,12 +287,12 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
 
     if let Some(u) = &nd {
         let section = sheet.section("ucls accounting for nondetects", &["method", "UCL", "reference"]);
-        nondetect_rows(u, n, &mut |family, method, name, value, reference| {
+        nondetect_rows(u, n, cc, &mut |family, method, name, value, reference| {
             add(section, family, method, name, value, reference)
         });
         if focus == Focus::All {
             section.note(
-                "ProUCL 5.2 decision logic with NDs (TG Appendix C): normal detects -> KM (t); gamma -> KM/GROS \
+                "decision logic with NDs (TG Appendix C): normal detects -> KM (t); gamma -> KM/GROS \
                  gamma UCLs by k* and n (Figure C-4); lognormal -> KM H-UCL or KM (t)/KM BCA (Figure C-5); \
                  otherwise KM (t). DL/2-based UCLs are not recommended (TG section 4.2.3).",
             );
@@ -378,15 +369,8 @@ pub(crate) fn goodness_of_fit(section: &mut Section, detects: &[f64], alpha: f64
         parts.push(format!("gamma {}", gamma.map_or("not applicable", conclusion_text)));
     }
     if !parts.is_empty() {
-        let approximate =
-            if focus.shows(GAMMA) { " (one passing test of two = approximate, ProUCL 5.2)" } else { "" };
+        let approximate = if focus.shows(GAMMA) { " (one passing test of two = approximate)" } else { "" };
         section.note(format!("at alpha {}: {}{approximate}.", significant(alpha, 2), parts.join("; ")));
-    }
-    if focus.shows(NORMAL) || focus.shows(LOGNORMAL) {
-        section.note(
-            "rows \"as ProUCL 5.2\" repeat ProUCL's own Shapiro-Wilk (1965 table up to n = 50, AS 181 above), \
-             for comparison only: OpenUCL concludes with AS R94.",
-        );
     }
     let tabulated = tabulated_alpha(alpha);
     if (focus.shows(NORMAL) || focus.shows(LOGNORMAL)) && (tabulated - alpha).abs() > 1e-9 {
@@ -463,34 +447,10 @@ fn focus_ucl(
     }
 }
 
-/// Why ProUCL 5.2 would suggest another UCL: the fits its Shapiro-Wilk changes.
-fn proucl_notice(ours: &Distribution, proucl: &Distribution) -> String {
-    let mut parts = Vec::new();
-    for (name, level, a, b) in [
-        ("normal", NORMAL_ALPHA, ours.normal, proucl.normal),
-        ("lognormal", LOGNORMAL_ALPHA, ours.lognormal, proucl.lognormal),
-    ] {
-        if a != b {
-            let (yes, no) = if b { ("ProUCL", "OpenUCL") } else { ("OpenUCL", "ProUCL") };
-            parts.push(format!("{yes} finds the detects {name} at {}, {no} does not", significant(level, 2)));
-        }
-    }
-    format!(
-        "{}. ProUCL 5.2 uses the Shapiro-Wilk weights and critical values of 1965 (AS 181 above n = 50); \
-         OpenUCL uses Royston's 1995 algorithm (AS R94), as R does. See docs/differences-from-proucl.md.",
-        capitalized(&parts.join("; "))
-    )
-}
-
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
-}
-
 fn normal_rows(section: &mut Section, x: &[f64], alpha: f64, prefix: &str) -> Option<Conclusion> {
     let name = format!("{prefix}Shapiro-Wilk (AS R94)");
     if x.len() > SHAPIRO_WILK_MAX_N {
-        section.row([&name, "-", "-", "not performed for n > 2000 (ProUCL, TG 2.2.1.2)"]);
+        section.row([&name, "-", "-", "not performed for n > 2000 (TG 2.2.1.2)"]);
     } else if let Ok(sw) = ShapiroWilk::compute(x) {
         let passes = pass(sw.w >= sw.critical_value(alpha));
         section.row([&name, &format!("W = {}", num(sw.w)), &format!("p = {}", p_value(sw.p_value)), passes]);
@@ -500,29 +460,18 @@ fn normal_rows(section: &mut Section, x: &[f64], alpha: f64, prefix: &str) -> Op
         let name = format!("{prefix}Lilliefors K-S");
         section.row([&name, &format!("D = {}", num(lf.d)), &num(critical), pass(lf.d <= critical)]);
     }
-    if let Ok(sw) = ProUclShapiroWilk::compute(x) {
-        let table = if sw.n <= 50 { "1965 table" } else { "AS 181" };
-        let name = format!("{prefix}Shapiro-Wilk as ProUCL 5.2 ({table})");
-        let critical = match (sw.p_value, sw.critical_value(alpha)) {
-            (Some(p), _) => format!("p = {}", p_value(p)),
-            (None, Some(c)) => num(c),
-            (None, None) => "-".into(),
-        };
-        let outcome = match sw.passes(alpha) {
-            Some(true) => "pass (ProUCL)",
-            Some(false) => "fail (ProUCL)",
-            None => "no table column at this alpha",
-        };
-        section.row([&name, &format!("W = {}", num(sw.w)), &critical, outcome]);
-    }
     normality(x, alpha).ok()
 }
 
-fn nondetect_rows(u: &NdUcls, n: usize, row: AddUcl) {
+fn nondetect_rows(u: &NdUcls, n: usize, cc: f64, row: AddUcl) {
     row(None, Some(Method::KmT), "KM (t)", u.km_t, "KM mean + t * SE (TG eq. 4-1..4-2)");
     row(None, None, "KM (z)", u.km_z, "KM mean + z * SE");
-    let reference = "TG eq. 2-46 on KM estimates; not recommended by ProUCL 5.2";
+    let reference = "TG eq. 2-46 on KM estimates; not recommended by the TG";
     row(None, None, "KM (Chebyshev)", u.km_chebyshev, reference);
+    for level in CHEBYSHEV_LEVELS.into_iter().filter(|level| percent(*level) != percent(cc)) {
+        let name = format!("{}% KM (Chebyshev)", percent(level));
+        row(None, None, &name, chebyshev(u.km.mean, u.km.se, level), reference);
+    }
     row(None, None, "KM percentile bootstrap", u.km_percentile_bootstrap, "bootstrap of observation pairs");
     row(None, Some(Method::KmBca), "KM BCA bootstrap", u.km_bca_bootstrap, "TG eq. 2-58..2-61 on KM means");
     let reference = "TG 4.7 bootstrap-t on KM mean/SE";

@@ -62,7 +62,7 @@ pub fn gof(s: &Series, alpha: f64, lognormal: bool) -> Line {
         }
     };
     if values.len() > SHAPIRO_WILK_MAX_N {
-        warnings.push(format!("Shapiro-Wilk not performed for n > {SHAPIRO_WILK_MAX_N}, as in ProUCL"));
+        warnings.push(format!("Shapiro-Wilk not performed for n > {SHAPIRO_WILK_MAX_N}"));
     }
     let sw = ShapiroWilk::compute(&values).ok().filter(|_| values.len() <= SHAPIRO_WILK_MAX_N);
     let lf = Lilliefors::compute(&values).ok();
@@ -117,7 +117,7 @@ pub fn nondetect_estimates(s: &Series) -> Line {
                     cells.extend([mean(&r.data), standard_deviation(&r.data)].map(cell));
                     if r.negative_imputations {
                         warnings.push(format!(
-                            "{name} gave nondetects <= 0, replaced by 0.01 as in ProUCL: prefer KM or LROS"
+                            "{name} gave nondetects <= 0, replaced by 0.01: prefer KM or LROS"
                         ));
                     }
                 }
