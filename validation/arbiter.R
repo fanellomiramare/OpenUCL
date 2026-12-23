@@ -8,6 +8,13 @@ if (length(arguments) > 3) .libPaths(c(arguments[4], .libPaths()))
 suppressPackageStartupMessages({ library(EnvStats); library(NADA); library(survival); library(parallel) })
 here <- dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)))
 RUNS <- 20000 # as OpenUCL in the export
+# The random choices of OpenUCL for samples of n values, one column per resample: with the same ones the
+# bootstrap limits have to be the same numbers. More columns than runs: see km_boot.
+draws <- function(n) {
+  path <- file.path(sub("\\.tsv$", ".draws", arguments[1]), paste0(n, ".bin"))
+  matrix(readBin(path, "integer", file.size(path) / 2, size = 2, signed = FALSE) + 1L, n)
+}
+resamples <- function(x) { i <- draws(length(x)); matrix(x[i[, seq_len(RUNS)]], length(x)) }
 
 # ---- data ----------------------------------------------------------------------------------------
 
@@ -30,7 +37,8 @@ series <- function(table, value, flag = "", group = "", time = "") {
     if (all(is.na(d$t))) d$t <- as.numeric(as.Date(table[[time]], "%d/%m/%Y") - as.Date("1899-12-30"))
   }
   keep <- !is.na(g) & !is.na(d$x) & !is.na(d$t)
-  lapply(split(d[keep, ], factor(g[keep], unique(g[keep]))), function(s) s)
+  lapply(split(d[keep, ], factor(g[keep], unique(g[keep]))),
+         function(s) { attr(s, "missing") <- sum(is.na(d$x) & g %in% g[as.integer(rownames(s)[1])]); s })
 }
 
 # ---- estimates -----------------------------------------------------------------------------------
@@ -111,10 +119,9 @@ g_finney <- function(m, z) { # the series summed as a Bessel function
 
 # ---- expected values -----------------------------------------------------------------------------
 
-# low and high: where a bootstrap limit computed with other random numbers has to be.
-v <- function(row, column, value, low = NA, high = NA, section = "") {
+v <- function(row, column, value, section = "") {
   if (!length(value)) return(NULL)
-  data.frame(section, row, column, value = as.numeric(value), low, high)
+  data.frame(section, row, column, value = as.numeric(value))
 }
 all_of <- function(column, ..., section = "") {
   x <- list(...)
@@ -122,16 +129,12 @@ all_of <- function(column, ..., section = "") {
 }
 
 ranked <- function(sorted, p) sorted[pmax(1, pmin(length(sorted), ceiling(p * length(sorted) - 1e-9)))]
-between <- function(row, sorted, p, f = identity, extra = 0, column = "UCL") {
-  d <- 5 * sqrt(2 / RUNS) * (sqrt(p * (1 - p)) + extra)
-  ends <- f(ranked(sorted, c(p - d, p + d)))
-  v(row, column, f(ranked(sorted, p)), min(ends), max(ends))
-}
-bca <- function(row, means, point, jackknife) {
-  z0 <- qnorm(min(max(mean(means < point), 1 / RUNS), 1 - 1 / RUNS)); d <- mean(jackknife) - jackknife
+bca <- function(row, means, point, jackknife) { # a mean equal to the point but for its rounding is not below it
+  below <- mean(means < point - 1e-12 * max(abs(means)))
+  z0 <- if (below == 0) -6 else if (below == 1) 6 else qnorm(below); d <- mean(jackknife) - jackknife
   a <- if (any(d != 0)) sum(d^3) / (6 * sum(d^2)^1.5) else 0
   s <- z0 + qnorm(0.95)
-  between(row, means, pnorm(z0 + s / (1 - a * s)), extra = 0.35)
+  v(row, "UCL", ranked(means, min(max(pnorm(z0 + s / (1 - a * s)), 1 / RUNS), 1 - 1 / RUNS)))
 }
 
 stats <- function(s, log) {
@@ -139,7 +142,7 @@ stats <- function(s, log) {
   if (log) { if (any(x <= 0)) return(NULL); x <- log(x) }
   d <- x[!nd]; n <- length(d)
   if (log && !n) return(NULL)
-  r <- all_of("value", number = n, minimum = min(d), maximum = max(d), mean = mean(d), median = median(d),
+  r <- all_of("value", number = n, missing = attr(s, "missing"), minimum = min(d), maximum = max(d), mean = mean(d), median = median(d),
     variance = var(d), sd = sd(d), SEM = sd(d) / sqrt(n), "MAD/0.675" = mad(d, constant = 1 / 0.6745),
     skewness = skew(d), kurtosis = kurtosis(d), CV = sd(d) / mean(d))
   if (!log && all(d > 0)) r <- rbind(r, v("geometric mean", "value", exp(mean(log(d)))))
@@ -164,7 +167,7 @@ gof_tests <- function(d, section) {
     rbind(v(paste0(prefix, "Shapiro-Wilk (AS R94)"), "statistic", w$statistic, section = section),
           v(paste0(prefix, "Shapiro-Wilk (AS R94)"), "critical / p", w$p.value, section = section),
           v(paste0(prefix, "Lilliefors K-S"), "statistic", ks, section = section),
-          if (simulate) v(paste0(prefix, "Lilliefors K-S"), "critical / p", once(length(x), function() lilliefors_critical(length(x))), section = section))
+          if (simulate) v(paste0(prefix, "Lilliefors K-S"), "critical / p", lilliefors_critical(length(x))[[2]], section = section))
   }
   r <- normal(d, "")
   if (all(d > 0)) {
@@ -193,11 +196,11 @@ once <- function(key, work) { key <- as.character(key)
 sort_columns <- function(x) matrix(x[order(col(x), x, method = "radix")], nrow(x))
 row_by_row <- function(x, f) { r <- x[1, ]; for (i in seq_len(nrow(x))[-1]) r <- f(r, x[i, ]); r }
 distance <- function(p, n) row_by_row(matrix(pmax(seq_len(n) / n - p, p - (seq_len(n) - 1) / n), n), pmax)
-lilliefors_critical <- function(n) {
+lilliefors_critical <- function(n) once(n, function() { # at 10%, 5% and 1%
   x <- sort_columns(matrix(rnorm(n * RUNS), n)); m <- colMeans(x)
   z <- sweep(sweep(x, 2, m), 2, sqrt(colSums(sweep(x, 2, m)^2) / (n - 1)), "/")
-  unname(quantile(distance(pnorm(z), n), .95))
-}
+  unname(quantile(distance(pnorm(z), n), c(.90, .95, .99)))
+})
 gamma_critical <- function(n, k) {
   x <- sort_columns(matrix(pmax(rgamma(n * RUNS / 2, k), 1e-300), n)); m <- colMeans(x); s <- log(m) - colMeans(log(x))
   f <- (3 - s + sqrt((s - 3)^2 + 24 * s)) / (12 * s)
@@ -314,8 +317,8 @@ btv <- function(s, k) {
 
 ucls <- function(x, names) { # the t, percentile bootstrap and gamma limits that ROS data share
   n <- length(x); f <- if (all(x > 0)) gamma_fit(x)
-  boot <- sort(colMeans(matrix(sample(x, n * RUNS, TRUE), n)))
-  r <- rbind(v("t", "UCL", t.test(x, alternative = "less")$conf.int[2]), between("percentile", boot, .95))
+  boot <- sort(colMeans(resamples(x)))
+  r <- rbind(v("t", "UCL", t.test(x, alternative = "less")$conf.int[2]), v("percentile", "UCL", ranked(boot, .95)))
   if (!is.null(f)) {
     nu <- 2 * n * f$k_star
     r <- rbind(r, v("gamma approximate", "UCL", nu * mean(x) / qchisq(.05, nu)),
@@ -334,8 +337,9 @@ ucl <- function(s) {
     t <- t.test(d, alternative = "less")$conf.int[2]
     r <- rbind(r, all_of("UCL", "Student's t" = t, jackknife = t, "modified-t (Johnson)" = t + g * sdev / (6 * n),
       CLT = m + z * se, "adjusted CLT (Chen)" = m + (z + g * (1 + 2 * z^2) / (6 * sqrt(n))) * se,
-      "Chebyshev (mean, sd)" = m + sqrt(19) * se))
-    b <- matrix(sample(d, n * RUNS, TRUE), n)
+      "Chebyshev (mean, sd)" = m + sqrt(19) * se, "90% Chebyshev (mean, sd)" = m + 3 * se,
+      "97.5% Chebyshev (mean, sd)" = m + sqrt(39) * se, "99% Chebyshev (mean, sd)" = m + sqrt(99) * se))
+    b <- resamples(d)
     bm <- colMeans(b); c <- sweep(b, 2, bm); bs <- sqrt(colSums(c^2) / (n - 1))
     bs[bs < 1e-9 * sdev] <- 0
     b3 <- ifelse(bs > 0, n * colSums(c^3) / ((n - 1) * (n - 2)) / bs^3, 0)
@@ -344,10 +348,9 @@ ucl <- function(s) {
     cuberoot <- function(v) sign(v) * abs(v)^(1 / 3)
     hall <- function(q) if (abs(g) < 1e-9) m - q * sdev else
       m - 3 / g * (cuberoot(1 + g * (q - g / (6 * n))) - 1) * sdev
-    wide <- 5 * z * sd(bm) / sqrt(RUNS)
-    r <- rbind(r, v("standard bootstrap", "UCL", m + z * sd(bm), m + z * sd(bm) - wide, m + z * sd(bm) + wide),
-      between("percentile bootstrap", sorted, .95), bca("BCA bootstrap", sorted, m, (sum(d) - d) / (n - 1)),
-      between("bootstrap-t", pivot, .05, function(q) m - q * se), between("Hall's bootstrap", q, .05, hall))
+    r <- rbind(r, bca("BCA bootstrap", sorted, m, (sum(d) - d) / (n - 1)), all_of("UCL",
+      "standard bootstrap" = m + z * sd(bm), "percentile bootstrap" = ranked(sorted, .95),
+      "bootstrap-t" = m - ranked(pivot, .05) * se, "Hall's bootstrap" = hall(ranked(q, .05))))
     if (all(d > 0) && !is.null(f <- gamma_fit(d))) {
       nu <- 2 * n * f$k_star; b <- beta_level(n)
       r <- rbind(r, all_of("value", "k-hat (MLE)" = f$k, "k-star (bias corrected)" = f$k_star,
@@ -371,15 +374,42 @@ ucl <- function(s) {
     }
   }
   if (any(nd) && n >= 2) r <- rbind(r, ucl_nd(x, nd))
-  r
+  chosen <- match(c(suggestion(x, nd, r), NA, NA)[1:2], METHODS, 0)
+  rbind(r, v(c("suggested", "or suggested"), "method", chosen))
+}
+
+# The UCL of the flowcharts of TG Appendix C, by its name on the sheet.
+METHODS <- c("Student's t", "gamma adjusted", "gamma approximate", "95% Land H-UCL", "KM (t)", "KM BCA bootstrap",
+  "KM bootstrap-t", "KM H-UCL", "KM gamma adjusted", "KM gamma approximate", "GROS gamma adjusted", "GROS gamma approximate")
+suggestion <- function(x, nd, r) {
+  d <- x[!nd]; n <- length(x); nds <- any(nd)
+  # Normal at 1%, gamma at 5%, lognormal at 10%: one of the two tests is enough.
+  normal <- function(x, level, column) sd(x) > 0 && (shapiro.test(x)$p.value >= level ||
+    unname(ks.test(x, "pnorm", mean(x), sd(x))$statistic) < lilliefors_critical(length(x))[[column]])
+  statistic <- function(row, column) r$value[r$row == row & r$column == column]
+  gamma <- any(r$row == "Gamma A-D (SSI 2002)") && any(sapply(c("Gamma A-D (SSI 2002)", "Gamma K-S (SSI 2002)"),
+    function(row) statistic(row, "statistic") < statistic(row, "critical / p")))
+  f <- if (all(d > 0)) gamma_fit(d); s <- if (all(d > 0)) sd(log(d))
+  t <- if (nds) "KM (t)" else "Student's t"
+  chosen <- suppressWarnings(
+    if (normal(d, .01, 3)) t                                                               # C-1
+    else if (n < 10) NULL
+    else if (gamma && !nds) { if (f$k < 0.5 || n < 50) "gamma adjusted" else "gamma approximate" } # C-2
+    else if (gamma && f$k_star > 1) paste(c("KM", "GROS"), if (n < 50) "gamma adjusted" else "gamma approximate") # C-4
+    else if (gamma && n < 15) c("KM bootstrap-t", "KM H-UCL")
+    else if (gamma) paste("KM", if (n < 50) "gamma adjusted" else "gamma approximate")
+    else if (is.null(s) || !normal(log(d), .10, 1)) t                                      # C-1, no distribution
+    else if (!nds) { if (n > 1001) NULL else if (n >= 28 || s < 1.5) "95% Land H-UCL" else t } # C-3
+    else if (n >= 75) "KM H-UCL"                                                           # C-5
+    else if (s < 1.5) c("KM (t)", "KM BCA bootstrap"))
+  Filter(function(row) any(r$value[r$row == row & r$column %in% c("UCL", "value")] > 0 | row == t, na.rm = TRUE), chosen)
 }
 
 # Kaplan-Meier mean and standard error of many resamples at once.
 km_boot <- function(x, nd) {
   n <- length(x); values <- sort(unique(x)); m <- length(values)
-  draw <- matrix(sample(n, n * RUNS, TRUE), n)
-  repeat { bad <- colSums(!matrix(nd[draw], n)) == 0; if (!any(bad)) break
-    draw[, bad] <- sample(n, n * sum(bad), TRUE) }
+  draw <- draws(n) # a resample of nondetects alone has no estimate: the next one takes its place
+  draw <- draw[, which(colSums(!matrix(nd[draw], n)) > 0)[seq_len(RUNS)]]
   at <- (rep(seq_len(RUNS), each = n) - 1) * m + match(x, values)[draw]
   D <- matrix(tabulate(at[!nd[draw]], m * RUNS), m); A <- matrix(tabulate(at, m * RUNS), m)
   R <- apply(A, 2, cumsum); step <- ifelse(R > 0, (R - D) / R, 1)
@@ -397,9 +427,10 @@ ucl_nd <- function(x, nd) {
   jack <- vapply(seq_len(n), function(i) km(x[-i], nd[-i])[["mean"]], 0)
   k <- (m / e[["sd"]])^2; star <- (n - 3) * k / n + 2 / (3 * n); nu <- 2 * n * star
   r <- rbind(all_of("UCL", "KM (t)" = m + qt(.95, n - 1) * se, "KM (z)" = m + qnorm(.95) * se,
-    "KM (Chebyshev)" = m + sqrt(19) * se, "k-hat (KM)" = k, "KM gamma approximate" = nu * m / qchisq(.05, nu),
-    "KM gamma adjusted" = nu * m / qchisq(beta_level(n), nu)), between("KM percentile bootstrap", means, .95),
-    bca("KM BCA bootstrap", means, m, jack), between("KM bootstrap-t", pivot, .05, function(q) m - q * se))
+    "KM (Chebyshev)" = m + sqrt(19) * se, "90% KM (Chebyshev)" = m + 3 * se,
+    "97.5% KM (Chebyshev)" = m + sqrt(39) * se, "99% KM (Chebyshev)" = m + sqrt(99) * se, "k-hat (KM)" = k, "KM gamma approximate" = nu * m / qchisq(.05, nu),
+    "KM gamma adjusted" = nu * m / qchisq(beta_level(n), nu), "KM percentile bootstrap" = ranked(means, .95),
+    "KM bootstrap-t" = m - ranked(pivot, .05) * se), bca("KM BCA bootstrap", means, m, jack))
   if (all(x > 0)) {
     l <- km(log(x), nd)
     r <- rbind(r, v("KM H-UCL", "UCL", exp(land_ucl(l[["mean"]], l[["sd"]], n, .95))),
@@ -424,7 +455,11 @@ estimates <- function(s) {
 outlier <- function(s, half) {
   x <- if (half) ifelse(s$nd, s$x / 2, s$x) else s$x[!s$nd]
   n <- length(x); r <- NULL
-  if (n >= 25 && min(x) < max(x)) {
+  if (n >= 25 && min(x) == max(x)) { # rosnerTest refuses them; its critical values depend on n alone
+    m <- n - 0:2; critical <- function(alpha) { p <- qt(1 - alpha / 2 / m, m - 2); (m - 1) * p / sqrt((m - 2 + p^2) * m) }
+    r <- rbind(v(1:3, "mean", x[1:3]), v(1:3, "sd", 0), v(1:3, "potential outlier", x[1:3]), v(1:3, "R", 0),
+      v(1:3, "crit 5%", critical(.05)), v(1:3, "crit 1%", critical(.01)), v(1:3, "remaining", m))
+  } else if (n >= 25) {
     k <- min(3, n - 2); a <- rosnerTest(x, k, .05, FALSE)$all.stats; b <- rosnerTest(x, k, .01, FALSE)$all.stats
     for (column in list(c("mean", "Mean.i"), c("sd", "SD.i"), c("potential outlier", "Value"), c("R", "R.i+1"),
                         c("crit 5%", "lambda.i+1")))
@@ -650,37 +685,41 @@ run <- function(case) {
   kind <- f[1]; file <- f[2]; table <- read_file(arguments[2], file)
   set.seed(1)
   out <- list()
-  add <- function(module, id, options, rows) if (!is.null(rows) && nrow(rows))
+  # `key`: the counts among the key results, which are not in the tables.
+  add <- function(module, id, options, rows, key = NULL) if (!is.null(rows) && nrow(rows)) {
+    if (!is.null(key)) rows <- rbind(rows, v(names(key), "value", key, section = "key results"))
     out[[length(out) + 1]] <<- cbind(module, file, case = id, options, rows)
+  }
   id <- function(value, group, flag) paste0(value, "|", group, if (nzchar(flag)) "|ND")
   sides <- function(work) for (side in names(forms)) work(sprintf("%s S=0", side), forms[[side]], 0)
   if (kind == "series") {
     all <- series(table, f[3], f[4], f[5])
     for (j in seq_along(all)) {
-      s <- all[[j]]; g <- names(all)[j]; i <- id(f[3], g, f[4])
-      add("stats", i, "raw", stats(s, FALSE)); add("stats", i, "log", stats(s, TRUE)); add("gof", i, "", gof(s))
-      add("ucl", i, "", ucl(s)); for (k in c(1, 5)) add("btv", i, paste0("k=", k), btv(s, k))
-      add("outlier", i, "detects", outlier(s, FALSE)); add("outlier", i, "DL/2", outlier(s, TRUE))
+      s <- all[[j]]; g <- names(all)[j]; i <- id(f[3], g, f[4]); n <- c(Values = nrow(s)); d <- sum(!s$nd)
+      add("stats", i, "raw", stats(s, FALSE), n); add("stats", i, "log", stats(s, TRUE), n); add("gof", i, "", gof(s), n)
+      add("ucl", i, "", ucl(s), n); for (k in c(1, 5)) add("btv", i, paste0("k=", k), btv(s, k), n)
+      add("outlier", i, "detects", outlier(s, FALSE), c("Values tested" = d))
+      add("outlier", i, "DL/2", outlier(s, TRUE), c("Values tested" = nrow(s)))
       add("ndstats", i, "", estimates(s))
     }
   } else if (kind == "one") {
     all <- series(table, f[3], f[4], f[5]); cs <- as.numeric(f[6]); at <- sprintf(" cs=%s p0=%s", f[6], f[7])
     for (j in seq_along(all)) {
-      g <- names(all)[j]
-      sides(function(name, side, shift) add("test1", id(f[3], g, f[4]), paste0(name, at), one_sample(all[[j]], cs, as.numeric(f[7]), side)))
-      add("test1", id(f[3], g, f[4]), paste0("Less S=", f[8], at), one_sample(all[[j]], cs + as.numeric(f[8]), NA, "less"))
+      g <- names(all)[j]; s <- all[[j]]; n <- c(nrow(s), mean(s$x[!s$nd])); names(n) <- c("Values", if (any(s$nd)) "Mean of the detects" else "Mean")
+      sides(function(name, side, shift) add("test1", id(f[3], g, f[4]), paste0(name, at), one_sample(all[[j]], cs, as.numeric(f[7]), side), n))
+      add("test1", id(f[3], g, f[4]), paste0("Less S=", f[8], at), one_sample(all[[j]], cs + as.numeric(f[8]), NA, "less"), n)
     }
   } else if (kind %in% c("two", "groups")) {
     if (kind == "two") { a <- series(table, f[3], f[4])[[1]]; b <- series(table, f[5], f[6])[[1]]; names <- c(id(f[3], "", ""), id(f[5], "", "")); shift <- f[7] }
     else { all <- series(table, f[3], f[4], f[5]); a <- all[[f[6]]]; b <- all[[f[7]]]; names <- c(id(f[3], f[6], ""), id(f[3], f[7], "")); shift <- f[8] }
-    at <- paste(names, collapse = " vs ")
-    sides(function(name, side, shift) add("test2", at, name, two_sample(a, b, side, 0)))
-    add("test2", at, paste0("Less S=", shift), two_sample(a, b, "less", as.numeric(shift)))
-  } else if (kind == "anova") add("anova", paste0(f[3], if (nzchar(f[4])) "|ND"), f[5], anova_rows(series(table, f[3], f[4], f[5])))
+    at <- paste(names, collapse = " vs "); n <- c("Sample 1" = nrow(a), "Sample 2" = nrow(b))
+    sides(function(name, side, shift) add("test2", at, name, two_sample(a, b, side, 0), n))
+    add("test2", at, paste0("Less S=", shift), two_sample(a, b, "less", as.numeric(shift)), n)
+  } else if (kind == "anova") add("anova", paste0(f[3], if (nzchar(f[4])) "|ND"), f[5], anova_rows(groups <- series(table, f[3], f[4], f[5])), c(Groups = length(groups)))
   else if (kind == "trend") {
     all <- series(table, f[3], "", f[5], f[6]); dates <- nzchar(f[6]) && all(is.na(number(table[[f[6]]])))
     unit <- if (dates) "year" else if (nzchar(f[6])) "unit of time" else "event"
-    for (j in seq_along(all)) add("trend", id(f[3], names(all)[j], ""), f[6], trend(all[[j]], dates, unit))
+    for (j in seq_along(all)) add("trend", id(f[3], names(all)[j], ""), f[6], trend(all[[j]], dates, unit), c(Values = nrow(all[[j]])))
   }
   do.call(rbind, out)
 }
@@ -704,7 +743,7 @@ sizes <- 3:25
 dixon_critical <- setNames(parSapply(cluster, sizes, dixon_simulated), sizes)
 clusterExport(cluster, setdiff(ls(), c("cluster", "results")))
 expected <- parLapplyLB(cluster, cases, chunk.size = 1, fun = function(case) tryCatch(run(case), error = function(e)
-  data.frame(module = "FAILED", file = case, case = conditionMessage(e), options = "", section = "", row = "", column = "", value = NA, low = NA, high = NA)))
+  data.frame(module = "FAILED", file = case, case = conditionMessage(e), options = "", section = "", row = "", column = "", value = NA)))
 plans <- unique(results[results$module == "size", c("case", "options")])
 planned <- parLapplyLB(cluster, seq_len(nrow(plans)), function(i, plans) cbind(module = "size", file = "-", case = plans$case[i],
   options = plans$options[i], size(plans$options[i])), plans = plans)
@@ -719,9 +758,22 @@ order_row <- grepl("\\(order r = \\d+\\)", results$row)
 extra <- results[order_row & results$column == "value", ]
 extra <- transform(extra, text = sub(".*order r = (\\d+).*", "\\1", row), column = "order")
 achieved <- transform(results[order_row & results$column == "reference", ], text = sub("achieved CC = ([0-9.E+-]+).*", "\\1", text), column = "achieved")
-results <- rbind(results, extra, achieved)
+# The suggested methods as their place in METHODS, and the value beside each as one more number of its row.
+advice <- results[results$section == "recommendation" & results$column == "rationale", ]
+labels <- c("Student's t", "adjusted gamma", "approximate gamma", "H-UCL", "KM (t)", "KM BCA bootstrap", "KM bootstrap-t",
+  "KM H-UCL", "KM adjusted gamma", "KM approximate gamma", "GROS adjusted gamma", "GROS approximate gamma")
+advice$chosen <- match(sub("^or ", "", sub(" UCL = .*", "", advice$row)), labels, 0)
+advice$text <- sub(".* = ", "", advice$row)
+advice$row <- ifelse(startsWith(advice$row, "or "), "or suggested", "suggested"); advice$column <- "method"
+beside <- transform(advice[advice$chosen > 0, ], section = "ucl", row = METHODS[chosen], column = ifelse(chosen == 4, "value", "UCL"))
+second <- transform(advice[advice$row == "suggested", ], row = "or suggested", chosen = 0)
+at <- function(d) paste(d$file, d$case, d$row, sep = "\t")
+advice <- rbind(advice, second[!at(second) %in% at(advice), ])
+advice$text <- as.character(advice$chosen)
+results <- rbind(results, extra, achieved, advice[names(results)], beside[names(results)])
 results$name <- sub(" \\(order r = \\d+\\)", "", sub(", n = \\d+\\)", ")", results$row))
-results$place <- ifelse(results$section == "key results" & results$module == "size", "key results",
+counts <- c("Values", "Values tested", "Mean", "Mean of the detects", "Sample 1", "Sample 2", "Groups")
+results$place <- ifelse(results$section == "key results" & (results$module == "size" | (results$row %in% counts & results$column == "value")), "key results",
                  ifelse(results$module == "gof" & startsWith(results$section, "goodness of fit ("), results$section, ""))
 text <- sub("^(W|D|A2|p) = |^\u2248 ", "", sub(" ?\\(two-sided\\)$|%$", "", results$text))
 text <- sub("^10% .*\\| 5% ([0-9.E+-]+) \\|.*", "\\1", sub("^(\\d+) \\+ \\d+$", "\\1", text))
@@ -731,9 +783,12 @@ key <- function(d, place, row) paste(d$module, d$file, d$case, d$options, place,
 wanted <- key(expected, expected$section, expected$row)
 if (anyDuplicated(wanted)) stop("two expected values for ", wanted[anyDuplicated(wanted)])
 i <- match(key(results, results$place, results$name), wanted)
-skip <- results$section == "key results" & results$module != "size" # the same numbers of the tables
-i[skip] <- NA
-results <- cbind(results, expected[i, c("value", "low", "high")])
+# The other key results repeat numbers of the tables below them.
+skip <- results$section == "key results" & is.na(i)
+sheet <- function(d) paste(d$module, d$file, d$case, d$options, d$number)
+repeated <- skip & results$column == "value" & !is.na(results$number)
+strangers <- results[repeated & !sheet(results) %in% sheet(results[!skip, ]), ]
+results <- cbind(results, value = expected$value[i])
 r <- results[!is.na(i), ]
 r$difference <- with(r, ifelse(bound, 0, ifelse(number == value, 0, abs(number - value) / pmax(abs(value), 1e-12))))
 tiny <- with(r, abs(number) < 1e-9 & abs(value) < 1e-9)
@@ -741,13 +796,11 @@ r$difference[tiny %in% TRUE] <- 0
 r$difference[is.na(r$number) & is.na(r$value)] <- 0 # not defined in both
 simulated <- r$column == "critical (10/5/1%)" | (r$column == "critical / p" & !grepl("Shapiro", r$row))
 rounded <- r$row %in% c("% nondetects", "nd_pct", "Chance to notice it")
-r$kind <- ifelse(!is.na(r$low), "bootstrap", ifelse(simulated, "simulated", ifelse(rounded, "rounded", "exact")))
-slack <- 1e-9 * abs(r$value)
-r$ok <- with(r, ifelse(bound, value < 1.0001e-4, ifelse(kind == "bootstrap", number >= low - slack & number <= high + slack,
-                difference < c(simulated = 0.04, rounded = 7e-4, exact = 1e-9)[kind]))) %in% TRUE
+r$kind <- ifelse(simulated, "simulated", ifelse(rounded, "rounded", ifelse(grepl("bootstrap", r$row), "same resamples", "exact")))
+r$ok <- with(r, ifelse(bound, value < 1.0001e-4, difference < c(simulated = 0.04, rounded = 7e-4, exact = 1e-9, "same resamples" = 1e-9)[kind])) %in% TRUE
 dir.create(arguments[3], showWarnings = FALSE, recursive = TRUE)
 write <- function(d, name) write.table(d, file.path(arguments[3], name), sep = "\t", quote = FALSE, row.names = FALSE, fileEncoding = "UTF-8")
-columns <- c("module", "file", "case", "options", "section", "row", "column", "text", "value", "low", "high", "kind", "difference", "ok")
+columns <- c("module", "file", "case", "options", "section", "row", "column", "text", "value", "kind", "difference", "ok")
 write(r[, columns], "compared.tsv"); write(r[!r$ok, columns], "different.tsv")
 rest <- results[is.na(i) & !is.na(results$number) & !skip & !(results$column %in% c("order", "achieved")), ]
 write(rest[, c("module", "file", "case", "options", "section", "row", "column", "text")], "unchecked.tsv")
@@ -756,6 +809,17 @@ write(missing, "missing.tsv")
 cat(nrow(r), "numbers compared,", sum(!r$ok), "different,", nrow(rest), "numbers of the sheets not checked,", nrow(missing),
     "expected by R and not on the sheets\n")
 print(table(r$module, ifelse(r$ok, paste(r$kind, "ok"), "DIFFERENT")))
+cat(sum(repeated), "key results,", nrow(strangers), "not in the tables of their sheet\n")
+if (nrow(strangers)) print(unique(strangers[, c("module", "row")]), row.names = FALSE)
+
+# The random choices themselves: every value as likely as the others, and also after any other.
+even <- function(counts) pchisq(sum((counts - mean(counts))^2) / mean(counts), length(counts) - 1, lower.tail = FALSE)
+chances <- vapply(sort(as.integer(sub("\\.bin$", "", list.files(sub("\\.tsv$", ".draws", arguments[1]))))), function(n) {
+  i <- draws(n); cells <- tabulate(i, n); pairs <- if (n <= 100) tabulate((i[-length(i)] - 1) * n + i[-1], n^2)
+  c(even(cells), if (length(pairs)) even(pairs) else NA)
+}, c(0, 0))
+cat(sprintf("%d sizes of resamples: smallest p of the chi-square tests on the draws %.3f, %d tests\n", ncol(chances),
+            min(chances, na.rm = TRUE), sum(!is.na(chances))))
 
 # The matrix of docs/validation.md: numbers compared and largest difference of the exact ones.
 modules <- setdiff(unique(r$module), "size")

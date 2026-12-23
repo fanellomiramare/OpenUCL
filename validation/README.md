@@ -1,6 +1,6 @@
 # Validation campaign
 
-Every number OpenUCL writes for ProUCL's example files, computed a second time in R. The results are
+The numbers OpenUCL writes for ProUCL's example files, computed a second time in R. The results are
 in [docs/validation.md](../docs/validation.md); this page says how to repeat them.
 
 | File | What it is |
@@ -20,7 +20,7 @@ repository, with `<data>` for the folder of the example files and `<out>` for a 
 #    arbiter.R accepts a decimal point or comma, and dates as dd/mm/yyyy.
 soffice --headless --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true' --outdir <out>/csv <data>/*.xls* validation/*.xlsx
 
-# 2. Every number of every sheet, at 17 digits
+# 2. Every number of every sheet, at 17 digits, and the random choices of the bootstrap in <out>/results.draws
 cargo run --release -p openucl-report --example validation -- <data> <out>/results.tsv
 
 # 3. The same numbers from R, and the comparison (under a minute on 20 threads)
@@ -30,6 +30,9 @@ Rscript validation/arbiter.R <out>/results.tsv <out>/csv <out>/compared
 cargo build --release
 python validation/workbooks.py target/release/openucl <data> <out>/compared
 ```
+
+R also follows the flowcharts of the Technical Guide by itself: the suggested methods are compared as their place in the list
+`METHODS` of `arbiter.R`.
 
 `arbiter.R` writes `compared.tsv` (every number, with R's), `different.tsv`, `unchecked.tsv` (numbers R did
 not compute), `missing.tsv` (numbers R expected and the sheets lack) and `matrix.md`, the table of the public page.
@@ -41,4 +44,4 @@ not compute), `missing.tsv` (numbers R expected and the sheets lack) and `matrix
 | exact | almost all | 1 part in 10⁹ |
 | rounded | percentages and probabilities shown with few digits | 7 parts in 10 000 |
 | simulated | critical values of Lilliefors, of the gamma tests and of Dixon, which R simulates | 4% |
-| bootstrap | bootstrap UCLs, random in both programs | an interval around R's own value |
+| same resamples | bootstrap UCLs, which R computes on the random choices of OpenUCL | 1 part in 10⁹ |

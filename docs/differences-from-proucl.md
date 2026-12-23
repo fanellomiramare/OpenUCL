@@ -1,6 +1,6 @@
 # Where OpenUCL differs from ProUCL
 
-OpenUCL reproduces ProUCL 5.2, and on most numbers the two programs agree: of those that both print on 39 sheets saved from
+OpenUCL reproduces ProUCL 5.2, and on most numbers the two programs agree: of those that both print on 41 sheets saved from
 ProUCL, three out of four are the same to the last digit ([validation](validation.md)). Where ProUCL's result is approximate or
 wrong, OpenUCL uses the correct method and lists the difference here, with the numbers to check it.
 
@@ -12,8 +12,8 @@ and `branches-nds.xlsx`, two [files made for the validation](../validation/READM
 
 ## Errors in the ProUCL program
 
-Found in December 2026 by running every ProUCL 5.2 menu on its own example files and on two made for the purpose
-(Windows in Italian, Full Precision on) and checking the sheets with OpenUCL and R.
+Found in December 2026 by running ProUCL 5.2 on its own example files and on a few made for the purpose
+(Windows in Italian, Full Precision on in most runs) and checking the sheets, 41 of them number by number, with OpenUCL and R.
 OpenUCL does not have them. They are sorted by what they can do to a result:
 
 | Level | What it means |
@@ -31,8 +31,8 @@ OpenUCL does not have them. They are sorted by what they can do to a result:
 | 🔴 | [Nonparametric UTL with nondetects](#nonparametric-utl-with-nondetects) | zinc, 117 values | 90 | 70 |
 | 🔴 | [Proportion test on small samples](#proportion-test) 📘 | 7 of 24 above the limit, P0 = 0.1 | p = 0.005 | p = 0.015 |
 | 🔴 | [Suggested UCL with nondetects](#ucl-suggested-for-lognormal-or-very-small-samples-with-nondetects) 📘 | 30 values, lognormal, sd of the logs 2.0 | KM H-UCL, 385 | no recommendation |
-| 🔴 | [Kaplan-Meier BCA bootstrap UCL](#bca-bootstrap-of-the-kaplan-meier-mean) | 8 values, 2 nondetects | 706 (24% too low) | 932 |
-| 🔴 | [Gamma UCLs with few degrees of freedom](#gamma-ucls-with-few-degrees-of-freedom) | the same 8 values | 3 461 (15% too low) | 4 077 |
+| 🔴 | [Kaplan-Meier BCA bootstrap UCL](#bca-bootstrap-of-the-kaplan-meier-mean) | 12 values, 2 nondetects | 13.75 (15% too low) | 16.18 |
+| 🔴 | [Gamma UCLs with few degrees of freedom](#gamma-ucls-with-few-degrees-of-freedom) | 8 values, 2 nondetects | 3 461 (15% too low) | 4 077 |
 | 🔴 | [Land's H-UCL](#lands-h-ucl) | 60 very skewed values | 105.5 (24% too high, on the cautious side) | 84.7 |
 | 🔴 | [Gehan test with tied values](#gehan-test-with-tied-values) | copper in two zones | z = −1.37, or −0.03 with the samples swapped | z = −0.71 either way |
 | 🔴 | [Nondetects imputed by ROS, by group](#nondetects-imputed-by-ros-by-group) | zinc in two zones | imputed values beside the rows of another group | each value in its own row |
@@ -121,6 +121,9 @@ Zn in Zn-Cu-two-zones-NDs (n = 117): r = 115 and confidence 0.9357, both right, 
 UTL 90, which is the 116th value; the 115th is 70. Without nondetects value and order
 agree. Both programs give the same UPL (51) and USL (620).
 
+The nondetects are the cause, and not the blank cell of that column: the same 117 values in a column without blanks give
+90 again, and with one value left out (n = 116) ProUCL prints r = 114 and 90, while the 114th value is 70 (run in ProUCL on 23 December 2026).
+
 ### Proportion test
 
 ProUCL prints a p-value from the normal approximation. OpenUCL concludes from the exact binomial
@@ -152,7 +155,7 @@ OpenUCL follows the flowcharts and names the figure it used on the sheet.
 | Data (branches-nds.xlsx) | Detects | Technical Guide, and OpenUCL | ProUCL program |
 |---|---|---|---|
 | nd8, n = 8 | not normal | Figure C-1, n < 10: no recommendation | KM (t) UCL, 692.3 |
-| l30, n = 30 | lognormal, sd of the logs 0.784 | Figure C-5, n < 75: KM (t) 37.82 or KM BCA 42.75 | KM H-UCL, 35.49 |
+| l30, n = 30 | lognormal, sd of the logs 0.784 | Figure C-5, n < 75: KM (t) 37.82 or KM BCA 43.16 | KM H-UCL, 35.49 |
 | l30sd, n = 30 | lognormal, sd of the logs 2.008 | Figure C-5, n < 75: no recommendation | KM H-UCL, 385.4 |
 
 From n = 75 on, guide and program agree on the KM H-UCL (l80). The other branches run in ProUCL, normal and
@@ -160,25 +163,27 @@ gamma, give the suggestion of the guide in both programs.
 
 ### BCA bootstrap of the Kaplan-Meier mean
 
-ProUCL's value is lower than the one computed by R's `boot` package on the eleven
-data sets checked; the cause is unknown. OpenUCL follows the Technical Guide
-(eq. 4-14 to 4-17) and agrees with R within bootstrap noise.
+ProUCL's value is lower than R's on the eleven data sets checked, by 2% to 24%; the cause is unknown. A bootstrap limit changes
+with the random numbers, so R repeated it 400 times with 2 000 runs, as many as the two programs use: on seven data sets ProUCL is below
+the lowest of the 400. OpenUCL follows the Technical Guide (eq. 4-14 to 4-17); with the same resamples R gives the same limit.
 
-| 95% KM (BCA) UCL | ProUCL (live) | R `boot`, 20 000 runs | OpenUCL, 2 000 runs |
-|---|---|---|---|
-| Oahu | 1.226 | 1.287 | 1.308 |
-| TRS | 12 625 | 13 868 | 14 305 |
-| Blood_PB | 0.0673 | 0.0707 | 0.0709 |
-| nd8 (n = 8) | 706.1 | 931.9 | 932.3 |
-| g12low (n = 12) | 13.75 | 16.21 | 16.29 |
-| g30 (n = 30) | 26.54 | 27.02 | 26.94 |
-| l30 (n = 30) | 37.62 | 42.88 | 42.75 |
-| l30sd (n = 30) | 167.0 | 203.1 | 203.5 |
-| g60 (n = 60) | 30.18 | 30.95 | 30.79 |
-| g60low (n = 60) | 12.18 | 12.34 | 12.42 |
-| l80 (n = 80) | 66.74 | 72.51 | 72.31 |
+| 95% KM (BCA) UCL | ProUCL (live) | R, 100 000 runs or more | R, 2 000 runs: lowest and highest of 400 | OpenUCL, 2 000 runs |
+|---|---|---|---|---|
+| Oahu | **1.226** | 1.283 | 1.236 – 1.343 | 1.308 |
+| TRS | **12 625** | 14 006 | 13 270 – 14 949 | 14 305 |
+| Blood_PB | 0.0673 | 0.0703 | 0.0669 – 0.0754 | 0.0709 |
+| nd8 (n = 8) | **706.1** | 931.7 | 711.1 – 936.6 | 714.4 |
+| g12low (n = 12) | **13.75** | 16.18 | 14.60 – 17.62 | 15.89 |
+| g30 (n = 30) | 26.54 | 27.05 | 26.24 – 27.85 | 27.13 |
+| l30 (n = 30) | **37.62** | 42.98 | 40.61 – 45.54 | 43.16 |
+| l30sd (n = 30) | **167.0** | 199.2 | 183.2 – 216.7 | 197.4 |
+| g60 (n = 60) | 30.18 | 30.93 | 30.14 – 31.69 | 30.79 |
+| g60low (n = 60) | 12.18 | 12.40 | 11.99 – 12.78 | 12.46 |
+| l80 (n = 80) | **66.74** | 72.35 | 69.00 – 76.29 | 72.61 |
 
-ProUCL is always below R, by 1% to 24%; the last eight are in `branches-nds.xlsx`.
+In bold, ProUCL below all 400; the last eight are in `branches-nds.xlsx`. With 8 values the limit jumps: one of them is 1 850, and
+the limit falls near 712 or near 932 depending on the random numbers, in OpenUCL too. With so few values use more runs (`--boot 20000`
+gives 932).
 
 ### Gamma UCLs with few degrees of freedom
 
@@ -224,14 +229,15 @@ sample is listed first. OpenUCL averages them, as in Gehan's original pairwise
 definition; the order of the samples then only changes the sign. Without ties the two
 programs agree (Tarone-ware-data: 1.812 in both).
 
-| Data | ProUCL | ProUCL's method, samples swapped* | OpenUCL |
+| Data | ProUCL | ProUCL, samples swapped* | OpenUCL |
 |---|---|---|---|
 | Cu, Alluvial Fan against Basin Trough (Technical Guide, Table 6-8) | −1.372 | −0.028 | −0.708 |
-| Site against Background (WMW-with NDs) | 1.152 | 1.220 | 1.187 |
-| Cu against Zn (Zn-Cu-two-zones-NDs) | −9.928 | −9.646 | −9.814 |
+| Site against Background (WMW-with NDs) | 1.152 | 1.220 (computed) | 1.187 |
+| Cu against Zn (Zn-Cu-two-zones-NDs) | −9.928 | −9.646 (computed) | −9.814 |
 
-\* computed with the method that reproduces ProUCL's printed values, sign turned back
-for comparison; not run in ProUCL. Tarone-Ware matches ProUCL on every data set checked.
+\* sign turned back for comparison. The first pair was run in ProUCL in both orders: z = −1.372 (p = 0.915), then
+z = +0.0284 (p = 0.489), where +1.372 was expected. The other two are computed with the method that reproduces ProUCL's
+printed values. Tarone-Ware matches ProUCL on every data set checked.
 
 ### Nondetects imputed by ROS, by group
 
@@ -360,8 +366,8 @@ only the nondetects are tied.
 
 ProUCL has no nondetect option for this test, nor for the classical ANOVA: it ignores the
 `D_` columns and ranks each nondetect at its detection limit as if it were measured. Live,
-zinc above: H = 3.765 (p = 0.052, tie corrected). OpenUCL gives the same values when no
-nondetect column is given; with one, it applies the rule above (and the classical ANOVA
+zinc above: H = 3.765 (p = 0.052, tie corrected). OpenUCL gives the same values when told
+to ignore the nondetects (`--nd-flag-col none`); otherwise it applies the rule above (and the classical ANOVA
 uses the detected values only).
 
 ## Choices of method
@@ -417,6 +423,8 @@ digit by digit. On Oahu, TRS and Blood_PB, the Kaplan-Meier percentile bootstrap
 differed by 0.2% to 3.5% and the bootstrap-t by 0.3% to 4.6%. OpenUCL prints the seed
 on every sheet, so its own results can be reproduced.
 
+Both print the Chebyshev limits on the mean at 90%, 95%, 97.5% and 99%, with and without nondetects.
+
 ### Small numerical differences
 
 - **Gamma Anderson-Darling and Kolmogorov-Smirnov critical values**: up to 0.8% between
@@ -462,6 +470,11 @@ of its User Guide, section 1.2.4.
 | `1E31` and over | missing | the same, and reported |
 | blank `D_` cell beside a value | nondetect | the same, and reported |
 | `D_` column with values other than 0 and 1, or without its variable | not checked here | not used, and reported |
+| `1,234` in a CSV file | not checked here | [decimals or thousands](format-packed.md#decimal-or-thousands), as the rest of the column says; in doubt left out, and reported |
+| names of groups such as `001` and `1.10` in a CSV file | not checked here | as written: `1.10` is not `1.1` |
+
+The `D_` column of a variable marks its nondetects without being named, in the window as in ProUCL and, after v0.24.0, on the command
+line too, where `--nd-flag-col none` ignores it.
 
 **Why `<0.5` matters.** Laboratories report nondetects this way, and they are the lowest
 values: discarding them raises the mean and its UCL. With the 13 nondetects of ProUCL's
@@ -512,8 +525,8 @@ The grid of the window changes the data in place, as ProUCL's does, with these d
   every change, so a mistyped number shows at once.
 - **Copied numbers** carry the decimal separator of the system on Windows. With a decimal
   comma, a spreadsheet would read "8.5" as a date. A paste accepts both.
-- **Save never replaces a workbook made by another program.** OpenUCL writes the open sheet
-  only, without the other sheets, formulas and formats of the original: the first Save asks
+- **Save never replaces a file made by another program.** Of a workbook OpenUCL writes the open sheet
+  only, without the other sheets, formulas and formats; of a CSV file, its own separators and encoding. The first Save asks
   for a name.
 - **Results say what they come from**: computed on data changed and not saved, they are marked
   "changed in OpenUCL, not saved" and carry the hash of the changed data.
