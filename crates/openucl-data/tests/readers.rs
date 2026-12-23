@@ -187,10 +187,8 @@ fn imputed_nondetects_are_the_ones_of_proucl_each_in_its_own_row() {
 
     let gamma = t.impute("Zn", Some("Zone"), Model::Gamma).unwrap();
     assert!(
-        gamma
-            .notes
-            .iter()
-            .any(|n| n == "Zn · B: 2 of the 4 imputed values are raised to the minimum of 0.01.")
+        gamma.notes.iter().any(|n| n
+            == "Zn · B: 2 of the 4 imputed values are raised to the minimum, 1% of the detection limit.")
     );
     assert_eq!(t.add_column("LnROS_Zn", imputed.cells.clone()), "LnROS_Zn");
     assert_eq!(t.add_column("LnROS_Zn", imputed.cells), "LnROS_Zn (2)");

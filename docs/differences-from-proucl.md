@@ -4,7 +4,7 @@ OpenUCL reproduces ProUCL 5.2, and on most numbers the two programs agree: of th
 ProUCL, three out of four are the same to the last digit ([validation](validation.md)). Where ProUCL's result is approximate or
 wrong, OpenUCL uses the correct method and lists the difference here, with the numbers to check it.
 
-**[Errors in the ProUCL program](#errors-in-the-proucl-program)**: 🔴 [9 serious](#serious-errors) · 🟠 [15 moderate](#moderate-errors) · 🟡 [15 minor](#minor-errors)<br>
+**[Errors in the ProUCL program](#errors-in-the-proucl-program)**: 🔴 [10 serious](#serious-errors) · 🟠 [15 moderate](#moderate-errors) · 🟡 [15 minor](#minor-errors)<br>
 **[Limits worth knowing](#limits-worth-knowing)** · **[Choices of method](#choices-of-method)** · **[What OpenUCL does differently](#what-openucl-does-differently)**
 
 "Live" means compared with ProUCL 5.2 output at Full Precision. File names are ProUCL's own example files, except `branches.xlsx`
@@ -33,6 +33,7 @@ OpenUCL does not have them. They are sorted by what they can do to a result:
 | 🔴 | [Suggested UCL with nondetects](#ucl-suggested-for-lognormal-or-very-small-samples-with-nondetects) 📘 | 30 values, lognormal, sd of the logs 2.0 | KM H-UCL, 385 | no recommendation |
 | 🔴 | [Kaplan-Meier BCA bootstrap UCL](#bca-bootstrap-of-the-kaplan-meier-mean) | 12 values, 2 nondetects | 13.75 (15% too low) | 16.18 |
 | 🔴 | [Gamma UCLs with few degrees of freedom](#gamma-ucls-with-few-degrees-of-freedom) | 8 values, 2 nondetects | 3 461 (15% too low) | 4 077 |
+| 🔴 | [GROS limits and the unit of the data](#gros-limits-and-the-unit-of-the-data) | arsenic (Oahu), µg/L or mg/L | 1.271 µg/L, or 0.00904 mg/L (7 times as much) | the same limit in both units |
 | 🔴 | [Land's H-UCL](#lands-h-ucl) | 60 very skewed values | 105.5 (24% too high, on the cautious side) | 84.7 |
 | 🔴 | [Gehan test with tied values](#gehan-test-with-tied-values) | copper in two zones | z = −1.37, or −0.03 with the samples swapped | z = −0.71 either way |
 | 🔴 | [Nondetects imputed by ROS, by group](#nondetects-imputed-by-ros-by-group) | zinc in two zones | imputed values beside the rows of another group | each value in its own row |
@@ -198,8 +199,40 @@ grows quickly as ν falls (live, compared with R's `qchisq`):
 | g12low (Kaplan-Meier) | 8.31 | 2.91514 | 2.91295 | −0.08% | −0.14% |
 | none9 | 8.83 | 3.22445 | 3.22253 | −0.06% | −0.13% |
 
+The GROS row has the nondetects raised to 0.01, [as ProUCL does](#gros-limits-and-the-unit-of-the-data), to show the effect of the quantile alone.
+
 ν is small with few observations and very skewed data, where the UCL is already the most uncertain. OpenUCL computes the quantile
 exactly.
+
+### GROS limits and the unit of the data
+
+Gamma ROS (GROS) replaces the nondetects with values read on a line, and the line can go below zero. ProUCL raises every value below
+0.01 to 0.01, whatever the unit and the detection limit. The same data in another unit then give another limit (live, 95% adjusted
+gamma UCL on GROS):
+
+| Data | ProUCL, µg/L | ProUCL, the same data in mg/L | OpenUCL, µg/L | OpenUCL, mg/L |
+|---|---|---|---|---|
+| Arsenic (Oahu) | 1.271 | 0.00904, that is 9.04 µg/L | 1.271 | 0.001271 |
+| g30 (branches-nds) | 36.02 | 0.0286, that is 28.6 µg/L | 34.13 | 0.03413 |
+
+In mg/L, all the detected arsenic is below 0.01 (the largest is 0.0032), so ProUCL gives the nondetects values above every detect:
+the mean becomes 0.00598 instead of 0.00096. For g30 the GROS limit is one of the two that ProUCL suggests. The sheet carries general
+cautions on GROS (many nondetects, small k, few data), the same in both units, and nothing on the unit.
+
+**OpenUCL raises a nondetect to 1% of its own detection limit at least**, so the limit follows the unit. With a detection limit of 1
+the two rules are the same. Any minimum is a choice: the smaller it is, the higher the gamma limit. In 32 simulated cases of
+10 000 samples each, the adjusted gamma UCL covered the true mean 94.6% of the times on average with 1% (82% in the worst case), and
+92.0% with 10% (76%). When some nondetects are raised, the UCL sheet says how many, and to prefer Kaplan-Meier or LROS.
+
+Where the line goes below the minimum, the GROS results of the two programs therefore differ in the usual unit too:
+
+| 95% adjusted gamma UCL on GROS | Minimum of 0.01 | 1% of the detection limit |
+|---|---|---|
+| Blood_PB | 0.0636 | 0.0770 (+21%) |
+| Pyrene | 235.0 | 218.6 (−7%) |
+| TCE | 6.85 | 7.14 (+4%) |
+| TRS | 16 167 | 15 711 (−3%) |
+| Zinc (Zn-Cu-two-zones-NDs) | 27.44 | 26.64 (−3%) |
 
 ### Land's H-UCL
 
@@ -437,8 +470,6 @@ Both print the Chebyshev limits on the mean at 90%, 95%, 97.5% and 99%, with and
 - **Mann-Kendall, tabulated p with tied values**: when ties make S odd, ProUCL reads its table at the next S towards zero
   (S = −47 in MW-1: 0.021, the entry of 46). OpenUCL gives the normal approximation corrected for the ties, 0.0191, the same as
   ProUCL's own approximate p.
-- **GROS**: both programs raise imputed values below 0.01 to 0.01. OpenUCL never raises
-  one above the detection limit of that nondetect.
 
 ### Where the Technical Guide and the ProUCL program disagree
 
@@ -543,7 +574,7 @@ Stats/Sample Sizes → Imputed NDs using ROS Methods adds a column per variable:
   in Basin Trough (Zn-Cu-two-zones-NDs, lognormal ROS) are 3.48713, 4.98477, 1.87133 and
   6.36391 in both programs. The gamma and normal columns were not compared with ProUCL.
 - **The dialog says when to be careful**, before adding anything: more than 50% of
-  nondetects, against the advice of the User Guide (2.2); gamma values raised to 0.01 (all
+  nondetects, against the advice of the User Guide (2.2); gamma values raised to 1% of the detection limit (all
   16 nondetects of Zn in Alluvial Fan); normal values of zero or less.
 
 ### Differences in the graphs

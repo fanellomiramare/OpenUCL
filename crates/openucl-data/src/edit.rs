@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use openucl_core::Observation;
-use openucl_core::censored::{GROS_FLOOR, Ros};
+use openucl_core::censored::{Ros, gros_floor};
 
 use crate::table::unique_names;
 use crate::text::{Commas, cells};
@@ -210,14 +210,14 @@ impl Table {
             // The floor never exceeds the limit of the nondetect.
             let low = |(o, v): &(&Observation, &f64)| match model {
                 _ if !o.nondetect => false,
-                Model::Gamma => **v <= GROS_FLOOR.min(o.value),
+                Model::Gamma => **v <= gros_floor(o.value),
                 _ => **v <= 0.0,
             };
             let low = observations.iter().zip(&values).filter(low).count();
             if low > 0 {
                 let are = if low == 1 { "is" } else { "are" };
                 let what = match model {
-                    Model::Gamma => format!("raised to the minimum of {GROS_FLOOR}"),
+                    Model::Gamma => "raised to the minimum, 1% of the detection limit".to_string(),
                     _ => "zero or negative".to_string(),
                 };
                 out.notes.push(format!("{who}: {low} of the {nondetects} imputed values {are} {what}."));

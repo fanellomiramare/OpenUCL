@@ -92,12 +92,15 @@ pub struct Ros {
     pub data: Vec<f64>,
     pub intercept: f64,
     pub slope: f64,
-    /// The line gave some nondetects <= 0; GROS replaces them by the floor.
-    pub negative_imputations: bool,
+    /// Nondetects that GROS raised to the floor.
+    pub raised: usize,
 }
 
-/// GROS imputations below this value are raised to it, never above the nondetect's own DL.
-pub const GROS_FLOOR: f64 = 0.01;
+/// The least value GROS gives to a nondetect. The line can go below zero, and any floor is arbitrary:
+/// a share of the detection limit at least follows the unit of the data, unlike ProUCL's 0.01.
+pub fn gros_floor(detection_limit: f64) -> f64 {
+    0.01 * detection_limit
+}
 
 impl Ros {
     /// Regression of the detects on normal quantiles (NROS). Its values may be zero or
@@ -105,7 +108,7 @@ impl Ros {
     pub fn normal(observations: &[Observation]) -> Result<Self> {
         let line = Line::fit(observations, false, normal::quantile, |v| v)?;
         let imputed = line.imputed.iter().map(|(v, _)| *v);
-        Ok(Self::assemble(&line, imputed, line.imputed.iter().any(|(v, _)| *v <= 0.0)))
+        Ok(Self::assemble(&line, imputed, 0))
     }
 
     /// Regression of ln(detects) on normal quantiles (LROS).
@@ -115,7 +118,7 @@ impl Ros {
         }
         let line = Line::fit(observations, false, normal::quantile, f64::ln)?;
         let imputed = line.imputed.iter().map(|(v, _)| v.exp());
-        Ok(Self::assemble(&line, imputed, false))
+        Ok(Self::assemble(&line, imputed, 0))
     }
 
     /// Regression of the detects on gamma quantiles (GROS).
@@ -123,8 +126,9 @@ impl Ros {
         let detects: Vec<f64> = observations.iter().filter(|o| !o.nondetect).map(|o| o.value).collect();
         let fit = GammaMle::fit(&sorted(&detects))?;
         let line = Line::fit(observations, true, |p| gamma::quantile(p, fit.k_hat, fit.theta_hat), |v| v)?;
-        let imputed = line.imputed.iter().map(|(v, dl)| v.max(GROS_FLOOR.min(*dl)));
-        Ok(Self::assemble(&line, imputed, line.imputed.iter().any(|(v, _)| *v <= 0.0)))
+        let imputed = line.imputed.iter().map(|(v, dl)| v.max(gros_floor(*dl)));
+        let raised = line.imputed.iter().filter(|(v, dl)| *v < gros_floor(*dl)).count();
+        Ok(Self::assemble(&line, imputed, raised))
     }
 
     /// The values in the order of `observations`, the ones it was computed from: the detects
@@ -141,12 +145,12 @@ impl Ros {
         values
     }
 
-    fn assemble(line: &Line, imputed: impl Iterator<Item = f64>, negative_imputations: bool) -> Self {
+    fn assemble(line: &Line, imputed: impl Iterator<Item = f64>, raised: usize) -> Self {
         Self {
             data: line.detects.iter().copied().chain(imputed).collect(),
             intercept: line.intercept,
             slope: line.slope,
-            negative_imputations,
+            raised,
         }
     }
 }

@@ -13,6 +13,7 @@ use openucl_core::ucl::{Bootstrap, GammaLimits, GammaUcls, Ucls, chebyshev};
 use openucl_core::ucl_nd::NdUcls;
 use openucl_data::Series;
 
+use crate::listing::raised_by_gros;
 use crate::sheet::{Fact, Section, Sheet, Tone};
 use crate::{
     Focus, Report, Source, cell, detect_cells, identification, nondetect_percent, nondetects, num, p_value,
@@ -306,6 +307,9 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
             if let Some(e) = ucls.as_ref().err().filter(|_| focus.shows(family)) {
                 section.note(format!("{name} not available: {e}"));
             }
+        }
+        if let Some(note) = raised_by_gros(u.gros_raised, nondetects(s)).filter(|_| focus.shows(GAMMA)) {
+            section.note(note);
         }
         if focus == Focus::All {
             section.note(

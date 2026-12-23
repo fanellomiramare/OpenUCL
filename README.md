@@ -154,6 +154,7 @@ or lead to another decision, and nothing on its sheet warns. OpenUCL gives the c
 | Suggested UCL with nondetects 📘 | 30 lognormal values | **385** | none can be recommended |
 | Kaplan-Meier BCA bootstrap UCL | 12 values, 2 nondetects | **13.75** | 16.18 |
 | Gamma UCL with few, very skewed values | 8 values, 2 nondetects | **3 461** | 4 077 |
+| Gamma UCL on nondetects imputed by ROS (GROS) | arsenic, the same data in µg/L and in mg/L | **1.271 µg/L, or 0.00904 mg/L**, 7 times as much | the same limit in both units |
 | Land's H-UCL | 60 very skewed values | **105.5** (on the cautious side) | 84.7 |
 | Gehan test with tied values | copper in two zones | **z = −1.37, or −0.03** with the samples swapped | z = −0.71 either way |
 | Nondetects imputed by ROS, by group | zinc in two zones | **beside the rows of another group** | each in its own row |
@@ -162,7 +163,7 @@ or lead to another decision, and nothing on its sheet warns. OpenUCL gives the c
 
 > [!IMPORTANT]
 > ### 🔎 We checked 41 sheets saved from ProUCL 5.2, number by number
-> 🔴 **9 serious** · 🟠 **15 moderate** · 🟡 **15 minor** errors, each with the data and the numbers to check it yourself.
+> 🔴 **10 serious** · 🟠 **15 moderate** · 🟡 **15 minor** errors, each with the data and the numbers to check it yourself.
 >
 > ### 👉 [See all the errors, and every other difference](docs/differences-from-proucl.md)
 

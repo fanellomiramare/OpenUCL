@@ -24,6 +24,8 @@ pub struct NdUcls {
     /// The uncensored UCLs on the data imputed by LROS and by GROS, or why there are none.
     pub lros: Result<Ucls>,
     pub gros: Result<Ucls>,
+    /// Nondetects that GROS raised to its floor.
+    pub gros_raised: usize,
 }
 
 /// Gamma UCLs on the KM estimates (TG §4.6.2). Like ProUCL 5.2's output they use the
@@ -85,6 +87,7 @@ impl NdUcls {
             })
             .collect::<Result<Vec<f64>>>()?;
 
+        let gros = Ros::gamma(observations);
         Ok(Self {
             km,
             km_t: km.mean + student_t::quantile(cc, n as f64 - 1.0) * km.se,
@@ -96,7 +99,8 @@ impl NdUcls {
             km_gamma: km_gamma(&km, n, alpha),
             km_lognormal: km_lognormal(observations, cc),
             lros: Ros::lognormal(observations).and_then(|r| Ucls::compute(&r.data, cc, bootstrap)),
-            gros: Ros::gamma(observations).and_then(|r| Ucls::compute(&r.data, cc, bootstrap)),
+            gros_raised: gros.as_ref().map_or(0, |r| r.raised),
+            gros: gros.and_then(|r| Ucls::compute(&r.data, cc, bootstrap)),
         })
     }
 }

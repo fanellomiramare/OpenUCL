@@ -79,7 +79,7 @@ gros <- function(x, nd) {
   f <- gamma_fit(x[!nd]); limits <- sort(x[nd])
   v <- ros(x, nd, function(p) qgamma(p, f$k, scale = f$theta), gamma = TRUE)
   low <- (sum(!nd) + 1):length(v)
-  v[low] <- pmax(v[low], pmin(0.01, limits))
+  v[low] <- pmax(v[low], 0.01 * limits)
   v
 }
 

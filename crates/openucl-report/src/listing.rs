@@ -96,6 +96,16 @@ pub fn gamma_gof(s: &Series, alpha: f64) -> Line {
     }
 }
 
+/// The limits of GROS depend on its arbitrary floor when some nondetects are on it.
+pub(crate) fn raised_by_gros(raised: usize, nondetects: usize) -> Option<String> {
+    (raised > 0).then(|| {
+        format!(
+            "GROS: {raised} of the {nondetects} nondetects raised to the minimum, 1% of their detection \
+             limit: prefer KM or LROS"
+        )
+    })
+}
+
 /// Mean and sd by DL/2 substitution, Kaplan-Meier, LROS and GROS.
 pub fn nondetect_estimates(s: &Series) -> Line {
     let detects = s.detects();
@@ -115,11 +125,7 @@ pub fn nondetect_estimates(s: &Series) -> Line {
             match ros {
                 Ok(r) => {
                     cells.extend([mean(&r.data), standard_deviation(&r.data)].map(cell));
-                    if r.negative_imputations {
-                        warnings.push(format!(
-                            "{name} gave nondetects <= 0, replaced by 0.01: prefer KM or LROS"
-                        ));
-                    }
+                    warnings.extend(raised_by_gros(r.raised, nondetects(s)));
                 }
                 Err(e) => {
                     cells.extend([String::new(), String::new()]);

@@ -351,3 +351,12 @@ fn a_test_that_cannot_be_done_is_not_a_failed_test() {
     assert!(text.contains("normal fits, gamma not applicable, lognormal not applicable"), "{text}");
     assert!(text.contains("gamma at 0.05 not applicable, lognormal at 0.10 not applicable"), "{text}");
 }
+
+#[test]
+fn a_ucl_sheet_says_how_many_nondetects_gros_raised() {
+    let text = ucl_text("1 2 5 <1 <1 <1 <1 <1 <1 <1 <1 <1");
+    let note =
+        "GROS: 9 of the 9 nondetects raised to the minimum, 1% of their detection limit: prefer KM or LROS";
+    assert!(text.contains(note), "{text}");
+    assert!(!ucl_text("0.5 0.7 1.5 1.7 2.8 3.2 <1 <1").contains("raised"));
+}

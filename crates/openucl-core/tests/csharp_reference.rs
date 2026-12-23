@@ -122,7 +122,9 @@ fn compute(cc: f64, observations: &[Observation]) -> ([String; 3], Vec<Option<f6
     v.extend([line.as_ref().map(|r| r.intercept), line.as_ref().map(|r| r.slope)]);
     let line = nondetects.then(|| Ros::gamma(observations).ok()).flatten();
     v.extend([line.as_ref().map(|r| r.intercept), line.as_ref().map(|r| r.slope)]);
-    v.push(line.as_ref().map(|r| f64::from(r.negative_imputations)));
+    // C# had a floor of 0.01 in any unit: where it, or ours, comes into play the limits are not comparable.
+    let floored = line.as_ref().is_some_and(|r| r.raised > 0 || r.data[d.len()..].iter().any(|v| *v <= 0.01));
+    v.push(line.as_ref().map(|_| f64::from(floored)));
     (text, v.into_iter().map(|x| x.filter(|x| !x.is_nan())).collect())
 }
 
@@ -163,6 +165,9 @@ fn every_result_matches_the_csharp_engine() {
                 _ => f64::INFINITY,
             };
             if skip_ros && ROS_COLUMNS.contains(name) {
+                continue;
+            }
+            if shape("gr_neg") == 1.0 && ["gros_t", "gros_app", "gros_adj", "gr_neg"].contains(name) {
                 continue;
             }
             if detects < 5 && (name.starts_with("a2_c") || name.starts_with("ks_c")) {
