@@ -470,7 +470,7 @@ of its User Guide, section 1.2.4.
 | `1,234` in a CSV file | not checked here | [decimals or thousands](format-packed.md#decimal-or-thousands), as the rest of the column says; in doubt left out, and reported |
 | names of groups such as `001` and `1.10` in a CSV file | not checked here | as written: `1.10` is not `1.1` |
 
-The `D_` column of a variable marks its nondetects without being named, in the window as in ProUCL and, after v0.24.0, on the command
+The `D_` column of a variable marks its nondetects without being named, in the window as in ProUCL and, from v1.0.0-beta, on the command
 line too, where `--nd-flag-col none` ignores it.
 
 **Why `<0.5` matters.** Laboratories report nondetects this way, and they are the lowest
