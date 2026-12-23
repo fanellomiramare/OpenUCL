@@ -75,7 +75,8 @@ pub fn percentile(data: &[f64], p: f64) -> f64 {
 /// The ceil(p·N)-th ordered value: the order statistic used by the bootstrap methods.
 pub(crate) fn ordered(sorted: &[f64], p: f64) -> f64 {
     let n = sorted.len();
-    let rank = (p * n as f64).ceil() as usize;
+    // 1 - 0.95 is a little over 0.05: without the margin its 100th of 2000 would be the 101st.
+    let rank = (p * n as f64 - 1e-9).ceil() as usize;
     sorted[rank.clamp(1, n) - 1]
 }
 

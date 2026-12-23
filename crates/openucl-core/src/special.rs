@@ -32,6 +32,8 @@ pub fn gamma_p(a: f64, x: f64) -> f64 {
         f64::NAN
     } else if x == 0.0 {
         0.0
+    } else if a > LARGE {
+        gamma_large(a, x, -1.0)
     } else if x < a + 1.0 {
         gamma_p_series(a, x)
     } else {
@@ -41,15 +43,45 @@ pub fn gamma_p(a: f64, x: f64) -> f64 {
 
 /// Regularized upper incomplete gamma Q(a, x) = 1 - P(a, x).
 pub fn gamma_q(a: f64, x: f64) -> f64 {
-    // The fraction directly in the upper tail, so that small p-values keep their digits.
-    if a > 0.0 && x >= a + 1.0 { gamma_q_fraction(a, x) } else { 1.0 - gamma_p(a, x) }
+    // Directly in the upper tail, so that small p-values keep their digits.
+    if a > LARGE && x > 0.0 {
+        gamma_large(a, x, 1.0)
+    } else if a > 0.0 && x >= a + 1.0 {
+        gamma_q_fraction(a, x)
+    } else {
+        1.0 - gamma_p(a, x)
+    }
+}
+
+/// From this shape on the sums below need too many terms and lose digits.
+const LARGE: f64 = 1e5;
+
+/// Terms the sums below need near x = a, where they are most: they grow as the root of the shape.
+fn terms(a: f64) -> usize {
+    1000 + (20.0 * a.sqrt()) as usize
+}
+
+/// Q(a, x), or P(a, x) with `side` -1, for a large shape: Temme's uniform expansion (1979) to its
+/// first term, with an error under 1e-10 from a = 1e5 on.
+fn gamma_large(a: f64, x: f64, side: f64) -> f64 {
+    let mu = (x - a) / a;
+    // mu - ln(1 + mu); by its series near 0, where the difference loses digits.
+    let half_square = if mu.abs() < 0.01 {
+        (2..12).rev().fold(0.0, |sum, k| 1.0 / k as f64 - mu * sum) * mu * mu
+    } else {
+        mu - mu.ln_1p()
+    };
+    let eta = (2.0 * half_square).sqrt().copysign(mu);
+    let first = -1.0 / 3.0 + eta * (1.0 / 12.0 + eta * (-2.0 / 135.0 + eta / 864.0));
+    let correction = (-a * half_square).exp() / (std::f64::consts::TAU * a).sqrt() * first;
+    0.5 * erfc(side * eta * (0.5 * a).sqrt()) + side * correction
 }
 
 fn gamma_p_series(a: f64, x: f64) -> f64 {
     let mut ap = a;
     let mut term = 1.0 / a;
     let mut sum = term;
-    for _ in 1..1000 {
+    for _ in 1..terms(a) {
         ap += 1.0;
         term *= x / ap;
         sum += term;
@@ -65,7 +97,7 @@ fn gamma_q_fraction(a: f64, x: f64) -> f64 {
     let mut c = 1.0 / TINY;
     let mut d = 1.0 / b;
     let mut h = d;
-    for i in 1..1000 {
+    for i in 1..terms(a) {
         let i = i as f64;
         let an = -i * (i - a);
         b += 2.0;

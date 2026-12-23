@@ -32,14 +32,14 @@ const COMMANDS: [Command; 11] = [
         files: "<file>",
         about: "estimates with nondetects: DL/2, Kaplan-Meier, LROS, GROS",
         options: &["--out"],
-        examples: &["ndstats data.xls --value-col TCE --nd-flag-col D_TCE"],
+        examples: &["ndstats data.xls --value-col TCE"],
     },
     Command {
         name: "ucl",
         files: "<file>",
         about: "UCLs of the mean with the ProUCL 5.2 recommendation",
         options: &["--alpha", "--boot", "--seed", "--out", "--bundle", "--workbook"],
-        examples: &["ucl wells.csv -o results", "ucl data.xls --value-col TCE --nd-flag-col D_TCE"],
+        examples: &["ucl wells.csv -o results", "ucl data.xls --value-col TCE"],
     },
     Command {
         name: "btv",

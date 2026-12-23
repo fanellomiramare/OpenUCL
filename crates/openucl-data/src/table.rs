@@ -1,26 +1,54 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::File;
+use std::io::BufReader;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use calamine::{Data, Reader};
+use calamine::{Data, Reader, Sheets, XlsxError};
 use openucl_core::{Observation, date};
 
-use crate::{Clock, DataError, MISSING_CODE, Result, Series, detect_separator, parse_number, split_line};
+use crate::text::{
+    Commas, cells, column_commas, decode, detect_separator, is_ambiguous, parse_number, records,
+};
+use crate::{Clock, DataError, MISSING_CODE, Result, Series};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
     Empty,
     Number(f64),
+    /// A number written in another way than the shortest, such as "1.10" or "007": the text tells
+    /// apart the names of groups.
+    Written(f64, String),
     Text(String),
 }
 
 impl Cell {
-    /// What a text stands for: a number, also with a decimal comma, a blank or a text.
+    /// What a text by itself stands for: a number, also with a decimal comma, a blank or a text.
+    /// "1,234" alone may be 1.234 or 1234, and stays a text.
     pub fn parse(text: &str) -> Self {
-        match (parse_number(text), text.trim()) {
-            (Some(v), _) => Cell::Number(v),
-            (None, "") => Cell::Empty,
-            (None, text) => Cell::Text(text.to_string()),
+        Self::read(text, Commas::Unknown)
+    }
+
+    pub(crate) fn read(text: &str, commas: Commas) -> Self {
+        let text = text.trim();
+        if let Some((value, written)) = commas.read(text) {
+            let shortest = value.to_string() == written;
+            return if shortest { Cell::Number(value) } else { Cell::Written(value, written.into_owned()) };
+        }
+        let limit = text.strip_prefix('<').filter(|limit| is_ambiguous(limit));
+        match limit.and_then(|limit| commas.read(limit)) {
+            Some((_, limit)) => Cell::Text(format!("<{limit}")),
+            None if text.is_empty() => Cell::Empty,
+            None => Cell::Text(text.to_string()),
+        }
+    }
+
+    /// The number of a cell that is one.
+    pub fn as_number(&self) -> Option<f64> {
+        match self {
+            Cell::Number(v) | Cell::Written(v, _) => Some(*v),
+            Cell::Empty | Cell::Text(_) => None,
         }
     }
 }
@@ -34,6 +62,8 @@ pub enum Reading {
     Below(f64),
     /// Not a number: left out.
     Text,
+    /// "1,234" in a column that does not tell what the comma is: left out.
+    Ambiguous,
     /// 1E31 and over, ProUCL's code of a missing value: left out.
     MissingCode,
 }
@@ -46,8 +76,8 @@ pub struct TableOptions {
     pub has_header: bool,
     /// Worksheet of an Excel file, by name or by position from 1. None: the first.
     pub sheet: Option<String>,
-    /// CSV: this many columns, from the first, hold names, which stay as written: the well
-    /// "1.10" is not the well "1.1".
+    /// CSV: this many columns, from the first, hold names, which stay as written even when they
+    /// are numbers.
     pub name_columns: usize,
 }
 
@@ -78,6 +108,8 @@ struct Flag {
 #[derive(Default)]
 struct Notes {
     texts: Vec<(String, Vec<usize>)>,
+    /// "1,234" in a column that does not tell what the comma is.
+    commas: Vec<(String, Vec<usize>)>,
     missing_code: Vec<usize>,
     blank_flags: Vec<usize>,
     /// "<0.5" flagged as detected.
@@ -94,7 +126,7 @@ pub struct Selection {
     /// Splits every variable by group.
     pub group_column: Option<String>,
     /// Columns flagging the nondetects: none, one for every variable, or one per value
-    /// column in the same order.
+    /// column in the same order, blank for a variable without one.
     pub nd_flag_columns: Vec<String>,
     /// Value of the flag that marks a nondetect. None: 0 for a ProUCL status column
     /// ("D_" name, 0/1 values), "ND" otherwise; any other column is an error.
@@ -128,9 +160,8 @@ impl Table {
         if !is_excel(path) {
             return Ok(Vec::new());
         }
-        let workbook =
-            calamine::open_workbook_auto(path).map_err(|e| DataError(format!("{}: {e}", path.display())))?;
-        Ok(workbook.sheet_names())
+        with_workbook(path, |workbook| Ok(workbook.sheet_names()))
+            .map_err(|e| DataError(format!("{}: {e}", path.display())))
     }
 
     pub fn column_index(&self, name: &str) -> Result<usize> {
@@ -144,9 +175,10 @@ impl Table {
         let number = |v: f64| if v >= MISSING_CODE { Reading::MissingCode } else { Reading::Value(v) };
         match &self.rows[row][column] {
             Cell::Empty => Reading::Blank,
-            Cell::Number(v) => number(*v),
+            Cell::Number(v) | Cell::Written(v, _) => number(*v),
             Cell::Text(s) => match (s.trim(), s.trim().strip_prefix('<').and_then(parse_number)) {
                 ("", _) => Reading::Blank,
+                (text, _) if is_ambiguous(text) => Reading::Ambiguous,
                 (_, Some(limit)) => match number(limit) {
                     Reading::Value(limit) => Reading::Below(limit),
                     other => other,
@@ -173,11 +205,11 @@ impl Table {
         }
     }
 
-    /// Trimmed text of a cell.
+    /// Trimmed text of a cell; a number in its shortest form.
     pub fn text(&self, row: usize, column: usize) -> Cow<'_, str> {
         match &self.rows[row][column] {
             Cell::Empty => Cow::Borrowed(""),
-            Cell::Number(v) => Cow::Owned(v.to_string()),
+            Cell::Number(v) | Cell::Written(v, _) => Cow::Owned(v.to_string()),
             Cell::Text(s) => Cow::Borrowed(s.trim()),
         }
     }
@@ -187,27 +219,29 @@ impl Table {
         self.rows[row].iter().all(|c| match c {
             Cell::Empty => true,
             Cell::Text(s) => s.trim().is_empty(),
-            Cell::Number(_) => false,
+            Cell::Number(_) | Cell::Written(..) => false,
         })
     }
 
-    /// The group of a row, for the group column.
+    /// The group of a row, for the group column, as written: "1.10" is not "1.1".
     pub fn group_of(&self, row: usize, column: usize) -> String {
-        match self.text(row, column) {
-            Cow::Borrowed("") => "(missing group)".to_string(),
-            text => text.into_owned(),
+        match (&self.rows[row][column], self.text(row, column)) {
+            (Cell::Written(_, text), _) => text.clone(),
+            (_, Cow::Borrowed("")) => "(missing group)".to_string(),
+            (_, text) => one_line(&text),
         }
     }
 
     /// Columns with a number, or a "<0.5", in one of their first 100 filled cells, without
-    /// `excluded`.
+    /// `excluded`. An ambiguous "1,234" counts too, so that its warning is seen.
     pub fn numeric_columns(&self, excluded: &[&str]) -> Vec<String> {
         let excluded: Vec<usize> = excluded.iter().filter_map(|name| self.column_index(name).ok()).collect();
         let numeric = |column: usize| {
             let filled = (0..self.rows.len()).filter(|row| self.rows[*row][column] != Cell::Empty);
-            filled
-                .take(100)
-                .any(|row| matches!(self.reading(row, column), Reading::Value(_) | Reading::Below(_)))
+            filled.take(100).any(|row| match self.reading(row, column) {
+                Reading::Value(_) | Reading::Below(_) | Reading::Ambiguous => true,
+                Reading::Blank | Reading::Text | Reading::MissingCode => false,
+            })
         };
         let columns = (0..self.columns.len()).filter(|c| !excluded.contains(c) && numeric(*c));
         columns.map(|c| self.columns[c].clone()).collect()
@@ -233,6 +267,16 @@ impl Table {
         used.then(|| self.columns[column].trim())
     }
 
+    /// The columns named "D_Zn" when there is a "Zn" too.
+    pub fn flag_columns(&self) -> Vec<String> {
+        let flags = |c: &&String| {
+            let name = c.trim();
+            let rest = name.get(2..).filter(|_| name[..2].eq_ignore_ascii_case("D_"));
+            rest.is_some_and(|rest| self.column_index(rest).is_ok())
+        };
+        self.columns.iter().filter(flags).cloned().collect()
+    }
+
     /// Only 0 and 1, blanks aside, and at least one of them.
     fn holds_status(&self, column: usize) -> bool {
         let values = || (0..self.rows.len()).map(|row| self.text(row, column)).filter(|v| !v.is_empty());
@@ -249,7 +293,7 @@ impl Table {
                 continue;
             };
             if self.column_index(rest).is_err() {
-                out.push(format!("{name} is not used: there is no column {rest}."));
+                out.push(format!("{name} marks no nondetects: there is no column {rest}."));
                 continue;
             }
             let mut texts = (0..self.rows.len()).map(|row| self.text(row, i));
@@ -305,15 +349,18 @@ impl Table {
             None => Clock::Events,
         };
         let flags = selection.nd_flag_columns.iter().map(|name| {
+            if name.is_empty() {
+                return Ok(None);
+            }
             let column = self.column_index(name)?;
             let marker = match &selection.nd_flag_value {
                 Some(value) => value.trim().to_string(),
                 None => self.default_flag_value(column)?,
             };
             let blank_marks = marker == "0" && self.is_status(column);
-            Ok(Flag { column, marker, blank_marks })
+            Ok(Some(Flag { column, marker, blank_marks }))
         });
-        let flags: Vec<Flag> = flags.collect::<Result<_>>()?;
+        let flags: Vec<Option<Flag>> = flags.collect::<Result<_>>()?;
         if flags.len() > 1 && flags.len() != values.len() {
             return Err(DataError(format!(
                 "{} nondetect flag columns for {} value columns: give one for all, or one each in the same \
@@ -344,7 +391,7 @@ impl Table {
             });
             for (i, (target, column)) in series[start..].iter_mut().zip(&values).enumerate() {
                 let reading = self.reading(row, *column);
-                let flag = flags.get(i).or(flags.first());
+                let flag = flags.get(i).or(flags.first()).and_then(Option::as_ref);
                 let text = flag.map_or(Cow::Borrowed(""), |f| self.text(row, f.column));
                 let flagged = flag.is_some_and(|f| text.eq_ignore_ascii_case(&f.marker));
                 let blank_flag = text.is_empty() && flag.is_some_and(|f| f.blank_marks);
@@ -367,8 +414,14 @@ impl Table {
                         Some(Observation::nondetect(limit().unwrap_or(v)))
                     }
                     Reading::Value(v) => Some(Observation::detect(v)),
-                    Reading::Text => {
-                        notes.text(self.text(row, *column).into_owned(), number);
+                    Reading::Text | Reading::Ambiguous => {
+                        let list =
+                            if reading == Reading::Text { &mut notes.texts } else { &mut notes.commas };
+                        let text = self.text(row, *column);
+                        match list.iter_mut().find(|(t, _)| *t == text) {
+                            Some((_, rows)) => rows.push(number),
+                            None => list.push((text.into_owned(), vec![number])),
+                        }
                         None
                     }
                     Reading::MissingCode => {
@@ -431,28 +484,27 @@ impl Table {
 }
 
 impl Notes {
-    fn text(&mut self, text: String, row: usize) {
-        match self.texts.iter_mut().find(|(t, _)| *t == text) {
-            Some((_, rows)) => rows.push(row),
-            None => self.texts.push((text, vec![row])),
-        }
-    }
-
     fn sentences(&self, name: &str, flag: &str, time: &str) -> Vec<String> {
         let mut out = Vec::new();
-        let count = self.texts.iter().map(|(_, rows)| rows.len()).sum::<usize>();
-        if count > 0 {
-            let shown =
-                self.texts.iter().take(4).map(|(text, rows)| format!("\"{text}\" ({})", rows_text(rows)));
-            let more = self.texts.len().saturating_sub(4);
+        let kinds = [
+            (&self.texts, "is not a number and is left out", "are not numbers and are left out"),
+            (
+                &self.commas,
+                "is left out, because its comma may mark decimals or thousands (write it without)",
+                "are left out, because their comma may mark decimals or thousands (write them without)",
+            ),
+        ];
+        for (texts, one, many) in kinds {
+            let count = texts.iter().map(|(_, rows)| rows.len()).sum::<usize>();
+            if count == 0 {
+                continue;
+            }
+            let shown = texts.iter().take(4).map(|(text, rows)| format!("\"{text}\" ({})", rows_text(rows)));
+            let more = texts.len().saturating_sub(4);
             let more = if more > 0 { format!(" and {more} other texts") } else { String::new() };
             let shown = shown.collect::<Vec<_>>().join(", ");
-            let (cells, are) = if count == 1 {
-                ("cell", "is not a number and is")
-            } else {
-                ("cells", "are not numbers and are")
-            };
-            out.push(format!("{name}: {count} {cells} {are} left out: {shown}{more}"));
+            let what = if count == 1 { format!("cell {one}") } else { format!("cells {many}") };
+            out.push(format!("{name}: {count} {what}: {shown}{more}"));
         }
         let mut say = |rows: &[usize], one: &str, many: &str| match rows.len() {
             0 => {}
@@ -511,19 +563,23 @@ fn find_sheet(path: &Path, wanted: &str) -> Result<usize> {
 
 /// A second column with the same name would never be reached: it becomes "Zn (2)".
 pub(crate) fn unique_names(names: Vec<String>) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for name in names {
-        let taken = |n: &str| out.iter().any(|o| o.trim().to_lowercase() == n.trim().to_lowercase());
+    let mut taken: HashSet<String> = HashSet::new();
+    let unique = |name: String| {
         let copies = (2..).map(|i| format!("{} ({i})", name.trim()));
-        let name = std::iter::once(name.clone()).chain(copies).find(|n| !taken(n));
-        out.push(name.expect("an unused number exists"));
-    }
-    out
+        let mut names = std::iter::once(name.clone()).chain(copies);
+        names.find(|n| taken.insert(n.trim().to_lowercase())).expect("an unused number exists")
+    };
+    names.into_iter().map(unique).collect()
 }
 
 fn column_name(text: &str, index: usize) -> String {
-    let text = text.trim();
-    if text.is_empty() { format!("V{}", index + 1) } else { text.to_string() }
+    let text = one_line(text);
+    if text.is_empty() { format!("V{}", index + 1) } else { text }
+}
+
+/// Trimmed, with a space for each line end: a name takes one line of a sheet.
+fn one_line(text: &str) -> String {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 fn is_excel(path: &Path) -> bool {
@@ -531,27 +587,88 @@ fn is_excel(path: &Path) -> bool {
     matches!(extension.as_str(), "xls" | "xlsx" | "xlsm")
 }
 
+/// A workbook by its extension. calamine 0.38 may panic on a damaged file (RUSTSEC-2026-0628).
+fn with_workbook<T>(path: &Path, read: impl FnOnce(&mut Workbook) -> Result<T>) -> Result<T> {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let mut workbook = calamine::open_workbook_auto(path).map_err(|e| DataError(e.to_string()))?;
+        read(&mut workbook)
+    }));
+    result.unwrap_or_else(|_| Err(DataError("the file is damaged.".into())))
+}
+
+type Workbook = Sheets<BufReader<File>>;
+
+/// Most cells of a worksheet, blank ones between the others included.
+const MOST_CELLS: usize = 50_000_000;
+
 fn read_excel(path: &Path, index: usize) -> Result<Table> {
-    let fail = |e: calamine::Error| DataError(e.to_string());
-    let mut workbook = calamine::open_workbook_auto(path).map_err(fail)?;
-    let sheet =
-        workbook.worksheet_range_at(index).ok_or_else(|| DataError(format!("no worksheet {}", index + 1)))?;
-    let sheet = sheet.map_err(fail)?;
+    let mut rows = with_workbook(path, |workbook| filled_rows(workbook, index))?.into_iter();
     // The used range may start after column A.
-    let offset = sheet.start().map_or(0, |(_, column)| column as usize);
-    let mut rows = sheet.rows();
-    let columns = rows
-        .next()
-        .unwrap_or_default()
-        .iter()
-        .enumerate()
-        .map(|(i, cell)| column_name(&cell.to_string(), offset + i))
-        .collect();
-    let rows = rows
-        .map(|row| row.iter().map(excel_cell).collect::<Vec<_>>())
+    let (offset, header) = rows.next().unwrap_or_default();
+    let columns = header.iter().enumerate().map(|(i, cell)| column_name(&cell.to_string(), offset + i));
+    let columns = unique_names(columns.collect());
+    let mut rows: Vec<Vec<Cell>> = rows
+        .map(|(_, row)| row.iter().map(excel_cell).collect::<Vec<_>>())
         .filter(|row| row.iter().any(|c| *c != Cell::Empty))
         .collect();
-    Ok(Table { columns: unique_names(columns), rows, short_rows: Vec::new() })
+    for column in 0..columns.len() {
+        let texts = rows.iter().filter_map(|row| match &row[column] {
+            Cell::Text(text) => Some(text.as_str()),
+            _ => None,
+        });
+        let commas = column_commas(texts, Commas::Unknown);
+        for cell in rows.iter_mut().map(|row| &mut row[column]) {
+            if let Cell::Text(text) = cell
+                && is_ambiguous(text)
+            {
+                *cell = Cell::read(text, commas);
+            }
+        }
+    }
+    Ok(Table { columns, rows, short_rows: Vec::new() })
+}
+
+/// The rows of a worksheet that hold something, all as wide as the used range, and its first
+/// column.
+fn filled_rows(workbook: &mut Workbook, index: usize) -> Result<Vec<(usize, Vec<Data>)>> {
+    let missing = || DataError(format!("no worksheet {}", index + 1));
+    let fail = |e: calamine::Error| DataError(e.to_string());
+    let Sheets::Xlsx(xlsx) = workbook else {
+        let sheet = workbook.worksheet_range_at(index).ok_or_else(missing)?.map_err(fail)?;
+        let offset = sheet.start().map_or(0, |(_, column)| column as usize);
+        return Ok(sheet.rows().map(|row| (offset, row.to_vec())).collect());
+    };
+    // Cell by cell: calamine makes room for the whole used range, and one cell forgotten in the
+    // last row and column would take 550 GB.
+    let name = xlsx.sheet_names().get(index).cloned().ok_or_else(missing)?;
+    let mut filled: BTreeMap<u32, Vec<(usize, Data)>> = BTreeMap::new();
+    let mut reader = match xlsx.worksheet_cells_reader(&name) {
+        Err(XlsxError::NotAWorksheet(_)) => return Ok(Vec::new()),
+        reader => reader.map_err(|e| fail(e.into()))?,
+    };
+    while let Some(cell) = reader.next_cell().map_err(|e| fail(e.into()))? {
+        let (row, column) = cell.get_position();
+        let value = Data::from(cell.get_value().clone());
+        if value != Data::Empty {
+            filled.entry(row).or_default().push((column as usize, value));
+        }
+    }
+    let columns = || filled.values().flatten().map(|(column, _)| *column);
+    let (Some(first), Some(last)) = (columns().min(), columns().max()) else { return Ok(Vec::new()) };
+    let width = last - first + 1;
+    if filled.len().saturating_mul(width) > MOST_CELLS {
+        return Err(DataError(format!(
+            "worksheet '{name}' is too large: {} rows of {width} columns. Look for a cell forgotten far from \
+             the data.",
+            filled.len()
+        )));
+    }
+    let row = |cells: Vec<(usize, Data)>| {
+        let mut row = vec![Data::Empty; width];
+        cells.into_iter().for_each(|(column, value)| row[column - first] = value);
+        (first, row)
+    };
+    Ok(filled.into_values().map(row).collect())
 }
 
 fn excel_cell(cell: &Data) -> Cell {
@@ -573,44 +690,35 @@ fn excel_cell(cell: &Data) -> Cell {
 
 fn read_csv(path: &Path, options: &TableOptions) -> Result<Table> {
     let bytes = std::fs::read(path).map_err(|e| DataError(e.to_string()))?;
-    // Honours the byte order mark (UTF-8 and UTF-16), UTF-8 without one.
-    let (text, ..) = encoding_rs::UTF_8.decode(&bytes);
-    let mut separator = options.separator;
-    let mut columns: Option<Vec<String>> = None;
-    let mut rows = Vec::new();
-    let mut short_rows = Vec::new();
-    for (index, line) in text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
-        let fields = split_line(line, *separator.get_or_insert_with(|| detect_separator(line)));
-        let width = match &columns {
-            Some(names) => names.len(),
-            None => {
-                let name = |(i, f): (usize, &String)| column_name(if options.has_header { f } else { "" }, i);
-                let names: Vec<String> = fields.iter().enumerate().map(name).collect();
-                let width = names.len();
-                columns = Some(names);
-                if options.has_header {
-                    continue;
-                }
-                width
-            }
-        };
-        if fields.len() > width {
-            return Err(DataError(format!(
-                "line {}: {} fields but the header declares {width} columns.",
-                index + 1,
-                fields.len()
-            )));
-        }
-        let cell = |(i, field): (usize, &String)| match field.trim() {
-            name if i < options.name_columns && !name.is_empty() => Cell::Text(name.to_string()),
-            _ => Cell::parse(field),
-        };
-        let mut cells: Vec<Cell> = fields.iter().enumerate().map(cell).collect();
-        cells.resize(width, Cell::Empty);
-        rows.push(cells);
-        if fields.len() < width {
-            short_rows.push(rows.len());
-        }
+    let text = decode(&bytes);
+    let first_line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default();
+    let separator = options.separator.unwrap_or_else(|| detect_separator(first_line));
+    let mut records = records(&text, separator);
+    records.retain(|(_, fields)| fields.len() > 1 || !fields[0].trim().is_empty());
+    let Some((_, first)) = records.first() else {
+        return Ok(Table { columns: Vec::new(), rows: Vec::new(), short_rows: Vec::new() });
+    };
+    let name = |(i, field): (usize, &String)| column_name(if options.has_header { field } else { "" }, i);
+    let columns: Vec<String> = first.iter().enumerate().map(name).collect();
+    let width = columns.len();
+    let records = records.split_off(usize::from(options.has_header));
+    if let Some((line, fields)) = records.iter().find(|(_, fields)| fields.len() > width) {
+        return Err(DataError(format!(
+            "line {line}: {} fields but the header declares {width} columns.",
+            fields.len()
+        )));
     }
-    Ok(Table { columns: unique_names(columns.unwrap_or_default()), rows, short_rows })
+    let short = records.iter().enumerate().filter(|(_, (_, fields))| fields.len() < width);
+    let short_rows = short.map(|(i, _)| i + 1).collect();
+    let records: Vec<Vec<String>> = records.into_iter().map(|(_, fields)| fields).collect();
+    // Where ';' parts the columns, the comma marks the decimals. A file of one column has no
+    // separator to tell.
+    let hint = if separator == ';' && (width > 1 || options.separator.is_some()) {
+        Commas::Decimal
+    } else {
+        Commas::Unknown
+    };
+    let mut rows = cells(&records, hint, options.name_columns);
+    rows.iter_mut().for_each(|row| row.resize(width, Cell::Empty));
+    Ok(Table { columns: unique_names(columns), rows, short_rows })
 }

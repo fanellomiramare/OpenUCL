@@ -9,7 +9,7 @@ use openucl_core::gof::{
 use openucl_core::land;
 use openucl_core::lognormal::{Mvue, hall_bootstrap};
 use openucl_core::sample::{mean, standard_deviation};
-use openucl_core::ucl::{Bootstrap, GammaLimits, GammaUcls, Ucls};
+use openucl_core::ucl::{Bootstrap, GammaLimits, GammaUcls, Ucls, chebyshev};
 use openucl_core::ucl_nd::NdUcls;
 use openucl_data::Series;
 
@@ -24,6 +24,9 @@ pub const HEADER: [&str; 18] = [
     "point", "parameter", "n", "nd", "nd_pct", "min", "max", "median", "mean", "sd", "km_mean", "km_sd",
     "gof", "recommended_method", "recommended_ucl", "ucl_student_t", "ucl_gamma_adjusted", "ucl_km_t",
 ];
+
+/// The levels ProUCL prints of the Chebyshev limits, whatever the confidence asked for.
+const CHEBYSHEV_LEVELS: [f64; 4] = [0.90, 0.95, 0.975, 0.99];
 
 #[derive(Debug, Clone, Copy)]
 pub struct UclOptions {
@@ -170,6 +173,11 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
         row(NORMAL, None, "adjusted CLT (Chen)", u.adjusted_clt, "TG eq. 2-42");
         let reference = "TG eq. 2-46; not recommended by ProUCL 5.2";
         row(NONPARAMETRIC, None, "Chebyshev (mean, sd)", u.chebyshev, reference);
+        for level in CHEBYSHEV_LEVELS.into_iter().filter(|level| percent(*level) != percent(cc)) {
+            let name = format!("{}% Chebyshev (mean, sd)", percent(level));
+            let se = u.sd / (detects.len() as f64).sqrt();
+            row(NONPARAMETRIC, None, &name, chebyshev(u.mean, se, level), reference);
+        }
         if let Some(limits) = gamma.map(|g| g.limits) {
             let reference = "TG eq. 2-34 (use when n>=50)";
             row(GAMMA, Some(Method::ApproximateGamma), "gamma approximate", limits.approximate, reference);
@@ -196,7 +204,7 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
                 row(LOGNORMAL, None, "MVUE SE (lognormal)", mvue.se, "TG eq. 2-16 (SE of the MVUE mean)");
                 let columns = ["confidence", "UCL", "reference"];
                 let section = sheet.section("chebyshev on mvue (lognormal, historical)", &columns);
-                for level in [0.90, 0.95, 0.975, 0.99] {
+                for level in CHEBYSHEV_LEVELS {
                     let name = format!("{}% Chebyshev (MVUE)", percent(level));
                     let reference = "TG eq. 2-47 (MVUE mean + SE); not recommended by ProUCL 5.2";
                     section.row([&name, &num(mvue.chebyshev_ucl(level)), reference]);
@@ -296,7 +304,7 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
 
     if let Some(u) = &nd {
         let section = sheet.section("ucls accounting for nondetects", &["method", "UCL", "reference"]);
-        nondetect_rows(u, n, &mut |family, method, name, value, reference| {
+        nondetect_rows(u, n, cc, &mut |family, method, name, value, reference| {
             add(section, family, method, name, value, reference)
         });
         if focus == Focus::All {
@@ -518,11 +526,15 @@ fn normal_rows(section: &mut Section, x: &[f64], alpha: f64, prefix: &str) -> Op
     normality(x, alpha).ok()
 }
 
-fn nondetect_rows(u: &NdUcls, n: usize, row: AddUcl) {
+fn nondetect_rows(u: &NdUcls, n: usize, cc: f64, row: AddUcl) {
     row(None, Some(Method::KmT), "KM (t)", u.km_t, "KM mean + t * SE (TG eq. 4-1..4-2)");
     row(None, None, "KM (z)", u.km_z, "KM mean + z * SE");
     let reference = "TG eq. 2-46 on KM estimates; not recommended by ProUCL 5.2";
     row(None, None, "KM (Chebyshev)", u.km_chebyshev, reference);
+    for level in CHEBYSHEV_LEVELS.into_iter().filter(|level| percent(*level) != percent(cc)) {
+        let name = format!("{}% KM (Chebyshev)", percent(level));
+        row(None, None, &name, chebyshev(u.km.mean, u.km.se, level), reference);
+    }
     row(None, None, "KM percentile bootstrap", u.km_percentile_bootstrap, "bootstrap of observation pairs");
     row(None, Some(Method::KmBca), "KM BCA bootstrap", u.km_bca_bootstrap, "TG eq. 2-58..2-61 on KM means");
     let reference = "TG 4.7 bootstrap-t on KM mean/SE";

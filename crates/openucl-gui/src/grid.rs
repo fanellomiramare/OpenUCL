@@ -153,7 +153,7 @@ impl Document {
             };
         };
         let _ = self.change(|table| {
-            table.set(row, column, &text);
+            table.set(row, column, &text, decimal_comma());
             Ok(())
         });
         None
@@ -189,7 +189,7 @@ impl Document {
             }
             Command::Clear => {
                 let _ = self.change(|table| {
-                    rows.for_each(|r| columns.clone().for_each(|c| table.set(r, c, "")));
+                    rows.for_each(|r| columns.clone().for_each(|c| table.set(r, c, "", false)));
                     Ok(())
                 });
             }
@@ -269,7 +269,7 @@ impl Document {
             return None;
         }
         let _ = self.change(|table| {
-            table.paste(row, column, &block, names.as_deref());
+            table.paste(row, column, &block, names.as_deref(), decimal_comma());
             Ok(())
         });
         self.grid.problem = None;
@@ -293,7 +293,9 @@ impl Document {
 
 /// Whether the first line names the columns: only texts, over a line with a value.
 fn starts_with_names(block: &[Vec<String>]) -> bool {
-    let value = |t: &String| matches!(Cell::parse(t), Cell::Number(_)) || t.trim().starts_with('<');
+    // "1,234" too, whatever its comma is.
+    let number = |t: &str| Cell::parse(t).as_number().is_some();
+    let value = |t: &String| number(t) || number(&t.replace(',', ".")) || t.trim().starts_with('<');
     let Some((first, rest)) = block.split_first() else { return false };
     first.iter().all(|t| !t.trim().is_empty() && !value(t)) && rest.iter().flatten().any(value)
 }
@@ -308,27 +310,7 @@ fn lines(text: &str) -> String {
 fn clipboard_cells(text: &str) -> Vec<Vec<String>> {
     let text = lines(text);
     let text = text.strip_suffix('\n').unwrap_or(&text);
-    let plain = || text.split('\n').map(|l| l.split('\t').map(String::from).collect()).collect();
-    let mut rows = vec![vec![String::new()]];
-    let mut chars = text.chars().peekable();
-    let mut quoted = false;
-    while let Some(c) = chars.next() {
-        let row = rows.last_mut().expect("never empty");
-        let field = row.last_mut().expect("never empty");
-        match c {
-            '"' if quoted && chars.peek() == Some(&'"') => {
-                chars.next();
-                field.push('"');
-            }
-            '"' if quoted => quoted = false,
-            '"' if field.is_empty() => quoted = true,
-            '\t' if !quoted => row.push(String::new()),
-            '\n' if !quoted => rows.push(vec![String::new()]),
-            _ => field.push(c),
-        }
-    }
-    // A quote that never closes is only a character.
-    if quoted { plain() } else { rows }
+    openucl_data::records(text, '\t').into_iter().map(|(_, cells)| cells).collect()
 }
 
 /// Whether numbers have a decimal comma in the spreadsheets of this computer, which would read
@@ -367,7 +349,7 @@ fn clipboard_text(
         }
     };
     let cell = |cell: &Cell| match cell {
-        Cell::Number(_) if comma => display(cell).replace('.', ","),
+        Cell::Number(_) | Cell::Written(..) if comma => display(cell).replace('.', ","),
         _ => quote(display(cell)),
     };
     let mut out: Vec<String> = Vec::new();
@@ -584,8 +566,8 @@ fn edit_field(ui: &mut Ui, editing: &mut Editing) {
 /// Up to 7 significant digits for long numbers, such as the imputed ones; whole when edited.
 fn shown(cell: &Cell) -> String {
     let text = display(cell);
-    match cell {
-        Cell::Number(v) if text.len() > 12 => openucl_core::format::significant(*v, 7),
+    match cell.as_number() {
+        Some(v) if text.len() > 12 => openucl_core::format::significant(v, 7),
         _ => text,
     }
 }
@@ -916,7 +898,7 @@ fn cells(
                                 (None, Some((Mark::Series, _))) => series_text(ui, &shown(cell)).into(),
                                 (None, _) => shown(cell).into(),
                             };
-                            let align = if matches!(cell, Cell::Number(_)) { Align::Max } else { Align::Min };
+                            let align = if cell.as_number().is_some() { Align::Max } else { Align::Min };
                             let layout = Layout::left_to_right(Align::Center)
                                 .with_main_align(align)
                                 .with_main_justify(true);
@@ -1050,7 +1032,7 @@ mod tests {
         let away = screen.at("4.5");
         screen.click(away, Modifiers::NONE);
         screen.frame(vec![]);
-        assert_eq!((screen.row(1), screen.document.grid.cursor), ("25 1".into(), (0, 0)));
+        assert_eq!((screen.row(1), screen.document.grid.cursor), ("25 01".into(), (0, 0)));
         assert!(!screen.document.check.nondetects);
         for _ in 0..3 {
             screen.key(Key::Z, Modifiers::COMMAND);

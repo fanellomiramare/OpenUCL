@@ -47,7 +47,7 @@ pub fn conclusion(mk: &MannKendall, alpha: f64) -> &'static str {
 }
 
 fn direction(p: f64, sign: f64, alpha: f64) -> &'static str {
-    match (p < alpha, sign > 0.0) {
+    match (p <= alpha, sign > 0.0) {
         (false, _) => "no trend",
         (true, true) => "increasing",
         (true, false) => "decreasing",

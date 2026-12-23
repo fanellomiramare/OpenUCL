@@ -561,7 +561,7 @@ impl Variable {
 
 /// The numeric columns, without the "D_" columns that flag another column.
 pub fn variables(table: &Table) -> Vec<Variable> {
-    let flags = flag_columns(table);
+    let flags = table.flag_columns();
     let columns = table.numeric_columns(&[]).into_iter().filter(|c| !flags.contains(c));
     columns
         .map(|name| {
@@ -572,7 +572,7 @@ pub fn variables(table: &Table) -> Vec<Variable> {
             for row in 0..table.rows.len() {
                 match table.reading(row, column) {
                     Reading::Blank => {}
-                    Reading::Text | Reading::MissingCode => left_out += 1,
+                    Reading::Text | Reading::Ambiguous | Reading::MissingCode => left_out += 1,
                     Reading::Below(_) => (values, below) = (values + 1, below + 1),
                     Reading::Value(_) => {
                         values += 1;
@@ -690,7 +690,8 @@ impl DataCheck {
             let mut text = format!("{} values, {nondetects} nondetects", s.observations.len());
             if s.left_out > 0 {
                 let n = s.left_out;
-                let out = format!("{n} value{} left out: not a number, or 1E31 and over", plural(n));
+                let why = "not a number, a comma that may mark decimals or thousands, or 1E31 and over";
+                let out = format!("{n} value{} left out: {why}", plural(n));
                 check.notes.push(format!("Row {number}, {} at {}: {out}.", s.parameter, s.point));
                 text += &format!(", {out}");
             }
@@ -756,22 +757,15 @@ impl DataCheck {
                 (Mark::Nondetect, format!("Nondetect: {} is {text}", table.columns[status].trim()))
             }
             Reading::Text => (Mark::LeftOut, "Left out: not a number".into()),
+            Reading::Ambiguous => {
+                (Mark::LeftOut, "Left out: the comma may mark decimals or thousands. Write it without".into())
+            }
             Reading::MissingCode => {
                 (Mark::LeftOut, "Left out: 1E31 and over means missing, as in ProUCL".into())
             }
             Reading::Blank | Reading::Value(_) => return None,
         })
     }
-}
-
-/// "D_Zn" when "Zn" is a column too.
-fn flag_columns(table: &Table) -> Vec<String> {
-    let flagged = |c: &String| {
-        let rest =
-            c.trim().get(2..).filter(|_| c.trim().get(..2).is_some_and(|p| p.eq_ignore_ascii_case("D_")));
-        rest.is_some_and(|rest| table.column_index(rest).is_ok())
-    };
-    table.columns.iter().filter(|c| flagged(c)).cloned().collect()
 }
 
 /// A column that can split the data, and what it would give.
@@ -786,7 +780,7 @@ pub struct GroupColumn {
 }
 
 fn group_columns(table: &Table) -> Vec<GroupColumn> {
-    let flags = flag_columns(table);
+    let flags = table.flag_columns();
     let numeric = table.numeric_columns(&[]);
     let columns = (0..table.columns.len()).filter(|&c| !flags.contains(&table.columns[c]));
     let mut found: Vec<GroupColumn> = columns

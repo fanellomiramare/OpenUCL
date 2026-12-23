@@ -7,10 +7,8 @@ use std::path::Path;
 
 use openucl_core::Observation;
 
-use crate::{
-    Clock, DataError, MISSING_CODE, Result, Series, Table, TableOptions, detect_separator, parse_number,
-    split_line,
-};
+use crate::text::{Commas, decode, detect_separator, is_ambiguous, split_line};
+use crate::{Clock, DataError, MISSING_CODE, Result, Series, Table, TableOptions};
 
 #[derive(Debug, Clone)]
 pub struct PackedOptions {
@@ -46,7 +44,7 @@ pub fn read(path: &Path, options: PackedOptions) -> Result<impl Iterator<Item = 
             if number == 1 && (bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF])) {
                 return failed("UTF-16 text is not supported, save the file as UTF-8".into());
             }
-            let line = String::from_utf8_lossy(&bytes);
+            let line = decode(&bytes);
             let line = line.trim_start_matches('\u{feff}').trim_end_matches('\r');
             if line.trim().is_empty() {
                 continue;
@@ -107,7 +105,7 @@ pub fn nondetect_ranges(values: &str) -> Vec<std::ops::Range<usize>> {
     let mut start = 0;
     let mut found = Vec::new();
     for token in values.split(detect_value_separator(values)) {
-        if matches!(parse_token(token), Ok(Some(o)) if o.nondetect) {
+        if matches!(parse_token(token, Commas::Decimal), Ok(Some(o)) if o.nondetect) {
             found.push(start..start + token.len());
         }
         start += token.len() + 1;
@@ -118,7 +116,8 @@ pub fn nondetect_ranges(values: &str) -> Vec<std::ops::Range<usize>> {
 /// Two or more values, most of them readable.
 fn is_list(cell: &str) -> bool {
     let tokens: Vec<&str> = cell.split(detect_value_separator(cell)).collect();
-    let read = tokens.iter().filter(|token| matches!(parse_token(token), Ok(Some(_)))).count();
+    let read =
+        tokens.iter().filter(|token| matches!(parse_token(token, Commas::Decimal), Ok(Some(_)))).count();
     read >= 2 && read * 2 >= tokens.len()
 }
 
@@ -134,10 +133,13 @@ fn parse_row(fields: &[String], value_separator: Option<char>) -> std::result::R
         return Err("empty parameter (column 2)".into());
     }
     let separator = value_separator.unwrap_or_else(|| detect_value_separator(values));
+    // Where ';' parts the values, the comma marks the decimals.
+    let hint = if separator == ';' { Commas::Decimal } else { Commas::Unknown };
+    let commas = Commas::of(values.split(separator), hint);
     let (mut observations, mut times) = (Vec::new(), Vec::new());
     let (mut missing, mut left_out) = (0, 0);
     for token in values.split(separator) {
-        match parse_token(token)? {
+        match parse_token(token, commas)? {
             Some(o) => {
                 observations.push(o);
                 times.push((observations.len() + missing) as f64);
@@ -153,8 +155,9 @@ fn parse_row(fields: &[String], value_separator: Option<char>) -> std::result::R
     Ok(Series { point, parameter, observations, missing, left_out, times, clock, rows })
 }
 
-/// `<DL` is a nondetect; an empty token, NA, ND, NaN or 1E31 and over is a missing value (None).
-fn parse_token(token: &str) -> std::result::Result<Option<Observation>, String> {
+/// `<DL` is a nondetect; an empty token, NA, ND, NaN or 1E31 and over is a missing value (None),
+/// and so is "1,234" when nothing tells what the comma is.
+fn parse_token(token: &str, commas: Commas) -> std::result::Result<Option<Observation>, String> {
     let token = token.trim().trim_matches('"').trim();
     if token.is_empty() || ["NA", "ND", "NaN"].iter().any(|m| token.eq_ignore_ascii_case(m)) {
         return Ok(None);
@@ -163,9 +166,10 @@ fn parse_token(token: &str) -> std::result::Result<Option<Observation>, String> 
         Some(limit) => (limit, true),
         None => (token, false),
     };
-    match parse_number(number) {
-        Some(value) if value >= MISSING_CODE => Ok(None),
-        Some(value) => Ok(Some(Observation { value, nondetect })),
+    match commas.read(number) {
+        Some((value, _)) if value >= MISSING_CODE => Ok(None),
+        None if is_ambiguous(number) => Ok(None),
+        Some((value, _)) => Ok(Some(Observation { value, nondetect })),
         None => Err(format!("'{number}' is not a valid number")),
     }
 }
@@ -179,6 +183,6 @@ fn detect_value_separator(cell: &str) -> char {
     if cell.contains(',') {
         candidates.push(',');
     }
-    let valid = |c: &char| cell.split(*c).all(|token| parse_token(token).is_ok());
+    let valid = |c: &char| cell.split(*c).all(|token| parse_token(token, Commas::Unknown).is_ok());
     candidates.iter().copied().find(valid).or(candidates.first().copied()).unwrap_or(';')
 }

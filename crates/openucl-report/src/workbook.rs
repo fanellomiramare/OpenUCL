@@ -83,6 +83,12 @@ impl Styles {
     }
 }
 
+/// The columns of a summary whose cells are names, even when they look like numbers: "001" is not 1,
+/// nor is the well "1.10" the well "1.1".
+pub(crate) fn holds_names(column: &str) -> bool {
+    ["point", "parameter", "comparison"].contains(&column)
+}
+
 /// `summary_header` names the cells of each report, as in the command line's summaries.
 pub fn write(
     path: &Path,
@@ -116,10 +122,8 @@ pub fn write(
         let last = summary_header.len() as u16 + 1;
         match entry.outcome {
             Ok(report) => {
-                for (column, cell) in (1u16..last).zip(&report.cells) {
-                    // Point and parameter are names, even when they look like numbers.
-                    let text = column <= 2;
-                    write_cell(summary, row, column, cell, text, None)?;
+                for ((column, name), cell) in (1u16..last).zip(summary_header).zip(&report.cells) {
+                    write_cell(summary, row, column, cell, holds_names(name), None)?;
                 }
                 summary.write(row, last, report.warnings.join("; "))?;
             }

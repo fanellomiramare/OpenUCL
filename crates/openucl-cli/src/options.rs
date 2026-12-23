@@ -181,9 +181,25 @@ impl Options {
             let others = others.into_iter().flatten();
             let others: Vec<&str> = others.chain(&selection.nd_flag_columns).map(String::as_str).collect();
             selection.value_columns = table.numeric_columns(&others);
+            let flags = table.flag_columns();
+            selection.value_columns.retain(|c| !flags.contains(c));
         }
         if selection.value_columns.is_empty() {
             return Err("no numeric value column found; use --value-col to select one".into());
+        }
+        // As ProUCL and the window: "D_Zn" marks the nondetects of "Zn" without being named.
+        if selection.nd_flag_columns.is_empty() {
+            let status = selection.value_columns.iter().map(|v| (v, table.status_column(v)));
+            for (variable, status) in status.clone().filter_map(|(v, s)| Some((v, s?))) {
+                eprintln!("note: {variable}: its nondetects are the ones marked by the column {status}");
+            }
+            selection.nd_flag_columns = status.map(|(_, s)| s.unwrap_or_default().to_string()).collect();
+        }
+        // "none": the values count as detected, whatever their status column says.
+        for flag in &mut selection.nd_flag_columns {
+            if flag.eq_ignore_ascii_case("none") && table.column_index(flag).is_err() {
+                flag.clear();
+            }
         }
         let flags = &selection.nd_flag_columns;
         for (i, variable) in selection.value_columns.iter().enumerate() {
@@ -210,5 +226,7 @@ impl Options {
 /// What is missing from a series though its cells are not blank, in words.
 pub fn left_out(count: usize) -> String {
     let values = if count == 1 { "value" } else { "values" };
-    format!("{count} {values} left out: not a number, or 1E31 and over")
+    format!(
+        "{count} {values} left out: not a number, a comma that may mark decimals or thousands, or 1E31 and over"
+    )
 }

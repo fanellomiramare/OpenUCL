@@ -174,11 +174,11 @@ impl Document {
         self.path.as_deref() == Some(path) && self.sheet.as_deref() == sheet
     }
 
-    /// Save writes back only to the formats OpenUCL writes; a .xls file needs Save As. So does
-    /// a workbook written by others: it would lose its other sheets, formulas and formats.
+    /// Save writes back only to files OpenUCL wrote. A workbook of others would lose its other
+    /// sheets, formulas and formats, a CSV its separator, encoding and way of writing numbers.
     pub fn can_save_in_place(&self) -> bool {
-        let format = self.path.as_deref().and_then(Format::of).filter(|f| f.fits(&self.content));
-        format.is_some_and(|f| f != Format::Xlsx || self.written)
+        let format = self.path.as_deref().and_then(Format::of);
+        self.written && format.is_some_and(|f| f.fits(&self.content))
     }
 
     /// What Export writes: the graph shown, whatever document it is in.
@@ -297,12 +297,8 @@ pub fn save_picture(picture: &Picture, path: &Path) -> Result<(), String> {
 }
 
 fn replace(path: &Path, write: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
-    let partial = path.with_extension("openucl-partial");
-    let result = write(&partial).and_then(|()| std::fs::rename(&partial, path).map_err(|e| e.to_string()));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&partial);
-    }
-    result.map_err(|e| format!("{}: {e}", path.display()))
+    openucl_report::batch::replace(path, |partial| write(partial).map_err(std::io::Error::other))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn write_xlsx(table: &Table, sheet: Option<&str>, path: &Path) -> Result<(), String> {
@@ -322,7 +318,12 @@ fn write_xlsx(table: &Table, sheet: Option<&str>, path: &Path) -> Result<(), Str
         for (column, cell) in cells.iter().enumerate() {
             let (row, column) = (row as u32 + 1, column as u16);
             match cell {
-                Cell::Number(v) => worksheet.write_number(row, column, *v).map(|_| ()),
+                // "007" is a name. shortcut: "1.10" becomes the number 1.1, which a value column
+                // needs; write it as a text if wells named so are to be told apart after a Save.
+                Cell::Written(_, t) if t.starts_with('0') && !t.starts_with("0.") => {
+                    worksheet.write_string(row, column, t).map(|_| ())
+                }
+                Cell::Number(v) | Cell::Written(v, _) => worksheet.write_number(row, column, *v).map(|_| ()),
                 Cell::Text(t) => worksheet.write_string(row, column, t).map(|_| ()),
                 Cell::Empty => Ok(()),
             }
@@ -365,7 +366,7 @@ pub fn display(cell: &Cell) -> String {
         Cell::Empty => String::new(),
         Cell::Number(v) if v.abs() >= 1e15 => format!("{v:E}"),
         Cell::Number(v) => v.to_string(),
-        Cell::Text(t) => t.clone(),
+        Cell::Text(t) | Cell::Written(_, t) => t.clone(),
     }
 }
 
@@ -395,15 +396,15 @@ mod tests {
     }
 
     #[test]
-    fn save_asks_before_replacing_a_workbook_of_others() {
+    fn save_asks_before_replacing_a_file_of_others() {
         let document =
             |path: &str| Document::new("a".into(), Some(path.into()), None, Content::Data(table()), false);
-        assert!(document("a.csv").can_save_in_place());
-        assert!(!document("a.xls").can_save_in_place());
-        let mut workbook = document("a.xlsx");
-        assert!(!workbook.can_save_in_place());
-        workbook.saved("b.xlsx".into(), "b.xlsx".into());
-        assert!(workbook.can_save_in_place());
+        for (name, ours) in [("a.csv", true), ("a.xlsx", true), ("a.xls", false)] {
+            let mut document = document(name);
+            assert!(!document.can_save_in_place(), "{name}");
+            document.saved(name.into(), name.into());
+            assert_eq!(document.can_save_in_place(), ours, "{name}");
+        }
     }
 
     #[test]
@@ -415,7 +416,8 @@ mod tests {
             save(&Content::Data(table()), Some("Zn"), &path).unwrap();
             let back = Table::read(&path, &TableOptions::default()).unwrap();
             assert_eq!(back, table(), "{name}");
-            assert!(!path.with_extension("openucl-partial").exists());
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+            std::fs::remove_file(&path).unwrap();
         }
         for refused in ["t.xls", "t.txt"] {
             assert!(save(&Content::Data(table()), None, &dir.join(refused)).is_err());

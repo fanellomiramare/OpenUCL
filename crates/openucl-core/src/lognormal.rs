@@ -2,7 +2,7 @@
 
 use crate::rng::SeededRng;
 use crate::sample::{mean, ordered, sorted, standard_deviation, third_central_moment};
-use crate::ucl::{Bootstrap, chebyshev_factor, check_confidence};
+use crate::ucl::{Bootstrap, NO_SPREAD, chebyshev, check_confidence};
 use crate::{Result, err};
 
 /// Finney's g function g_m(z), summed until its terms vanish (TG eq. 2-14).
@@ -54,7 +54,7 @@ impl Mvue {
 
     /// Chebyshev UCL on the MVUE of the mean (TG eq. 2-47).
     pub fn chebyshev_ucl(&self, cc: f64) -> f64 {
-        self.mean + chebyshev_factor(1.0 - cc) * self.se
+        chebyshev(self.mean, self.se, cc)
     }
 }
 
@@ -75,7 +75,7 @@ pub fn hall_bootstrap(data: &[f64], cc: f64, bootstrap: Bootstrap) -> Result<f64
         .map(|_| {
             resample.fill_with(|| data[rng.next_index(data.len())]);
             let (bm, bsd) = (mean(&resample), standard_deviation(&resample));
-            if bsd == 0.0 {
+            if bsd <= NO_SPREAD * sd {
                 return 0.0; // the same value drawn n times
             }
             let k3 = third_central_moment(&resample) / bsd.powi(3);

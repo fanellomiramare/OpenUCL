@@ -80,7 +80,18 @@ impl Batch {
             copy += 1;
             name = format!("{base}({copy})");
         }
-        fs::write(self.sheets.join(name + ".txt"), format!("{BOM}{text}"))
+        replace(&self.sheets.join(name + ".txt"), |partial| fs::write(partial, format!("{BOM}{text}")))
+    }
+
+    /// How many sheets in the folder this run did not write: they may be of earlier data.
+    pub fn earlier_sheets(&self) -> usize {
+        let bundle = self.summary.replace("_summary", "_bundle").to_lowercase();
+        let earlier = |entry: &fs::DirEntry| {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let ours = |name: &str| if self.bundle { name == bundle } else { self.used_names.contains(name) };
+            name.strip_suffix(".txt").is_some_and(|name| !ours(name))
+        };
+        fs::read_dir(&self.sheets).map_or(0, |entries| entries.flatten().filter(earlier).count())
     }
 
     fn info(&self, arguments: &str, series: usize) -> [(&'static str, String); 4] {
@@ -106,7 +117,9 @@ impl Batch {
         let path = self.dir.join(format!("{}.xlsx", self.summary.replace("_summary", "_results")));
         let title = format!("openucl {VERSION}: {}", self.command);
         let info = self.info(arguments, results.len());
-        workbook::write(&path, &title, &info, header, &entries).map_err(io::Error::other)?;
+        replace(&path, |partial| {
+            workbook::write(partial, &title, &info, header, &entries).map_err(io::Error::other)
+        })?;
         Ok(path)
     }
 
@@ -122,20 +135,20 @@ impl Batch {
             csv += &csv_line(&mut row.iter().map(String::as_str));
         }
         let path = self.dir.join(format!("{}.csv", self.summary));
-        fs::write(&path, csv)?;
-        self.write_xlsx(&info).map_err(io::Error::other)?;
+        replace(&path, |partial| fs::write(partial, csv))?;
+        let xlsx = self.dir.join(format!("{}.xlsx", self.summary));
+        replace(&xlsx, |partial| self.write_xlsx(partial, &info).map_err(io::Error::other))?;
         Ok(path)
     }
 
-    fn write_xlsx(&self, info: &[(&str, String)]) -> Result<(), XlsxError> {
+    fn write_xlsx(&self, path: &Path, info: &[(&str, String)]) -> Result<(), XlsxError> {
         let bold = Format::new().set_bold();
-        let mut workbook = Workbook::new();
-        let sheet = workbook.add_worksheet().set_name("summary")?;
+        let mut book = Workbook::new();
+        let sheet = book.add_worksheet().set_name("summary")?;
         sheet.set_freeze_panes(1, 0)?;
         for (column, name) in (0u16..).zip(&self.header) {
             sheet.write_with_format(0, column, *name, &bold)?;
-            // Identifiers stay text: "001" is not 1, nor is the well "1.10" the well "1.1".
-            let text = ["point", "parameter", "comparison"].contains(name);
+            let text = workbook::holds_names(name);
             for (row, cells) in (1u32..).zip(&self.rows) {
                 let cell = &cells[usize::from(column)];
                 match cell.parse::<f64>().ok().filter(|v| !text && v.is_finite()) {
@@ -145,13 +158,23 @@ impl Batch {
             }
         }
         sheet.autofit();
-        let sheet = workbook.add_worksheet().set_name("run info")?;
+        let sheet = book.add_worksheet().set_name("run info")?;
         for (row, (key, value)) in (0u32..).zip(info) {
             sheet.write_with_format(row, 0, *key, &bold)?.write(row, 1, value)?;
         }
         sheet.autofit();
-        workbook.save(self.dir.join(format!("{}.xlsx", self.summary)))
+        book.save(path)
     }
+}
+
+/// Writes a file beside its place and then moves it there: an interrupted run leaves no half file.
+pub fn replace(path: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let partial = path.with_added_extension("openucl-partial");
+    let result = write(&partial).and_then(|()| fs::rename(&partial, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    result
 }
 
 fn csv_line(cells: &mut dyn Iterator<Item = &str>) -> String {

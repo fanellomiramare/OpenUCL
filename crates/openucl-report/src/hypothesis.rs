@@ -199,7 +199,8 @@ pub fn one_sample(
     let mut key = vec![values_fact(s)];
     if pick.shows(Pick::T) && detects.len() > 1 {
         let detail = format!("standard deviation {}", num(standard_deviation(&detects)));
-        key.push(Fact::new("Mean", num(mean(&detects)), detail, Tone::Plain));
+        let label = if detects.len() < s.observations.len() { "Mean of the detects" } else { "Mean" };
+        key.push(Fact::new(label, num(mean(&detects)), detail, Tone::Plain));
     }
     let ranks = pick.shows(Pick::Sign) || pick.shows(Pick::SignedRank);
     if ranks {

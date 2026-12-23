@@ -71,7 +71,7 @@ fn cells(table: &Table) -> Vec<String> {
         for cell in row {
             match cell {
                 Cell::Empty => {}
-                Cell::Number(v) => out.push(v.to_string()),
+                Cell::Number(v) | Cell::Written(v, _) => out.push(v.to_string()),
                 Cell::Text(t) => out.push(t.clone()),
             }
         }
