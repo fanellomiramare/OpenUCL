@@ -452,6 +452,9 @@ where the program does not apply its flowcharts. It follows the program in these
 - **Kaplan-Meier with nondetects below every detect**: the program assigns the remaining
   probability to the lowest detection limit (as R `survfit` does); eq. 4-1 sums over the
   detected values only.
+- **Standard error of the lognormal MVUE mean**: eq. 2-16 is misprinted. Its first term reads [gₙ(2s²)]², with s the standard deviation
+  of the logs, and must be [gₙ(s²/2)]², as in Gilbert (1987, eq. 13.5). On the guide's own Example 2-2 the printed formula gives 1 766 and
+  the correct one 26.24. Only the second leads to the 95% Chebyshev (MVUE) UCL of 176.3 that ProUCL prints: the program is right.
 
 ## What OpenUCL does differently
 
