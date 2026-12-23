@@ -272,6 +272,26 @@ fn a_detection_limit_of_zero_is_reported() {
 }
 
 #[test]
+fn a_very_small_p_is_not_written_as_equal_to_less_than() {
+    let folder = Folder::new("smallp");
+    let rows = (1..=20).map(|i| format!("A;{i}\nB;{}\n", 100 * i * i));
+    let file = folder.file("p.csv", &format!("G;Zn\nA;900000\n{}", rows.collect::<String>()));
+    let by_group = folder.file(
+        "g.csv",
+        &format!("G;Zn\n{}", (1..=20).map(|i| format!("A;{i}\nB;{}\n", 500 + i)).collect::<String>()),
+    );
+    for args in [
+        vec!["test1", &file, "--value-col", "Zn", "--cs", "1e6", "--lower"],
+        vec!["test1", &by_group, "--value-col", "Zn", "--cs", "1e6", "--two-sided"],
+        vec!["anova", &by_group, "--value-col", "Zn", "--group-col", "G"],
+        vec!["ucl", &file, "--value-col", "Zn"],
+    ] {
+        let (_, text, errors) = run(&args);
+        assert!(text.contains("p < 0.0001") && !text.contains("= <"), "{args:?}\n{errors}{text}");
+    }
+}
+
+#[test]
 fn a_worksheet_is_chosen_by_name() {
     let book =
         concat!(env!("CARGO_MANIFEST_DIR"), "/../openucl-data/tests/data/two-sheets-typed-numbers.xlsx");

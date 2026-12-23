@@ -166,6 +166,11 @@ fn p_value(p: f64) -> String {
     if p < 1e-4 { "<1e-4".into() } else { num(p) }
 }
 
+/// "p = 0.0191", in a sentence; under the title of a column [`p_value`] is enough.
+fn p_equals(p: f64) -> String {
+    if p < 1e-4 { "p < 0.0001".into() } else { format!("p = {}", num(p)) }
+}
+
 fn nondetects(s: &Series) -> usize {
     s.observations.iter().filter(|o| o.nondetect).count()
 }

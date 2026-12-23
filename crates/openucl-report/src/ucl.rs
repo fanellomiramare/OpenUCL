@@ -16,7 +16,7 @@ use openucl_data::Series;
 use crate::listing::{limits_above_detects, raised_by_gros};
 use crate::sheet::{Fact, Section, Sheet, Tone};
 use crate::{
-    Focus, Report, Source, cell, detect_cells, identification, nondetect_percent, nondetects, num, p_value,
+    Focus, Report, Source, cell, detect_cells, identification, nondetect_percent, nondetects, num, p_equals,
     percent, series_header,
 };
 
@@ -477,7 +477,7 @@ fn normal_rows(section: &mut Section, x: &[f64], alpha: f64, prefix: &str) -> Op
         section.row([&name, "-", "-", "not performed for n > 2000 (TG 2.2.1.2)"]);
     } else if let Ok(sw) = ShapiroWilk::compute(x) {
         let passes = pass(sw.w >= sw.critical_value(alpha));
-        section.row([&name, &format!("W = {}", num(sw.w)), &format!("p = {}", p_value(sw.p_value)), passes]);
+        section.row([&name, &format!("W = {}", num(sw.w)), &p_equals(sw.p_value), passes]);
     }
     if let Ok(lf) = Lilliefors::compute(x) {
         let critical = lf.critical_value(alpha);

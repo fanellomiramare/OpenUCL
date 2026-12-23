@@ -10,7 +10,8 @@ use openucl_data::Series;
 use crate::sheet::{Fact, Section, Sheet, Tone};
 use crate::ucl::values_fact;
 use crate::{
-    Pick, Report, Source, cell, identification, nondetects, num, p_value, percent, series_header, yes_no,
+    Pick, Report, Source, cell, identification, nondetects, num, p_equals, p_value, percent, series_header,
+    yes_no,
 };
 
 /// `difference` is the substantial difference S; `p0` and what follows are the proportion test.
@@ -88,16 +89,16 @@ impl TestOptions {
     /// The conclusion in words: red when the data exceed the reference (Form 1), green when they
     /// are shown below it (Form 2), amber when they only differ; `side` says which way.
     fn verdict(self, label: &str, test: &Test, [shown, not_shown]: [String; 2], side: &str) -> Fact {
-        let p = p_value(test.p_value);
+        let p = p_equals(test.p_value);
         let label = format!("{label}, {}", self.form());
         if !test.rejects(self.alpha) {
-            return Fact::new(label, not_shown, format!("H0 kept, p = {p}"), Tone::Plain);
+            return Fact::new(label, not_shown, format!("H0 kept, {p}"), Tone::Plain);
         }
         let (tone, detail) = match self.alternative {
-            Alternative::Greater => (Tone::Failed, format!("H0 rejected, p = {p}")),
-            Alternative::Less => (Tone::Passed, format!("H0 rejected, p = {p}")),
+            Alternative::Greater => (Tone::Failed, format!("H0 rejected, {p}")),
+            Alternative::Less => (Tone::Passed, format!("H0 rejected, {p}")),
             // Short enough for one line of a card.
-            Alternative::TwoSided => (Tone::Notice, format!("p = {p}; {side}")),
+            Alternative::TwoSided => (Tone::Notice, format!("{p}; {side}")),
         };
         Fact::new(label, shown, detail, tone)
     }
@@ -342,8 +343,8 @@ fn proportion(
     sheet.key.push(options.verdict("Proportion", &exact, words, side(higher)));
     if approximate.rejects(options.alpha) != exact.rejects(options.alpha) {
         sheet.notice = Some(format!(
-            "the normal approximation, p = {}, would {} H0: the exact p decides.",
-            p_value(approximate.p_value),
+            "the normal approximation, {}, would {} H0: the exact p decides.",
+            p_equals(approximate.p_value),
             if approximate.rejects(options.alpha) { "reject" } else { "keep" }
         ));
     }
@@ -572,7 +573,7 @@ pub fn anova(groups: &[&Series], source: &Source, alpha: f64, pick: Pick) -> Res
         } else {
             format!("No difference shown in {what}")
         };
-        Fact::new(label, value, format!("p = {}, alpha {level}", p_value(p)), Tone::Plain)
+        Fact::new(label, value, format!("{}, alpha {level}", p_equals(p)), Tone::Plain)
     };
     let columns = ["source", "SS", "df", "MS", "F", "p (upper tail)"];
     let mut hidden = Section::default();
