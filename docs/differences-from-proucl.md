@@ -461,6 +461,9 @@ Both print the Chebyshev limits on the mean at 90%, 95%, 97.5% and 99%, with and
   the nodes of the published tables (for example, n = 97: Anderson-Darling 0.7781 against
   ProUCL's 0.7776, Kolmogorov-Smirnov 0.09307 against 0.09317), and about 3% for
   Kolmogorov-Smirnov at n = 117 (0.0847 against 0.0871). The statistics are the same.
+- **Gamma Kolmogorov-Smirnov critical values above 1 000 observations**, where the published tables end. At 5%, lognormal data with k about 11:
+  ProUCL 0.0217 against OpenUCL's 0.0205 at n = 2 000 (6% higher), 0.0182 against 0.0167 at n = 3 000 (9% higher). OpenUCL continues the
+  table as 1/√n; simulations in R at n = 2 000 and 5 000 agree with it within 3%.
 - **The same critical values with 3 or 4 observations**: the published tables start at n = 5. ProUCL continues them downwards,
   OpenUCL has [simulated them](../validation/gamma_small_n.R), 2 million samples per value. At 5% with n = 3 (norm3), Kolmogorov-Smirnov 0.417
   against ProUCL's 0.431, Anderson-Darling 0.584 against 0.635; with n = 4 (norm4) 0.394 in both, and 0.657 in both. Up to v0.24
