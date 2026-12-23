@@ -131,6 +131,8 @@ struct App {
     trend: Option<Analysis>,
     /// Edit → Configure Display: 10 significant digits instead of 6 in new results.
     full_precision: bool,
+    /// The window had the focus in the last frame.
+    focused: bool,
 }
 
 impl App {
@@ -1230,6 +1232,19 @@ impl eframe::App for App {
 impl App {
     fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        // winit gives the title bar back the system's theme when any Windows setting changes, and
+        // does not say so: the chosen theme is set again when the window comes back to the front.
+        let focused = ctx.input(|i| i.focused);
+        if focused && !self.focused {
+            match ctx.options(|o| o.theme_preference) {
+                ThemePreference::Light => {
+                    ctx.send_viewport_cmd(ViewportCommand::SetTheme(SystemTheme::Light))
+                }
+                ThemePreference::Dark => ctx.send_viewport_cmd(ViewportCommand::SetTheme(SystemTheme::Dark)),
+                ThemePreference::System => {}
+            }
+        }
+        self.focused = focused;
         if ctx.input(|i| i.viewport().close_requested()) && !self.exiting {
             (0..self.documents.len()).for_each(|i| self.settle(i));
             let unsaved: Vec<usize> =
@@ -1352,6 +1367,10 @@ fn main() -> eframe::Result {
         // The same settings folder (theme, window size) for every version.
         viewport: ViewportBuilder::default()
             .with_app_id("OpenUCL")
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/openucl.png"))
+                    .expect("the icon is a valid PNG"),
+            )
             .with_inner_size([1200.0, 780.0])
             .with_drag_and_drop(true),
         ..Default::default()
@@ -1487,6 +1506,23 @@ mod tests {
                 assert!(ctx.fonts_mut(|f| f.has_glyph(&FontId::proportional(12.0), sign)), "{sign}");
             }
         }
+    }
+
+    #[test]
+    fn the_title_bar_takes_the_chosen_theme_again_with_the_focus() {
+        let mut screen = Screen::new();
+        let mut sent = |theme: ThemePreference, focused: bool| {
+            screen.ctx.set_theme(theme);
+            let output = screen.draw(RawInput { focused, ..Default::default() });
+            let commands = &output.viewport_output[&ViewportId::ROOT].commands;
+            commands.iter().any(|c| matches!(c, ViewportCommand::SetTheme(SystemTheme::Light)))
+        };
+        sent(ThemePreference::Light, false);
+        assert!(!sent(ThemePreference::Light, false));
+        assert!(sent(ThemePreference::Light, true));
+        assert!(!sent(ThemePreference::Light, true));
+        sent(ThemePreference::System, false);
+        assert!(!sent(ThemePreference::System, true));
     }
 
     #[test]

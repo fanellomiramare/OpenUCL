@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/openucl.svg" width="96" alt="OpenUCL icon: a U under a line, the upper limit">
+
 # OpenUCL
 
 **Open-source, cross-platform environmental statistics** — a clean-room reimplementation
