@@ -9,6 +9,7 @@ in [docs/validation.md](../docs/validation.md); this page says how to repeat the
 | `branches.xlsx`, `branches-nds.xlsx` | made-up data, one variable per branch of the UCL suggestion that ProUCL's example files never reach |
 | `arbiter.R` | reads the data, computes every number again and compares |
 | `workbooks.py` | opens the Excel workbooks written by the program and compares them with the values of R |
+| `gamma_small_n.R` | simulates the critical values of the gamma tests with 3 and 4 observations, which the published tables lack |
 
 You need ProUCL's example files (they come with ProUCL 5.2, in its `Data` folder), LibreOffice, R 4.6 with
 `EnvStats`, `NADA`, `nortest` and `survival`, and Python 3 with `openpyxl`. From the root of the

@@ -377,3 +377,19 @@ fn proportion_test() {
     assert_eq!(one_sample::proportion_test(&mixed, 5.0, 0.5, two).unwrap().above, 1);
     assert!(one_sample::proportion_test(&mixed, 4.0, 0.5, two).is_err(), "<5 may be above 4");
 }
+
+/// Below the published tables (n = 5): the values of an independent simulation in NumPy, 4 million samples each.
+#[test]
+fn gamma_critical_values_with_3_and_4_observations() {
+    for (n, k_hat, a2, d) in [
+        (3, 0.5, 0.5918, 0.4248),
+        (3, 20.0, 0.5837, 0.4169),
+        (4, 0.5, 0.6807, 0.4101),
+        (4, 2.0, 0.6609, 0.3981),
+        (4, 20.0, 0.6569, 0.3943),
+    ] {
+        let gof = openucl_core::gamma::GammaGof { n, k_hat, a2: 0.0, d: 0.0 };
+        assert!((gof.a2_critical(0.05).unwrap() - a2).abs() < 0.0005, "A-D, n = {n}, k = {k_hat}");
+        assert!((gof.d_critical(0.05).unwrap() - d).abs() < 0.0005, "K-S, n = {n}, k = {k_hat}");
+    }
+}

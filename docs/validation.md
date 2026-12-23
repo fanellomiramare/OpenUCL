@@ -14,14 +14,14 @@ branches of the UCL suggestion the examples never reach. R reads the data on its
 from its packages (`survival`, `EnvStats`, `NADA`, `nortest`) or from the definition of the method.
 Land's H is integrated numerically, without tables.
 
-**41 485 numbers compared: 41 394 agree, 91 differ, and the 91 have two causes, both known.**
+**41 485 numbers compared: 41 438 agree, 47 differ, and the 47 have two causes, both known.**
 
 | Module | Numbers | Largest difference of the exact numbers | Simulated critical values, largest difference | Different |
 |---|---|---|---|---|
 | General statistics | 6 918 | 5e-12 | | 0 |
-| Goodness of fit | 6 626 | 1e-10 | 3% | 21 ¹ |
-| UCLs/EPCs | 6 986 | 6e-10 | 3% | 21 ¹ |
-| Upper limits/BTVs | 11 096 | 2e-11 | 3% | 42 ¹ |
+| Goodness of fit | 6 626 | 1e-10 | 3% | 10 ¹ |
+| UCLs/EPCs | 6 986 | 6e-10 | 3% | 10 ¹ |
+| Upper limits/BTVs | 11 096 | 2e-11 | 3% | 20 ¹ |
 | Outlier tests | 4 047 | 1e-13 | 0.2% | 0 |
 | Nondetect estimates | 1 466 | 2e-12 | | 0 |
 | One-sample tests | 988 | 4e-14 | | 0 |
@@ -33,10 +33,8 @@ Land's H is integrated numerically, without tables.
 Differences are relative: 1e-12 means that the first 12 digits are the same. Among the 6 986 numbers of the
 UCLs there are 872 bootstrap limits, random in both programs, all inside the interval of R.
 
-¹ **Critical values with three observations.** The published tables start at n = 4 (Lilliefors) and n = 5 (gamma tests).
-Below, OpenUCL continues them: with n = 3 its Lilliefors value is 0.407 against a simulated 0.376, the gamma
-Kolmogorov-Smirnov one 0.357 against 0.417, the Anderson-Darling one 0.684 against 0.584. A test on three values says
-almost nothing in any case.
+¹ **Lilliefors with three observations.** The published table starts at n = 4. Below, OpenUCL uses the usual formula for large samples: 0.407 at 5%,
+against a simulated 0.376. With three values the statistic never goes beyond 0.385, so at 5% and 1% the test never rejects, in ProUCL either.
 
 ² **Fifteen digits instead of seventeen.** Some values of the nitrate file differ only in the last digits of
 the .xls. LibreOffice writes 15 digits to the CSV that R reads, and two pairs become equal: S = −4682 instead of −4684.
@@ -53,10 +51,10 @@ has nothing to do with that file, or was not run on it.
 | ASHALL7groups.xls | 2 364<br>5e-12 | 1 106<br>5e-12 | 2 376<br>3e-10 | 4 028<br>2e-12 | 1 668<br>1e-13 | 504<br>2e-14 | 308<br>4e-15 | 76<br>8e-15 | 273<br>1e-13 |  |
 | Blood_PB.xls | 61<br>3e-15 | 113<br>2e-13 | 60<br>2e-12 | 82<br>1e-12 | 27<br>2e-14 | 13<br>7e-16 | 38<br>2e-14 |  |  |  |
 | branches-nds.xlsx | 488<br>1e-14 | 904<br>1e-12 | 480<br>3e-11 | 656<br>2e-11 | 231<br>5e-14 | 104<br>2e-15 |  |  |  |  |
-| branches.xlsx | 430<br>2e-13 | 210<br>3e-13<br>**5 differ**¹ | 448<br>3e-11<br>**5 differ**¹ | 760<br>8e-12<br>**10 differ**¹ | 240<br>4e-14 | 90<br>4e-15 |  |  |  |  |
+| branches.xlsx | 430<br>2e-13 | 210<br>3e-13<br>**2 differ**¹ | 448<br>3e-11<br>**2 differ**¹ | 760<br>8e-12<br>**4 differ**¹ | 240<br>4e-14 | 90<br>4e-15 |  |  |  |  |
 | Ex- lognormal-Gamma.xls | 43<br>4e-15 | 21<br>8e-14 | 45<br>6e-12 | 76<br>6e-12 | 54<br>2e-14 | 9<br>1e-15 |  |  |  |  |
 | FULLIRIS-with-NDs.xls | 886<br>3e-13 | 1 436<br>4e-11 | 885<br>2e-10 | 1 282<br>9e-13 | 672<br>1e-13 | 188<br>5e-14 |  | 100<br>3e-13 | 92<br>2e-15 |  |
-| ISM-discrete-data.xlsx | 129<br>4e-14 | 63<br>3e-12<br>**4 differ**¹ | 133<br>3e-10<br>**4 differ**¹ | 228<br>3e-12<br>**8 differ**¹ | 66<br>1e-13 | 27<br>3e-13 |  |  |  |  |
+| ISM-discrete-data.xlsx | 129<br>4e-14 | 63<br>3e-12<br>**2 differ**¹ | 133<br>3e-10<br>**2 differ**¹ | 228<br>3e-12<br>**4 differ**¹ | 66<br>1e-13 | 27<br>3e-13 |  |  |  |  |
 | Ln(2,2)-data-Gen-Stats.xls | 43<br>1e-14 | 21<br>2e-14 | 45<br>1e-11 | 76<br>3e-12 | 42<br>3e-14 | 9<br>7e-16 |  |  |  |  |
 | MW-1-8-9.xls | 172<br>1e-13 | 84<br>5e-12 | 180<br>2e-11 | 304<br>2e-12 | 78<br>3e-14 | 36<br>3e-16 | 132<br>2e-15 | 38<br>9e-15 | 23<br>9e-16 | 106<br>1e-14 |
 | Nitrate-data-trend-test.xls | 43<br>2e-13 | 21<br>1e-10 | 45<br>6e-10 | 76<br>5e-13 | 42<br>1e-13 | 9<br>2e-14 | 44<br>3e-15 |  |  | 35<br>2e-13<br>**7 differ**² |
@@ -65,7 +63,7 @@ has nothing to do with that file, or was not run on it.
 | pyrene-She-data.xls | 61<br>9e-15 | 113<br>7e-14 | 60<br>1e-11 | 82<br>9e-13 | 42<br>4e-14 | 13<br>2e-16 | 44<br>3e-14 |  |  |  |
 | silver-data.xls | 104<br>6e-15 | 134<br>1e-13 | 105<br>2e-11 | 158<br>2e-12 | 69<br>4e-14 | 22<br>5e-15 |  |  |  |  |
 | SuperFund.xls | 473<br>2e-13 | 231<br>1e-11 | 495<br>7e-12 | 836<br>6e-12 | 132<br>0 | 99<br>9e-15 | 126<br>1e-14 | 76<br>4e-14 |  |  |
-| Tarone-ware-data.xls | 244<br>2e-14 | 496<br>4e-12<br>**12 differ**¹ | 234<br>3e-12<br>**12 differ**¹ | 328<br>9e-12<br>**24 differ**¹ | 48<br>0 | 52<br>2e-12 |  | 100<br>2e-14 |  |  |
+| Tarone-ware-data.xls | 244<br>2e-14 | 496<br>4e-12<br>**6 differ**¹ | 234<br>3e-12<br>**6 differ**¹ | 328<br>9e-12<br>**12 differ**¹ | 48<br>0 | 52<br>2e-12 |  | 100<br>2e-14 |  |  |
 | TCE-NDs-Blanks-data.xls | 61<br>2e-15 | 104<br>2e-13 | 60<br>7e-13 | 82<br>2e-12 | 12<br>0 | 13<br>2e-16 | 38<br>6e-15 |  |  |  |
 | Theil-Sen-with missing-vals.xls | 43<br>6e-16 | 21<br>1e-13 | 45<br>2e-12 | 76<br>9e-13 | 12<br>0 | 9<br>1e-14 |  |  |  | 35<br>4e-14 |
 | Time-series-by-groups.xls | 129<br>5e-15 | 63<br>3e-13 | 135<br>4e-12 | 228<br>2e-11 | 36<br>0 | 27<br>3e-16 |  |  | 23<br>1e-14 | 108<br>5e-15 |
@@ -126,6 +124,9 @@ Errors of OpenUCL up to v0.24.0, each now with a test:
 - **F test of two variances**: the two-sided p was 1 whenever F fell below its median (Tarone-ware-data: 1 instead of 0.964).
 - **Mann-Kendall with repeated times**: the variance of S now accounts for them (MW-28: z −5.125 instead of −5.114).
 - **Gamma Anderson-Darling with a far outlier**: digits were lost in the upper tail.
+- **Gamma tests with 3 or 4 observations**: they used the critical values of n = 5, and with n = 3 the Kolmogorov-Smirnov test rejected a true gamma
+  31% of the time instead of 5%. The values are now [simulated](../validation/gamma_small_n.R). No conclusion changed in the example files; a suggested UCL
+  can change only with nondetects, 4 detects and at least 10 observations, in less than 1% of simulated samples.
 
 ## What is not covered
 

@@ -264,8 +264,11 @@ detect the two plots are the same. The sheet gives both lines; the tests, on the
   ProUCL's 0.7776, Kolmogorov-Smirnov 0.09307 against 0.09317), and about 3% for
   Kolmogorov-Smirnov at n = 117 (0.0847 against 0.0871). The statistics are the same.
 - **The same critical values with 3 or 4 observations**: the published tables start at n = 5. ProUCL continues them downwards,
-  OpenUCL uses the row of n = 5, and here ProUCL is nearer the truth: Kolmogorov-Smirnov, n = 3, 0.431 against 0.357, with
-  0.417 by simulation. It cannot change the suggested UCL, which below n = 10 looks at the normal tests only.
+  OpenUCL has [simulated them](../validation/gamma_small_n.R), 2 million samples per value. At 5% with n = 3 (norm3), Kolmogorov-Smirnov 0.417
+  against ProUCL's 0.431, Anderson-Darling 0.584 against 0.635; with n = 4 (norm4) 0.394 in both, and 0.657 in both. Up to v0.24
+  OpenUCL used the row of n = 5.
+- **Lilliefors critical values with 3 observations**, below the published table: 0.372 at 10% and 0.470 at 1%, against ProUCL's 0.389 and
+  0.429 (0.367 and 0.383 by simulation). At 1%, the level of the normal test in the suggestion, neither program can reject.
 - **Mann-Kendall, tabulated p with tied values**: when ties make S odd, ProUCL reads its table at the next S towards zero
   (S = −47 in MW-1: 0.021, the entry of 46). OpenUCL gives the normal approximation corrected for the ties, 0.0191, the same as
   ProUCL's own approximate p.

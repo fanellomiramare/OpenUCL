@@ -131,7 +131,7 @@ fn by_level(alpha: f64, tables: [&'static Table; 3]) -> Result<&'static Table> {
     }
 }
 
-/// Bilinear in ln(k) and in `scale(n)`, clamped to the table (n 5..1000, k 0.025..50).
+/// Bilinear in ln(k) and in `scale(n)`, clamped to the table (n 3..1000, k 0.025..50).
 fn interpolate(table: &Table, n: usize, k: f64, scale: fn(f64) -> f64) -> f64 {
     let (i, u) = bracket(&N_ROWS, n as f64, scale);
     let (j, v) = bracket(&K_COLUMNS, k, f64::ln);
