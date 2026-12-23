@@ -486,6 +486,21 @@ where the program does not apply its flowcharts. It follows the program in these
 - **Standard error of the lognormal MVUE mean**: eq. 2-16 is misprinted. Its first term reads [gₙ(2s²)]², with s the standard deviation
   of the logs, and must be [gₙ(s²/2)]², as in Gilbert (1987, eq. 13.5). On the guide's own Example 2-2 the printed formula gives 1 766 and
   the correct one 26.24. Only the second leads to the 95% Chebyshev (MVUE) UCL of 176.3 that ProUCL prints: the program is right.
+- **Gamma UCL without nondetects, which one**: the text (section 2.5.2.2 and Table 2-12) goes by the bias-corrected shape k\* against 1, with
+  the bootstrap-t or Hall's limit for k\* ≤ 1 and n < 15. The flowchart (Figure C-2) goes by k hat against 0.5, and asks for the adjusted
+  gamma UCL below it. The program follows the flowchart.
+- **Gamma UCL with exactly 50 observations**: section 2.4.2 gives the approximate UCL for n > 50 and the adjusted one for n ≤ 50. Table 2-12, the
+  flowcharts and the sheets of the program use the approximate one from n = 50.
+- **Gamma percentiles**: section 3.3.4 (eq. 3-5) puts the maximum likelihood estimates in the formula. The program uses the
+  bias-corrected ones, k\* and theta\*.
+
+One statement of the guide is wrong whatever the program does:
+
+- **The USL95 is not a limit for any number of future observations.** Sections 3.1 and 3.6 say that current and future background observations are
+  below it with 95% confidence, and that the false positive rate does not change with the number of comparisons. The 95% holds for the
+  observations it was computed from. With 30 normal ones, 30 new observations of the same population are all below the USL95 86% of the times, and
+  100 new ones 66% (simulated in R). With 100 samples, a site as clean as its background fails one time in three. Both programs compute the
+  same USL: what changes is how to read it. For a number of comparisons known beforehand, the UPL for k future observations keeps its 95%.
 
 ## What OpenUCL does differently
 
