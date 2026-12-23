@@ -148,12 +148,31 @@ impl Plan {
         whole((za + zb).powi(2) / (3.0 * (p - 0.5).powi(2)), 4)
     }
 
+    /// The smallest p that a rank test can give on one side with `n` samples (each), when every
+    /// value is on that side: TG 6.6.4, and TG 6.9.1 with its continuity correction.
+    fn smallest_p(&self, n: usize) -> f64 {
+        let n = n as f64;
+        match self.test {
+            Test::SignedRank => 0.5f64.powf(n),
+            Test::Wmw => normal::cdf((0.5 - n * n / 2.0) / (n * n * (2.0 * n + 1.0) / 12.0).sqrt()),
+            _ => 0.0,
+        }
+    }
+
+    /// The fewest samples (each) with which the test can reject at all, for the rank tests:
+    /// their formulas can give fewer.
+    pub fn fewest(&self) -> usize {
+        (1..).find(|n| self.smallest_p(*n) <= self.side()).unwrap_or(1)
+    }
+
     /// The test with `n` samples (each), ready to be asked for its chances.
     pub fn with(&self, n: usize) -> Power {
         let (n, side) = (n.max(1), self.side());
         let binomial = matches!(self.test, Test::Proportion | Test::Sign);
         let df = if self.test.two_samples() { 2.0 * n as f64 - 2.0 } else { n as f64 - 1.0 };
-        let limits = if n > LARGE {
+        let limits = if self.smallest_p(n) > side {
+            Limits::Counts { low: -1, high: n as i64 } // never rejects
+        } else if n > LARGE {
             Limits::Normal(-normal::quantile(side))
         } else if binomial {
             let p = if self.test == Test::Sign { 0.5 } else { self.p0 };

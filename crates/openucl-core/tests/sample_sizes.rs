@@ -93,6 +93,33 @@ fn exact_sizes_and_chances() {
     }
 }
 
+/// The formulas can give fewer samples than the rank tests need to reject at all: the chance is
+/// then 0. The limits are those of the tests themselves, on the most extreme data.
+#[test]
+fn a_rank_test_with_too_few_samples_never_rejects() {
+    use openucl_core::{Observation, one_sample::signed_rank_test, two_sample::wmw_test};
+    let row = |from: usize, n: usize| -> Vec<Observation> {
+        (from..from + n).map(|v| Observation { value: v as f64, nondetect: false }).collect()
+    };
+    for (alpha, side) in
+        [0.05, 0.025, 0.01, 0.1].into_iter().flat_map(|a| [Greater, Less, TwoSided].map(|s| (a, s)))
+    {
+        for n in 1..=12 {
+            let level = if side == Less { 2 * n + 9 } else { 0 };
+            let ranked = signed_rank_test(&row(1, n), level as f64, side).unwrap();
+            let (low, high) = (row(1, n), row(n + 1, n));
+            let (x, y) = if side == Less { (&low, &high) } else { (&high, &low) };
+            let pair = wmw_test(x, y, side).unwrap();
+            for (test, result) in [(Test::SignedRank, ranked), (Test::Wmw, pair)] {
+                let chance = plan(test, side, (alpha, 0.1), 2.0, 5.0).with(n).least();
+                assert_eq!(chance > 0.0, result.rejects(alpha), "{test:?} {side:?} {alpha} {n}");
+            }
+        }
+    }
+    let four = plan(Test::SignedRank, Greater, (0.05, 0.1), 2.0, 5.0);
+    assert_eq!((four.size().unwrap(), four.with(4).least(), four.fewest()), (4, 0.0, 5));
+}
+
 /// pt(t, df, ncp) of R; the third by numerical care, where R warns of its precision.
 #[test]
 fn noncentral_t_distribution() {

@@ -225,6 +225,7 @@ fn enough(yes: bool) -> Tone {
 fn deviations(goal: &Goal, sd: f64, column: &'static str) -> Section {
     let mut table =
         section(format!("if the standard deviation is not {}", num(sd)), &["Standard deviation", column]);
+    let mut fewest = 0;
     for factor in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0] {
         let sd = sd * factor;
         let other = match *goal {
@@ -232,8 +233,14 @@ fn deviations(goal: &Goal, sd: f64, column: &'static str) -> Section {
             Goal::Test(plan) => Goal::Test(Plan { sd, ..plan }),
             lot => lot,
         };
+        if let (Goal::Test(plan), Ok(n)) = (other, other.size()) {
+            fewest = fewest.max(if n < plan.fewest() { plan.fewest() } else { 0 });
+        }
         let size = other.size().map_or_else(|_| too_many(), |n| n.to_string());
         table.row_if_suggested(factor == 1.0, [&num(sd), &size]);
+    }
+    if fewest > 0 {
+        table.note(format!("Below {fewest} the test can never say yes."));
     }
     table
 }
@@ -328,6 +335,9 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
     let exact = plan.exact();
     let asked = format!("{} asked for", chance(1.0 - beta));
     let falls_short = power < 1.0 - beta && !test.approximate();
+    let fewest = plan.fewest();
+    let never = format!("never a yes: at least {fewest} needed{each}");
+    let about = |n: usize| if n < fewest { "" } else { about };
 
     let (value, detail) = match two {
         true => (format!("{n} + {n}"), format!("{n} in each sample, {} in all", 2 * n)),
@@ -336,15 +346,17 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
     let mut facts = vec![Fact::new("Samples needed", value, detail, Tone::Suggested)];
     let detail = match exact.filter(|_| falls_short) {
         Some(exact) => format!("{asked}: the exact test needs {exact}"),
+        None if n < fewest => never.clone(),
         None => asked,
     };
-    let tone = if falls_short { Tone::Notice } else { Tone::Plain };
-    facts.push(Fact::new("Chance to notice it", format!("{about}{}", chance(power)), detail, tone));
+    let tone = if falls_short || n < fewest { Tone::Notice } else { Tone::Plain };
+    facts.push(Fact::new("Chance to notice it", format!("{}{}", about(n), chance(power)), detail, tone));
     if let Some(mine) = mine {
         let reached = plan.with(mine).least();
         let tone = enough(reached >= 1.0 - beta);
         let label = format!("With your {mine}{each}");
-        facts.push(Fact::new(label, format!("{about}{}", chance(reached)), "chance to notice it", tone));
+        let detail = if mine < fewest { never.as_str() } else { "chance to notice it" };
+        facts.push(Fact::new(label, format!("{}{}", about(mine), chance(reached)), detail, tone));
     } else if let Some(exact) = exact {
         let detail = match exact.cmp(&n) {
             std::cmp::Ordering::Greater => format!("{} more{each}", exact - n),
@@ -371,6 +383,9 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
             _ => "One-sided (Form 1 or 2)".into(),
         };
         let missing = || if share { "not feasible".into() } else { too_many() };
+        if other.size().is_ok_and(|n| n < other.fewest()) {
+            kinds.note(format!("{name}: below {}{each} the test can never say yes.", other.fewest()));
+        }
         let mut cells = vec![name, other.size().map_or_else(|_| missing(), |n| n.to_string())];
         if !test.approximate() {
             cells.push(other.exact().map_or("-".into(), |n| n.to_string()));
@@ -439,6 +454,14 @@ fn test(goal: &Goal, n: usize, mine: Option<usize>, plan: &Plan) -> Parts {
         percent(alpha)
     );
     let words = match plan.ends()[..] {
+        _ if n < fewest => format!(
+            "With {n} samples{} the test can never say yes, whatever the data: it needs at least {fewest} \
+             samples{} for a false rejection rate of {}%. The formula does not see this when the difference is \
+             large.",
+            if two { " from each side" } else { "" },
+            if two { " from each side" } else { "" },
+            percent(alpha)
+        ),
         [end] if share && two_sided => {
             let far = if end > p0 { "below" } else { "above" };
             format!(
@@ -489,6 +512,25 @@ mod tests {
         assert!(sheet.contains(" * With your 40 items: 87.1% (confidence reached)"), "{sheet}");
         let (_, sheet) = texts(GOALS[0], Some(1000));
         assert!(sheet.contains(" > With your 1000 samples: ±0.62"), "{sheet}");
+    }
+
+    #[test]
+    fn a_plan_whose_test_cannot_say_yes() {
+        let Goal::Test(plan) = GOALS[4] else { panic!("signed rank") };
+        let plan = Plan { sd: 2.0, delta: 5.0, ..plan };
+        let (words, sheet) = texts(Goal::Test(plan), Some(3));
+        assert!(words.starts_with("With 4 samples the test can never say yes"), "{words}");
+        assert!(words.contains("at least 5 samples"), "{words}");
+        assert!(
+            sheet.contains("Samples needed: 4") && sheet.contains("Chance to notice it: 0% (never a yes"),
+            "{sheet}"
+        );
+        assert!(sheet.contains("With your 3: 0% (never a yes") && !sheet.contains("\u{2248} 0%"), "{sheet}");
+        let wmw = Plan { test: Test::Wmw, beta: 0.2, sd: 1.0, delta: 4.0, ..plan };
+        assert!(
+            texts(Goal::Test(wmw), None).0.starts_with("With 2 samples from each side the test can never")
+        );
+        assert!(!texts(GOALS[4], None).1.contains("never"));
     }
 
     /// Every plan and side answers, also far from the usual values, and says why when it cannot.

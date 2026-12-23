@@ -677,6 +677,10 @@ program, except for one approximation (below).
   was asked for: with whole counts it goes up and down as samples are added, so a smaller size can reach it by luck.
 - **The chances of the Wilcoxon tests are approximate**, and marked "≈": those of the t-test with 16% fewer samples, the
   allowance that the Technical Guide makes.
+- **Too few samples for a Wilcoxon test.** When the difference is more than about twice the standard deviation, the
+  formulas can ask for so few samples that the test can never reject: 4 for the signed-rank test with 5% false rejection,
+  10% false acceptance and a difference of 2.5 standard deviations, when its smallest p with 4 values is 0.0625. The
+  number of the formula stays, with a chance of 0% and the fewest samples that the test needs, here 5.
 - **Plans that cannot be.** When P0 plus or minus the gray region is not between 0 and 1 there is no such share to
   notice. As ProUCL, OpenUCL does not compute that side, and plans a two-sided test for the other one (P0 = 0.3, gray
   region 0.4: 13 samples); it also says why.
