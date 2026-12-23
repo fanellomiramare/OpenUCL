@@ -128,6 +128,9 @@ fn two_samples_and_groups() {
     let f = two_sample::f_test(&X, &Y).unwrap();
     close(f.f, 1.400789177001);
     close(f.p_value, 0.6864766651782);
+    // Tarone-ware-data.xls: F below its median, so the smaller tail is the lower one (R var.test).
+    let (comp, background) = ([6.4, 10.9, 7.0, 14.3, 1.9, 10.0, 6.8], [101.5, 108.7, 105.1]);
+    close(two_sample::f_test(&comp, &background).unwrap().p_value, 0.96370473665299);
     let less = Alternative::Less;
     close(
         two_sample::wmw_test(&X.map(Observation::detect), &Y.map(Observation::detect), less).unwrap().p_value,
@@ -373,4 +376,20 @@ fn proportion_test() {
     let mixed = [Observation::detect(9.0), Observation::nondetect(5.0)];
     assert_eq!(one_sample::proportion_test(&mixed, 5.0, 0.5, two).unwrap().above, 1);
     assert!(one_sample::proportion_test(&mixed, 4.0, 0.5, two).is_err(), "<5 may be above 4");
+}
+
+/// Below the published tables (n = 5): the values of an independent simulation in NumPy, 4 million samples each.
+#[test]
+fn gamma_critical_values_with_3_and_4_observations() {
+    for (n, k_hat, a2, d) in [
+        (3, 0.5, 0.5918, 0.4248),
+        (3, 20.0, 0.5837, 0.4169),
+        (4, 0.5, 0.6807, 0.4101),
+        (4, 2.0, 0.6609, 0.3981),
+        (4, 20.0, 0.6569, 0.3943),
+    ] {
+        let gof = openucl_core::gamma::GammaGof { n, k_hat, a2: 0.0, d: 0.0 };
+        assert!((gof.a2_critical(0.05).unwrap() - a2).abs() < 0.0005, "A-D, n = {n}, k = {k_hat}");
+        assert!((gof.d_critical(0.05).unwrap() - d).abs() < 0.0005, "K-S, n = {n}, k = {k_hat}");
+    }
 }

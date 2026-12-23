@@ -97,7 +97,9 @@ fn every_treatment_as_proucl() {
         near(cells[at].plot.as_ref().unwrap().r, r, &what);
         assert_eq!(gof::phrase(cells[at].conclusion), "does not fit", "{what}");
         if focus == Focus::Gamma {
-            near(statistic(&s, treatment, focus, "A-D"), statistics[0], &what);
+            // ProUCL takes 1 - F at 620, which has few digits left (R: 9.201734 for AtLimit).
+            let a2 = statistic(&s, treatment, focus, "A-D");
+            assert!((a2 - statistics[0]).abs() < 3e-5, "{what}: {a2}");
             near(statistic(&s, treatment, focus, "K-S"), statistics[1], &what);
         } else {
             near(statistic(&s, treatment, focus, "Lilliefors"), statistics[0], &what);

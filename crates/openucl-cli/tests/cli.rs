@@ -144,9 +144,9 @@ fn a_test_rejects_when_its_p_value_says_so() {
     let input = folder.file("one.csv", "p;x;v\nA;few;\"1;2;3\"\nA;many;\"1;5;6;7;8;9;10;11;12;13;14\"\n");
     let (_, text, _) = run(&["test1", &input, "--cs", "3.5"]);
     let sign: Vec<&str> = text.lines().filter(|l| l.contains("sign (exact")).collect();
-    // 0 of 3 above: p = 1. 10 of 11: p = 12/2048.
+    // 0 of 3 above: p = 1. 10 of 11: p = 12/2048 = 0.005859375, halfway between two roundings.
     assert!(sign[0].ends_with(" 1             no"), "{}", sign[0]);
-    assert!(sign[1].ends_with(" 0.00585938    yes"), "{}", sign[1]);
+    assert!(sign[1].contains(" 0.0058593") && sign[1].ends_with(" yes"), "{}", sign[1]);
     assert!(text.contains("Form 1 (HA: mean > Cs)"));
     assert!(run(&["test1", &input, "--cs", "3.5", "--lower"]).1.contains("Form 2 (HA: mean < Cs)"));
     let test1 = |options: &[&str]| run(&[&["test1", input.as_str(), "--cs", "3.5"][..], options].concat());

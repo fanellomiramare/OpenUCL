@@ -4,7 +4,7 @@
 use crate::gamma_gof_tables::{AD001, AD005, AD010, K_COLUMNS, KS001, KS005, KS010, N_ROWS, Table};
 use crate::gof::{Conclusion, ks_distance};
 use crate::sample::{mean, sorted};
-use crate::special::{digamma, gamma_p, ln_gamma, trigamma};
+use crate::special::{digamma, gamma_p, gamma_q, ln_gamma, trigamma};
 use crate::student_t::bisect;
 use crate::{Result, err};
 
@@ -97,8 +97,11 @@ impl GammaGof {
     pub fn compute(data: &[f64]) -> Result<Self> {
         let fit = GammaMle::fit(data)?;
         let n = data.len();
-        let z: Vec<f64> = sorted(data).iter().map(|x| cdf(*x, fit.k_hat, fit.theta_hat)).collect();
-        let sum: f64 = (0..n).map(|i| (2 * i + 1) as f64 * (z[i].ln() + (1.0 - z[n - 1 - i]).ln())).sum();
+        let x: Vec<f64> = sorted(data).iter().map(|x| x / fit.theta_hat).collect();
+        let z: Vec<f64> = x.iter().map(|x| gamma_p(fit.k_hat, *x)).collect();
+        // The upper tail by itself: 1 - z has no digits left for a far outlier.
+        let upper = |i: usize| gamma_q(fit.k_hat, x[n - 1 - i]);
+        let sum: f64 = (0..n).map(|i| (2 * i + 1) as f64 * (z[i].ln() + upper(i).ln())).sum();
         let nf = n as f64;
         Ok(Self { n, k_hat: fit.k_hat, a2: (-nf - sum / nf).max(0.0), d: ks_distance(z.into_iter(), n) })
     }
@@ -128,7 +131,7 @@ fn by_level(alpha: f64, tables: [&'static Table; 3]) -> Result<&'static Table> {
     }
 }
 
-/// Bilinear in ln(k) and in `scale(n)`, clamped to the table (n 5..1000, k 0.025..50).
+/// Bilinear in ln(k) and in `scale(n)`, clamped to the table (n 3..1000, k 0.025..50).
 fn interpolate(table: &Table, n: usize, k: f64, scale: fn(f64) -> f64) -> f64 {
     let (i, u) = bracket(&N_ROWS, n as f64, scale);
     let (j, v) = bracket(&K_COLUMNS, k, f64::ln);
