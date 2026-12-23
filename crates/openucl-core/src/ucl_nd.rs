@@ -21,9 +21,9 @@ pub struct NdUcls {
     pub km_bootstrap_t: f64,
     pub km_gamma: Option<KmGamma>,
     pub km_lognormal: Option<KmLognormal>,
-    /// The uncensored UCLs on the data imputed by LROS and by GROS.
-    pub lros: Option<Ucls>,
-    pub gros: Option<Ucls>,
+    /// The uncensored UCLs on the data imputed by LROS and by GROS, or why there are none.
+    pub lros: Result<Ucls>,
+    pub gros: Result<Ucls>,
 }
 
 /// Gamma UCLs on the KM estimates (TG §4.6.2). Like ProUCL 5.2's output they use the
@@ -95,8 +95,8 @@ impl NdUcls {
             km_bootstrap_t: km.mean - ordered(&sorted(&pivots), alpha) * km.se,
             km_gamma: km_gamma(&km, n, alpha),
             km_lognormal: km_lognormal(observations, cc),
-            lros: Ros::lognormal(observations).and_then(|r| Ucls::compute(&r.data, cc, bootstrap)).ok(),
-            gros: Ros::gamma(observations).and_then(|r| Ucls::compute(&r.data, cc, bootstrap)).ok(),
+            lros: Ros::lognormal(observations).and_then(|r| Ucls::compute(&r.data, cc, bootstrap)),
+            gros: Ros::gamma(observations).and_then(|r| Ucls::compute(&r.data, cc, bootstrap)),
         })
     }
 }

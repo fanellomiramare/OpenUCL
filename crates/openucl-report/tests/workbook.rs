@@ -331,3 +331,16 @@ fn no_suggestion_leaves_no_empty_brackets() {
     let text = ucl_text("1 1 1 1 1 1 1 1 90");
     assert!(text.contains("Suggested 95% UCL: none\n"), "{text}");
 }
+
+#[test]
+fn a_ucl_sheet_says_why_a_nondetect_method_is_missing() {
+    let text = ucl_text("0 1 2 3 <1 5 4 6 <2 7 8 3");
+    for why in [
+        "KM H-UCL not applicable: a value or a detection limit is zero or less.",
+        "LROS not available: Lognormal ROS requires strictly positive detected observations.",
+        "GROS not available: Gamma fit requires strictly positive observations.",
+    ] {
+        assert!(text.contains(why), "{text}");
+    }
+    assert!(!ucl_text("1 2 3 <1 5 4 6 <2 7 8 3").contains("not available"));
+}

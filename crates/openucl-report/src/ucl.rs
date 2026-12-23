@@ -290,6 +290,17 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
         nondetect_rows(u, n, cc, &mut |family, method, name, value, reference| {
             add(section, family, method, name, value, reference)
         });
+        if focus.shows(GAMMA) && u.km_gamma.is_none() {
+            section.note("KM gamma not applicable: the Kaplan-Meier mean and sd must be above zero.");
+        }
+        if focus.shows(LOGNORMAL) && s.observations.iter().any(|o| o.value <= 0.0) {
+            section.note("KM H-UCL not applicable: a value or a detection limit is zero or less.");
+        }
+        for (family, name, ucls) in [(LOGNORMAL, "LROS", &u.lros), (GAMMA, "GROS", &u.gros)] {
+            if let Some(e) = ucls.as_ref().err().filter(|_| focus.shows(family)) {
+                section.note(format!("{name} not available: {e}"));
+            }
+        }
         if focus == Focus::All {
             section.note(
                 "decision logic with NDs (TG Appendix C): normal detects -> KM (t); gamma -> KM/GROS \
@@ -494,12 +505,12 @@ fn nondetect_rows(u: &NdUcls, n: usize, cc: f64, row: AddUcl) {
         let reference = format!("TG eq. 2-36 on KM of ln(x): mean {mean}, sd {sd}, H exact {h}");
         row(LOGNORMAL, Some(Method::KmHUcl), "KM H-UCL", l.h_ucl, &reference);
     }
-    if let Some(l) = &u.lros {
+    if let Ok(l) = &u.lros {
         row(LOGNORMAL, None, "LROS (t)", l.student_t, "t-UCL on LROS-imputed data set");
         let reference = "percentile bootstrap on LROS data";
         row(LOGNORMAL, None, "LROS percentile bootstrap", l.percentile_bootstrap, reference);
     }
-    if let Some(g) = &u.gros {
+    if let Ok(g) = &u.gros {
         row(GAMMA, None, "GROS (t)", g.student_t, "t-UCL on GROS-imputed data set");
         if let Some(limits) = g.gamma.map(|g| g.limits) {
             let reference = "TG eq. 2-34 on GROS data (use when n>=50)";

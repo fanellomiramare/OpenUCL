@@ -111,7 +111,7 @@ impl Candidates<'_> {
     fn value(&self, method: Method) -> Option<f64> {
         let gamma = |u: Option<&Ucls>| u.and_then(|u| u.gamma).map(|g| g.limits);
         let km_gamma = self.nd.and_then(|u| u.km_gamma).map(|g| g.limits);
-        let gros = gamma(self.nd.and_then(|u| u.gros.as_ref()));
+        let gros = gamma(self.nd.and_then(|u| u.gros.as_ref().ok()));
         let value = match method {
             Method::StudentT => return self.full.map(|u| u.student_t).filter(|v| v.is_finite()),
             Method::KmT => return self.nd.map(|u| u.km_t).filter(|v| v.is_finite()),

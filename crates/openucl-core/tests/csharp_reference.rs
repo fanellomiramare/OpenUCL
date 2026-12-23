@@ -113,8 +113,8 @@ fn compute(cc: f64, observations: &[Observation]) -> ([String; 3], Vec<Option<f6
     v.push(g.and_then(|g| g.limits.adjusted).map(|a| a.ucl));
     let l = nd.as_ref().and_then(|u| u.km_lognormal);
     v.extend([l.map(|l| l.mean_log), l.map(|l| l.sd_log), l.map(|l| l.h), l.map(|l| l.h_ucl)]);
-    let lros = nd.as_ref().and_then(|u| u.lros.as_ref());
-    let gros = nd.as_ref().and_then(|u| u.gros.as_ref());
+    let lros = nd.as_ref().and_then(|u| u.lros.as_ref().ok());
+    let gros = nd.as_ref().and_then(|u| u.gros.as_ref().ok());
     v.extend([lros.map(|u| u.student_t), lros.map(|u| u.percentile_bootstrap), gros.map(|u| u.student_t)]);
     v.extend(gamma_columns(gros.and_then(|u| u.gamma)));
     let positive = observations.iter().all(|o| o.nondetect || o.value > 0.0);
