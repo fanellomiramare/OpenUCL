@@ -9,12 +9,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::*;
+use openucl_core::Observation;
 use openucl_core::btv::BtvOptions;
 use openucl_core::ucl::Bootstrap;
 use openucl_data::{Clock, Imputed, Model, Reading, Selection, Series, Table};
 use openucl_report::graph::{Kind, MOST_PANELS, Nondetects};
 use openucl_report::hypothesis::{self, Sample, TestOptions};
 use openucl_report::parallel::in_parallel;
+use openucl_report::sheet::Tone;
 use openucl_report::ucl::{self, UclOptions};
 use openucl_report::{Focus, Pick, Report, Source, btv, gof, outliers, stats, trend};
 
@@ -75,6 +77,27 @@ pub enum Work {
     /// The groups of one variable, for ANOVA and the graphs.
     Groups(Vec<Series>),
     Pair(Sample, Sample),
+}
+
+impl Work {
+    fn values(&self) -> usize {
+        match self {
+            Work::One(s) => s.observations.len(),
+            Work::Groups(groups) => groups.iter().map(|s| s.observations.len()).sum(),
+            Work::Pair(a, b) => a.observations.len() + b.observations.len(),
+        }
+    }
+
+    /// Turns the nondetects into detects, and says how many they were.
+    fn count_as_detected(&mut self) -> usize {
+        let samples: Vec<&mut Vec<Observation>> = match self {
+            Work::One(s) => vec![&mut s.observations],
+            Work::Groups(groups) => groups.iter_mut().map(|s| &mut s.observations).collect(),
+            Work::Pair(a, b) => vec![&mut a.observations, &mut b.observations],
+        };
+        let marked = samples.into_iter().flatten().filter(|o| o.nondetect);
+        marked.map(|o| o.nondetect = false).count()
+    }
 }
 
 /// The two samples of a two-sample test.
@@ -504,7 +527,7 @@ impl Analysis {
 
     fn report(self, work: &Work, source: &Source, focus: Focus) -> Result<Report, String> {
         match (self, work) {
-            (Analysis::Ucl(o), Work::One(s)) => ucl::report(s, source, o, focus),
+            (Analysis::Ucl(o), Work::One(s)) => ucl::report(s, source, o, focus).map(count_suggestions),
             (Analysis::Btv(o), Work::One(s)) => btv::report(s, source, o, focus),
             (Analysis::Stats { log }, Work::One(s)) => stats::report(s, source, log),
             (Analysis::Gof { alpha, .. }, Work::One(s)) => gof::report(s, source, alpha),
@@ -527,6 +550,48 @@ impl Analysis {
     }
 }
 
+/// The summary has room for one suggested UCL: it says when there are two, or none.
+fn count_suggestions(mut report: Report) -> Report {
+    let count = report.sheet.sections.iter().find(|s| s.name == "recommendation").map_or(1, |s| s.rows.len());
+    let method = ucl::HEADER.iter().position(|h| *h == "recommended_method").expect("a column of the header");
+    if report.cells[method].is_empty() {
+        report.cells[method] = NO_SUGGESTION.into();
+        report.warnings.push("no suggested UCL: the sheet says why".into());
+    } else if count > 1 {
+        report.cells[method] += &format!(" · {count} suggestions");
+    }
+    report
+}
+
+pub const NO_SUGGESTION: &str = "none, see sheet";
+
+/// The user asked to count the nondetects as detected: the sheet and the saved files say so.
+fn warn_ignored(report: &mut Report, ignored: usize, values: usize) {
+    if ignored == 0 {
+        return;
+    }
+    let (are, were) =
+        if ignored == 1 { ("is marked as a nondetect", "was") } else { ("are marked as nondetects", "were") };
+    let mut warning = format!(
+        "{ignored} of the {values} values {are} in the data, and {were} used here as detected. To use the \
+         marks, choose \"{USE_THEM}\" in the dialog."
+    );
+    if let Some(other) = &report.sheet.warning {
+        warning += &format!(" {other}");
+    }
+    report.sheet.warning = Some(warning);
+    if let Some(fact) = report.sheet.key.iter_mut().find(|fact| fact.label == "Values") {
+        let marked = format!("{ignored} marked ND, used as detected");
+        fact.detail = match fact.detail.strip_prefix("all detected") {
+            Some(rest) => marked + rest,
+            None => format!("{}; {marked}", fact.detail),
+        };
+        fact.tone = Tone::Failed;
+    }
+}
+
+const USE_THEM: &str = "Use them, as marked in the data";
+
 pub struct Variable {
     pub name: String,
     /// Cells with a number, or a "<0.5".
@@ -544,6 +609,11 @@ pub struct Variable {
 impl Variable {
     fn has_nondetects(&self) -> bool {
         self.below > 0 || self.flagged.is_some()
+    }
+
+    /// How many values are marked as nondetects.
+    fn marked(&self) -> usize {
+        self.below + self.flagged.as_ref().map_or(0, |(_, count)| *count)
     }
 
     /// The nondetects and what marks them, in words; None without any.
@@ -808,6 +878,22 @@ fn group_columns(table: &Table) -> Vec<GroupColumn> {
     found
 }
 
+/// Whether the times repeat, and less within the groups of a column of names.
+fn told_apart(table: &Table, time: &str, groups: &[GroupColumn]) -> bool {
+    let Ok(time) = table.column_index(time) else { return false };
+    let rows: Vec<usize> = (0..table.rows.len()).filter(|row| !table.text(*row, time).is_empty()).collect();
+    let distinct = |by: Option<usize>| {
+        let key = |row: &usize| (table.text(*row, time), by.map(|column| table.group_of(*row, column)));
+        rows.iter().map(key).collect::<HashSet<_>>().len()
+    };
+    let alone = distinct(None);
+    // A name of its own for every row is a sample number, not a well.
+    let names =
+        groups.iter().filter(|g| !g.numeric && g.name != table.columns[time] && 2 * g.groups <= rows.len());
+    alone < rows.len()
+        && names.filter_map(|g| table.column_index(&g.name).ok()).any(|column| distinct(Some(column)) > alone)
+}
+
 /// What the user chose; checked, so the computation can start.
 pub struct Choices {
     /// The rows are series: `variables` are parameters and the groups are points.
@@ -864,6 +950,8 @@ pub struct ModuleDialog {
     /// Trend: the columns that can be the times, numbers or dates, and the one chosen.
     times: Vec<String>,
     time: Option<usize>,
+    /// For each of `times`: whether a column of names tells apart its repeated values.
+    repeated: Vec<bool>,
     /// Trend: the first event and the step, as written.
     events: [String; 2],
     /// D_ columns not used, and why.
@@ -945,6 +1033,15 @@ fn half(ui: &Ui) -> f32 {
     ((ui.available_width() - 34.0) / 2.0).clamp(150.0, 280.0)
 }
 
+/// Something to look at before computing.
+fn caution(ui: &mut Ui, text: &str) {
+    ui.add_space(4.0);
+    Frame::new().fill(crate::pale_amber(ui)).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.add(Label::new(RichText::new(text).color(crate::amber(ui))).wrap());
+    });
+}
+
 /// Accepts a decimal comma as well as a point.
 pub fn number(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
@@ -979,6 +1076,7 @@ impl ModuleDialog {
             true => table.columns.iter().enumerate().filter(is_time).map(|(_, name)| name.clone()).collect(),
             false => Vec::new(),
         };
+        let repeated = times.iter().map(|time| told_apart(table, time, &groups)).collect();
         let ros = match analysis {
             Analysis::Ros(model) => {
                 variables.retain(|v| v.below > 0 || v.flagged.as_ref().is_some_and(|(_, n)| *n > 0));
@@ -1011,6 +1109,7 @@ impl ModuleDialog {
             two: TwoSamples { column: packed.then_some(0), ..TwoSamples::default() },
             times,
             time: None,
+            repeated,
             events: ["1".into(), "1".into()],
             unused_flags: if packed { Vec::new() } else { table.unused_flags() },
             ros,
@@ -1139,6 +1238,40 @@ impl ModuleDialog {
     pub fn ignores_nondetects(&self) -> bool {
         let mut chosen = self.variables.iter().zip(&self.chosen).filter(|(_, on)| **on);
         !self.use_nondetects && chosen.any(|(v, _)| v.has_nondetects())
+    }
+
+    /// The chosen variables have nondetects, and the user counts them as detected.
+    fn ignored_note(&self) -> Option<String> {
+        let chosen: Vec<&Variable> = match self.analysis.is_two_sample() {
+            true => self.two_variables(),
+            false => self.variables.iter().zip(&self.chosen).filter(|(_, on)| **on).map(|(v, _)| v).collect(),
+        };
+        let marked: usize = chosen.iter().map(|v| v.marked()).sum();
+        if self.use_nondetects || marked == 0 {
+            return None;
+        }
+        let values: usize = chosen.iter().map(|v| v.values).sum();
+        let of = match chosen[..] {
+            [one] => one.name.clone(),
+            _ => format!("the {} chosen {}s", chosen.len(), self.what()),
+        };
+        let marked = match marked {
+            1 => format!("1 of the {values} values of {of} is marked as a nondetect."),
+            n => format!("{n} of the {values} values of {of} are marked as nondetects."),
+        };
+        let effect = match self.analysis.is_anova() {
+            true => "Ignoring them can change the answer.",
+            false => "Computed this way, each one counts as detected at its detection limit.",
+        };
+        Some(format!("{marked} {effect} To use the marks, choose \"{USE_THEM}\"."))
+    }
+
+    /// The same dates more than once, and a column of names that would tell them apart.
+    fn mixed_note(&self) -> Option<&'static str> {
+        (self.group.is_none() && self.time.is_some_and(|t| self.repeated[t])).then_some(
+            "The same dates appear more than once. If the data come from several wells, choose the well \
+             column in \"Split by group\": together, their trends mix.",
+        )
     }
 
     fn check(&mut self) -> Option<Choices> {
@@ -1463,7 +1596,8 @@ impl ModuleDialog {
             let selected = self.chosen.iter().filter(|c| **c).count();
             let hidden = selected - on;
             let mut count = if query.is_empty() {
-                format!("{} {}s · {selected} selected", self.variables.len(), self.what())
+                let n = self.variables.len();
+                format!("{n} {}{} · {selected} selected", self.what(), plural(n))
             } else {
                 format!("{} of {} shown · {selected} selected", shown.len(), self.variables.len())
             };
@@ -1567,11 +1701,7 @@ impl ModuleDialog {
                 ui.vertical(|ui| {
                     ui.weak("Nondetects");
                     let text = |on: bool| {
-                        if on {
-                            "Use them, as marked in the data"
-                        } else {
-                            "Ignore them: every value is detected"
-                        }
+                        if on { USE_THEM } else { "Ignore them: every value is detected" }
                     };
                     ComboBox::from_id_salt("nondetects")
                         .width(half(ui))
@@ -1580,12 +1710,15 @@ impl ModuleDialog {
                             ui.selectable_value(&mut self.use_nondetects, true, text(true));
                             ui.selectable_value(&mut self.use_nondetects, false, text(false));
                         });
-                    if !self.use_nondetects && self.variables.iter().any(|v| v.below > 0) {
-                        ui.weak("A value written <0.5 counts as 0.5, detected.");
-                    }
                 });
             }
         });
+        if let Some(text) = self.ignored_note().filter(|_| !ros) {
+            caution(ui, &text);
+        }
+        if let Some(text) = self.mixed_note() {
+            caution(ui, text);
+        }
 
         if self.analysis.is_trend() {
             self.times_step(ui);
@@ -1725,8 +1858,17 @@ pub fn field(ui: &mut Ui, spec: &Field, text: &mut String, problem_text: &mut Op
 }
 
 /// What to compute, one item per result in the order of the index (variable by variable, then
-/// group): a series, the groups of a variable (ANOVA) or a pair of samples (two-sample tests).
-pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, String> {
+/// group): a series, the groups of a variable (ANOVA) or a pair of samples (two-sample tests). The
+/// number is that of the nondetects counted as detected, as the user asked.
+pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work, usize)>, String> {
+    let ignore = |(name, mut work): (String, Work)| {
+        let ignored = if choices.use_nondetects { 0 } else { work.count_as_detected() };
+        (name, work, ignored)
+    };
+    Ok(marked_series(table, choices)?.into_iter().map(ignore).collect())
+}
+
+fn marked_series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, String> {
     let rows: Vec<Series> = match choices.packed {
         true => table.packed_rows().into_iter().filter_map(|(_, s)| s.ok()).collect(),
         false => Vec::new(),
@@ -1736,7 +1878,7 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
         if by_point { own.collect() } else { pooled(own, "").into_iter().collect::<Vec<_>>() }
     };
     let read = |variable: &str, group: Option<String>| {
-        let status = choices.use_nondetects.then(|| table.status_column(variable)).flatten();
+        let status = table.status_column(variable);
         let selection = |group| Selection {
             value_columns: vec![variable.to_string()],
             group_column: group,
@@ -1748,10 +1890,6 @@ pub fn series(table: &Table, choices: &Choices) -> Result<Vec<(String, Work)>, S
             true => read_packed(variable, group.is_some()),
             false => table.series(&selection(group)).map_err(|e| e.0)?,
         };
-        if !choices.use_nondetects {
-            // The values written "<0.5" too, as the ones of the D_ columns.
-            series.iter_mut().flat_map(|s| &mut s.observations).for_each(|o| o.nondetect = false);
-        }
         let (start, step) = choices.events;
         for s in series.iter_mut().filter(|s| s.clock == Clock::Events) {
             s.times.iter_mut().for_each(|t| *t = start + (*t - 1.0) * step);
@@ -1832,7 +1970,7 @@ pub struct Job {
 /// Starts computing; the window gets the results, or None when cancelled.
 pub fn start(
     name: String,
-    series: Vec<(String, Work)>,
+    series: Vec<(String, Work, usize)>,
     source: Source,
     choices: &Choices,
     digits: usize,
@@ -1852,7 +1990,7 @@ pub fn start(
     info.extend(analysis.info());
     info.push(("nondetects", nondetects.to_string()));
     if analysis.is_trend() {
-        let clock = series.iter().find_map(|(_, work)| match work {
+        let clock = series.iter().find_map(|(_, work, _)| match work {
             Work::One(s) => Some(s.clock),
             _ => None,
         });
@@ -1875,10 +2013,13 @@ pub fn start(
     let (progress, stop) = (done.clone(), cancel.clone());
     std::thread::spawn(move || {
         openucl_report::set_digits(digits);
-        let compute = |(name, s): &(String, Work)| {
+        let compute = |(name, s, ignored): &(String, Work, usize)| {
             // A fault in one series is reported there; the others still get their result.
-            let outcome = catch_unwind(AssertUnwindSafe(|| analysis.report(s, &source, focus)))
+            let mut outcome = catch_unwind(AssertUnwindSafe(|| analysis.report(s, &source, focus)))
                 .unwrap_or_else(|_| Err("internal error while computing: please report it".into()));
+            if let Ok(report) = &mut outcome {
+                warn_ignored(report, *ignored, s.values());
+            }
             let identification = match s {
                 Work::One(s) => openucl_report::identification(s),
                 Work::Groups(_) | Work::Pair(..) => vec![name.clone()],
@@ -2021,7 +2162,7 @@ mod tests {
             let data = table();
             let one = data.series(&Selection { value_columns: vec!["Zn".into()], ..Default::default() });
             let one = one.unwrap().remove(0);
-            let series = (0..count).map(|i| (format!("MW-{i}"), Work::One(one.clone()))).collect();
+            let series = (0..count).map(|i| (format!("MW-{i}"), Work::One(one.clone()), 0)).collect();
             let source = Source::of_bytes("a.csv".into(), b"");
             start("UCL".into(), series, source, &choices, 6, None, Context::default())
         };
@@ -2051,7 +2192,7 @@ mod tests {
             samples: None,
         };
         let series = series(&table(), &choices).unwrap();
-        let names: Vec<&str> = series.iter().map(|(n, _)| n.as_str()).collect();
+        let names: Vec<&str> = series.iter().map(|(n, ..)| n.as_str()).collect();
         assert_eq!(names, ["Zn · A", "Zn · B", "Cu · A", "Cu · B"]);
         let nondetects = |w: &Work| match w {
             Work::One(s) => s.observations.iter().filter(|o| o.nondetect).count(),
@@ -2095,6 +2236,54 @@ mod tests {
         assert_eq!(count(&choices), (9, 5));
         choices.use_nondetects = false;
         assert_eq!(count(&choices), (9, 0));
+        let (_, work, ignored) = &series(&table, &choices).unwrap()[0];
+        assert_eq!(*ignored, 5);
+        let source = Source::of_bytes("a.csv".into(), b"");
+        let mut report = choices.analysis.report(work, &source, Focus::All).unwrap();
+        warn_ignored(&mut report, *ignored, 9);
+        let text = report.sheet.render_text();
+        assert!(text.contains("Values: 9 (5 marked ND, used as detected"), "{text}");
+        assert!(text.contains("warning: 5 of the 9 values are marked as nondetects in the data"), "{text}");
+    }
+
+    #[test]
+    fn the_dialog_warns_of_ignored_nondetects_and_of_wells_together() {
+        let table = table();
+        let mut dialog = ModuleDialog::new(
+            0,
+            "a.csv",
+            &table,
+            false,
+            false,
+            Analysis::Ucl(UclOptions::default()),
+            Focus::All,
+        );
+        assert_eq!(dialog.ignored_note(), None, "nothing chosen yet");
+        dialog.chosen[0] = true;
+        assert!(
+            dialog.ignored_note().unwrap().starts_with("3 of the 11 values of Zn are marked as nondetects.")
+        );
+        dialog.use_nondetects = true;
+        assert_eq!(dialog.ignored_note(), None);
+
+        let wells = |names: [&str; 4]| {
+            let dates = ["2024-01-15", "2024-04-15"].iter().cycle();
+            let row = |(well, date): (&str, &&str)| {
+                vec![Cell::Text(well.into()), Cell::Text(date.to_string()), Cell::Number(1.0)]
+            };
+            Table {
+                columns: vec!["Well".into(), "Date".into(), "TCE".into()],
+                rows: names.into_iter().zip(dates).map(row).collect(),
+                short_rows: vec![],
+            }
+        };
+        let repeated = |names| {
+            let table = wells(names);
+            told_apart(&table, "Date", &group_columns(&table))
+        };
+        assert!(repeated(["A", "A", "B", "B"]));
+        assert!(!repeated(["A", "A", "A", "A"]), "duplicates of one well");
+        assert!(!repeated(["1a", "2a", "3a", "4a"]), "sample numbers");
     }
 
     #[test]

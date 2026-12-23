@@ -625,6 +625,16 @@ Examples and a full comparison: [Graphs](graphs.md).
   reservation once the nondetects are imputed by the lognormal itself.
 - **Normal ROS can impute zero or negative values.** The gamma and the lognormal are then "not defined".
 
+### Warnings before and after a computation
+
+The defaults and the numbers are ProUCL's; what OpenUCL adds is a warning, in the dialog and, for the nondetects, on
+the sheet and in the files saved from it:
+
+- **Nondetects counted as detected.** "Full (w/o NDs)" and ANOVA ignore the marks of the data, as in ProUCL. The dialog and
+  the sheet say how many values this concerns.
+- **Wells taken together in a trend.** The dialog says when the same dates appear more than once, no group is chosen and a
+  column of names would tell them apart.
+
 ### Differences in the hypothesis tests
 
 ![The question of a t-test in the window](images/window-test.png)

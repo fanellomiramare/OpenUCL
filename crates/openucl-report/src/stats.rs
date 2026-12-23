@@ -12,8 +12,10 @@ use crate::{
 };
 
 #[rustfmt::skip]
-pub const HEADER: [&str; 12] =
-    ["point", "parameter", "n", "nd", "nd_pct", "min", "max", "median", "mean", "sd", "km_mean", "km_sd"];
+pub const HEADER: [&str; 12] = [
+    "point", "parameter", "n", "nd", "nd_pct", "min (detects)", "max (detects)", "median (detects)",
+    "mean (detects)", "sd (detects)", "km_mean", "km_sd",
+];
 
 const PERCENTILES: [(f64, &str); 9] = [
     (0.10, "10%"),

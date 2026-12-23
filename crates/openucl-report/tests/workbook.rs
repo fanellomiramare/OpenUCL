@@ -349,7 +349,7 @@ fn a_ucl_sheet_says_why_a_nondetect_method_is_missing() {
 #[test]
 fn a_test_that_cannot_be_done_is_not_a_failed_test() {
     let text = ucl_text("0 1 2 3 <1 5 4 6 <2 7 8 3");
-    assert!(text.contains("normal fits, gamma not applicable, lognormal not applicable"), "{text}");
+    assert!(text.contains("normal fits (0.01), gamma not applicable, lognormal not applicable"), "{text}");
     assert!(text.contains("gamma at 0.05 not applicable, lognormal at 0.10 not applicable"), "{text}");
 }
 

@@ -237,6 +237,12 @@ pub fn report(s: &Series, source: &Source, options: UclOptions, focus: Focus) ->
     match focus {
         Focus::All | Focus::Nonparametric => {
             let [normal, gamma, lognormal] = verdicts("fits");
+            // Not the levels of the table below, where the same test may fail.
+            let at = |verdict: &str, level| match verdict {
+                "not applicable" => verdict.to_string(),
+                _ => format!("{verdict} ({level})"),
+            };
+            let (normal, gamma, lognormal) = (at(normal, "0.01"), at(gamma, "0.05"), at(lognormal, "0.10"));
             let fits = format!("normal {normal}, gamma {gamma}, lognormal {lognormal}");
             key.push(fact("Distribution of the detects", choice.branch.label().into(), fits, Tone::Plain));
         }

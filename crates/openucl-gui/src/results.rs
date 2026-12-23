@@ -294,6 +294,7 @@ pub fn summary(
                                 text = text.color(blue(ui)).strong();
                             }
                             text = match shown {
+                                crate::analysis::NO_SUGGESTION => text.color(amber(ui)),
                                 "increasing" => RichText::new("▲ increasing").color(red(ui)),
                                 "decreasing" => RichText::new("▼ decreasing").color(green(ui)),
                                 "fits" => text.color(green(ui)),
