@@ -207,7 +207,10 @@ fn limits_and_tests_match_the_csharp_engine() {
                     ties += 1;
                     continue;
                 }
-                _ => 1e-9,
+                // The error of its digamma, 3e-7.
+                ("btv" | "ndbtv", "gamma_pct") => 1e-5,
+                // Its log-gamma had 10 digits, and the noncentral t adds up many.
+                _ => 2e-9,
             };
             compared += 1;
             let w = worst.entry(format!("{kind}.{name}")).or_default();

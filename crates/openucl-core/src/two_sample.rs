@@ -52,7 +52,10 @@ pub fn f_test(sample1: &[f64], sample2: &[f64]) -> Result<FTest> {
         return err("The F test requires nonzero sample variances.");
     }
     let (f, df1, df2) = if v1 >= v2 { (v1 / v2, n1 - 1.0, n2 - 1.0) } else { (v2 / v1, n2 - 1.0, n1 - 1.0) };
-    Ok(FTest { f, df1, df2, p_value: (2.0 * f_upper_tail(f, df1, df2)).min(1.0) })
+    // With close variances and different sizes F can lie below its median: then the smaller tail
+    // is the lower one.
+    let upper = f_upper_tail(f, df1, df2);
+    Ok(FTest { f, df1, df2, p_value: 2.0 * upper.min(1.0 - upper) })
 }
 
 /// P(F > f) with (df1, df2) degrees of freedom.

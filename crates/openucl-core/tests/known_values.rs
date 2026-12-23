@@ -128,6 +128,9 @@ fn two_samples_and_groups() {
     let f = two_sample::f_test(&X, &Y).unwrap();
     close(f.f, 1.400789177001);
     close(f.p_value, 0.6864766651782);
+    // Tarone-ware-data.xls: F below its median, so the smaller tail is the lower one (R var.test).
+    let (comp, background) = ([6.4, 10.9, 7.0, 14.3, 1.9, 10.0, 6.8], [101.5, 108.7, 105.1]);
+    close(two_sample::f_test(&comp, &background).unwrap().p_value, 0.96370473665299);
     let less = Alternative::Less;
     close(
         two_sample::wmw_test(&X.map(Observation::detect), &Y.map(Observation::detect), less).unwrap().p_value,

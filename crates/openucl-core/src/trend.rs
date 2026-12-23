@@ -9,7 +9,7 @@ use crate::{Result, err, normal, student_t};
 pub struct MannKendall {
     /// S: pairs in time order that rise, less those that fall; pairs at the same time count 0.
     pub s: f64,
-    /// Standard deviation of S, corrected for tied values.
+    /// Standard deviation of S, corrected for tied values and repeated times (Kendall 1970).
     pub sd: f64,
     /// Continuity-corrected standardized S.
     pub z: f64,
@@ -98,12 +98,19 @@ impl MannKendall {
         let sign = |a: f64, b: f64| f64::from(b > a) - f64::from(b < a);
         // The sign of the value change in the direction of time.
         let s: f64 = pairs().map(|(i, j)| sign(x[i], x[j]) * sign(t[i], t[j])).sum();
-        let ties: f64 = sorted(x)
-            .chunk_by(|a, b| a == b)
-            .map(|g| g.len() as f64)
-            .map(|k| k * (k - 1.0) * (2.0 * k + 5.0))
-            .sum();
-        let sd = ((n * (n - 1.0) * (2.0 * n + 5.0) - ties) / 18.0).sqrt();
+        // Over the groups of k equal values, the sums that the variance needs.
+        let ties = |v: &[f64]| {
+            sorted(v).chunk_by(|a, b| a == b).map(|g| g.len() as f64).fold([0.0; 3], |[a, b, c], k| {
+                let pairs = k * (k - 1.0);
+                [a + pairs * (2.0 * k + 5.0), b + pairs * (k - 2.0), c + pairs]
+            })
+        };
+        let ([x1, x2, x3], [t1, t2, t3]) = (ties(x), ties(t));
+        let pairs = n * (n - 1.0);
+        let sd = ((pairs * (2.0 * n + 5.0) - x1 - t1) / 18.0
+            + x2 * t2 / (9.0 * pairs * (n - 2.0))
+            + x3 * t3 / (2.0 * pairs))
+            .sqrt();
         let z = if s == 0.0 { 0.0 } else { (s - s.signum()) / sd };
         let repeated = |v: &[f64]| sorted(v).windows(2).any(|w| w[0] == w[1]);
         let exact = (x.len() < 23 && !repeated(x) && !repeated(t)).then(|| at_least(x.len(), s.abs()));
@@ -270,7 +277,8 @@ mod tests {
         let t = Trend::compute(&DAYS, &MW28, 0.05).unwrap();
         // ProUCL prints -133 (error 18 of the register): the pairs at the same time count 0.
         assert_eq!(t.mann_kendall.s, -136.0);
-        close(t.mann_kendall.sd, 26.400758);
+        // With the three repeated times in the variance, which ProUCL leaves out (26.400758).
+        close(t.mann_kendall.sd, 26.343880);
         // R lm, as ProUCL's OLS Regression (S1).
         close(t.regression.slope, -1.637236);
         close(t.regression.intercept, 2163.7246);

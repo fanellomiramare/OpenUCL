@@ -1,4 +1,4 @@
-//! Special functions behind the distributions. Lanczos log-gamma; regularized
+//! Special functions behind the distributions. Log-gamma; regularized
 //! incomplete gamma by series and modified Lentz continued fraction (TG §2.2.2.2
 //! cites AS 239, Shea 1988); digamma and trigamma of Choi and Wette (1969), used
 //! for the gamma MLE (TG eq. 2-23..2-26). Arguments outside the domain give NaN.
@@ -9,24 +9,21 @@ fn away_from_zero(v: f64) -> f64 {
     if v.abs() < TINY { TINY } else { v }
 }
 
-/// ln Γ(x), x > 0 (Lanczos).
+/// From here the asymptotic series below reach the last digits of f64.
+const FAR: f64 = 15.0;
+
+/// ln Γ(x), x > 0: Stirling's series, reached by recurrence.
 pub fn ln_gamma(x: f64) -> f64 {
-    const COEFFICIENTS: [f64; 6] = [
-        76.18009172947146,
-        -86.50532032941677,
-        24.01409824083091,
-        -1.231739572450155,
-        0.1208650973866179e-2,
-        -0.5395239384953e-5,
-    ];
-    let tmp = x + 5.5 - (x + 0.5) * (x + 5.5).ln();
-    let mut series = 1.000000000190015;
-    let mut y = x;
-    for c in COEFFICIENTS {
+    let (mut product, mut y) = (1.0, x);
+    while y < FAR {
+        product *= y;
         y += 1.0;
-        series += c / y;
     }
-    -tmp + (2.5066282746310005 * series / x).ln()
+    let y2 = y * y;
+    let series = (1.0 / 12.0
+        - (1.0 / 360.0 - (1.0 / 1260.0 - (1.0 / 1680.0 - 1.0 / (1188.0 * y2)) / y2) / y2) / y2)
+        / y;
+    (y - 0.5) * y.ln() - y + 0.5 * std::f64::consts::TAU.ln() + series - product.ln()
 }
 
 /// Regularized lower incomplete gamma P(a, x), a > 0, x >= 0.
@@ -83,18 +80,18 @@ fn gamma_q_fraction(a: f64, x: f64) -> f64 {
     (-x + a * x.ln() - ln_gamma(a)).exp() * h
 }
 
-/// Digamma Ψ(k), k > 0 (TG eq. 2-23/2-25).
+/// Digamma Ψ(k), k > 0 (TG eq. 2-23/2-25, with one term more).
 pub fn digamma(k: f64) -> f64 {
     if k.is_nan() || k <= 0.0 {
         return f64::NAN;
     }
-    if k < 8.0 {
+    if k < FAR {
         // Recurrence from the asymptotic region: Ψ(k) = Ψ(k+m) - Σ 1/(k+j).
-        let m = (8.0 - k).ceil();
+        let m = (FAR - k).ceil();
         return (0..m as u32).rev().fold(digamma(k + m), |psi, j| psi - 1.0 / (k + j as f64));
     }
     let k2 = k * k;
-    k.ln() - (1.0 + (1.0 - (1.0 / 10.0 - 1.0 / k2) / k2) / (6.0 * k)) / (2.0 * k)
+    k.ln() - (1.0 + (1.0 - (1.0 / 10.0 - (1.0 / 21.0 - 1.0 / (20.0 * k2)) / k2) / k2) / (6.0 * k)) / (2.0 * k)
 }
 
 /// Trigamma Ψ′(k), k > 0 (TG eq. 2-24/2-26).
@@ -102,15 +99,15 @@ pub fn trigamma(k: f64) -> f64 {
     if k.is_nan() || k <= 0.0 {
         return f64::NAN;
     }
-    if k < 8.0 {
-        let m = (8.0 - k).ceil();
+    if k < FAR {
+        let m = (FAR - k).ceil();
         return (0..m as u32).rev().fold(trigamma(k + m), |tri, j| {
             let kj = k + j as f64;
             tri + 1.0 / (kj * kj)
         });
     }
     let k2 = k * k;
-    (1.0 + (1.0 + (1.0 - (1.0 / 5.0 - 1.0 / (7.0 * k2)) / k2) / (3.0 * k)) / (2.0 * k)) / k
+    (1.0 + (1.0 + (1.0 - (1.0 / 5.0 - (1.0 / 7.0 - 1.0 / (5.0 * k2)) / k2) / k2) / (3.0 * k)) / (2.0 * k)) / k
 }
 
 /// Complementary error function: erfc(x) = Q(1/2, x²).
@@ -156,4 +153,26 @@ fn beta_fraction(x: f64, a: f64, b: f64) -> f64 {
         }
     }
     h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Closed forms, and R at the shapes where the series takes over.
+    #[test]
+    fn gamma_functions_to_the_last_digits() {
+        let pi = std::f64::consts::PI;
+        for (found, exact) in [
+            (digamma(0.5), -1.9635100260214235),
+            (digamma(8.3), 2.0548066370078493),
+            (trigamma(1.0), pi * pi / 6.0),
+            (ln_gamma(0.5), pi.sqrt().ln()),
+            (ln_gamma(11.0), 3628800f64.ln()),
+            (ln_gamma(150.5), 602.5139548705853),
+        ] {
+            assert!((found / exact - 1.0).abs() < 1e-13, "{found} != {exact}");
+        }
+        assert!(ln_gamma(1.0).abs() < 1e-14 && ln_gamma(2.0).abs() < 1e-14);
+    }
 }
