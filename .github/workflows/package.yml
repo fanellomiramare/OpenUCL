@@ -125,3 +125,88 @@ jobs:
         with:
           name: gui-${{ matrix.package }}
           path: out/*.zip
+
+  # One installer with both programs, installed, used and removed here before it goes out.
+  installer:
+    if: inputs.cli && inputs.gui
+    needs: [cli, gui]
+    name: installer (${{ matrix.package }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: '*-${{ matrix.package }}'
+          merge-multiple: true
+          path: zips
+
+      - run: |
+          mkdir -p out
+          for part in cli gui; do unzip -q "zips/$part-${{ matrix.package }}.zip" -d "stage/$part"; done
+
+      - name: Windows
+        if: runner.os == 'Windows'
+        env:
+          MSYS2_ARG_CONV_EXCL: '*'
+        run: |
+          version=$(stage/cli/openucl --version | tr -d '\r' | cut -d' ' -f2)
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Qp "/DVersion=$version" '/DStage=..\stage' '/O..\out' packaging/windows.iss
+
+      - name: Try it on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $quiet = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER'
+          $folder = "$env:LOCALAPPDATA\Programs\OpenUCL"
+          function Path { (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+          function Check($what, $true_) { if (-not $true_) { throw "failed: $what" }; "ok: $what" }
+          $before = Path
+          # Twice, as a new version over the old one.
+          foreach ($time in 1, 2) {
+            Check "install $time" ((Start-Process out\openucl-setup-win-x64.exe $quiet -Wait -PassThru).ExitCode -eq 0)
+            Check 'one entry in PATH' (@((Path) -split ';' | Where-Object { $_ -eq $folder }).Count -eq 1)
+          }
+          & "$folder\openucl.exe" ucl examples\x-example-packed.csv
+          Check 'the command' ($LASTEXITCODE -eq 0)
+          Check 'the window' (Test-Path "$folder\openucl-gui.exe")
+          Check 'uninstall' ((Start-Process "$folder\unins000.exe" $quiet -Wait -PassThru).ExitCode -eq 0)
+          Start-Sleep 3
+          Check 'nothing left' (-not (Test-Path $folder))
+          Check 'PATH as before' ((Path) -ceq $before)
+
+      - name: Linux
+        if: runner.os == 'Linux'
+        run: |
+          deb=out/openucl-${{ matrix.package }}.deb
+          bash packaging/linux.sh stage "$deb"
+          sudo apt-get update -q && sudo apt-get install -yq "./$deb"
+          openucl ucl examples/x-example-packed.csv
+          if ldd /usr/bin/openucl-gui | grep 'not found'; then exit 1; fi
+          test -f /usr/share/applications/OpenUCL.desktop
+          sudo apt-get remove -yq openucl
+          test ! -e /usr/bin/openucl && test ! -e /usr/bin/openucl-gui
+
+      - name: macOS
+        if: runner.os == 'macOS'
+        run: |
+          pkg=out/openucl-${{ matrix.package }}.pkg
+          bash packaging/macos.sh stage "$pkg"
+          sudo installer -pkg "$pkg" -target /
+          /usr/local/bin/openucl ucl examples/x-example-packed.csv
+          codesign --verify --strict /Applications/OpenUCL.app
+          lipo -archs /Applications/OpenUCL.app/Contents/MacOS/openucl-gui
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installer-${{ matrix.package }}
+          path: out/*

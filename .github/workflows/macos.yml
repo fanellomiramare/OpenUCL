@@ -65,8 +65,14 @@ jobs:
           fi
           out "ref=$tag"; out "tag=$tag"
           for part in cli gui; do
-            grep -qx "$part-osx-universal.zip" <<< "$files" || out "$part=true"
+            grep -qx "$part-osx-universal.zip" <<< "$files" || missing=yes
           done
+          # The releases up to 1.0.0-beta.2 have no installers.
+          if grep -q '^openucl-setup-' <<< "$files" && ! grep -qx openucl-osx-universal.pkg <<< "$files"; then
+            missing=yes
+          fi
+          # The installer needs both programs: all of them again, and only what lacks is uploaded.
+          if [ -n "${missing:-}" ]; then out cli=true; out gui=true; fi
 
   package:
     needs: missing
@@ -100,8 +106,9 @@ jobs:
           if [ "$failed" != 0 ]; then echo "A test failed on macOS: nothing is uploaded."; exit; fi
           cd out
           gh release download "$TAG" --pattern SHA256SUMS || echo "no SHA256SUMS yet"
-          for file in *.zip; do
-            if [ -e "$file" ]; then
+          there=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for file in *.zip *.pkg; do
+            if [ -e "$file" ] && ! grep -qxF "$file" <<< "$there"; then
               gh release upload "$TAG" "$file"
               sha256sum "$file" >> SHA256SUMS
               gh release upload "$TAG" SHA256SUMS --clobber

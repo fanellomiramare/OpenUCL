@@ -7,7 +7,7 @@
 **Open-source, cross-platform environmental statistics** — a clean-room reimplementation
 of the statistical methods made popular by the U.S. EPA **ProUCL 5.2** software, designed
 for **large "packed" data sets**, batch processing and full automation. Written in Rust:
-one small program, nothing to install.
+one small program, with nothing else to install.
 
 [![CI](https://github.com/fanellomiramare/OpenUCL/actions/workflows/ci.yml/badge.svg)](https://github.com/fanellomiramare/OpenUCL/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fanellomiramare/OpenUCL)](https://github.com/fanellomiramare/OpenUCL/releases/latest)
@@ -24,16 +24,25 @@ referenced only to document methodological interoperability.*
 
 ## Download
 
-Each release has two executables per system, built and tested by CI: the command line
-and the window, which computes UCLs/EPCs, background values, general statistics,
-goodness of fit, outlier tests, hypothesis tests, ANOVA, trend and minimum sample sizes, and draws
-[graphs](docs/graphs.md). 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
+One installer per system, built and tested by CI, with both programs: the window, which computes UCLs/EPCs,
+background values, general statistics, goodness of fit, outlier tests, hypothesis tests, ANOVA, trend and minimum
+sample sizes, and draws [graphs](docs/graphs.md); and the command line, `openucl`, for any terminal opened after the
+installation. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/releases/latest)
 
-| System | Command line | Window | Notes |
-|---|---|---|---|
-| **Windows** | [cli-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-win-x64.zip) | [gui-win-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-win-x64.zip) | Windows 10 or later (x64). Unzip and run. |
-| **macOS** | [cli-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest) | [gui-osx-universal.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest) | Intel and Apple Silicon. Its files can join a release later than the others, when GitHub has a free Mac to test them: if they are not there yet, take them from the [previous one](https://github.com/fanellomiramare/OpenUCL/releases). Install with the commands below to avoid the Gatekeeper warning. |
-| **Linux** | [cli-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-arm64.zip) | [gui-linux-x64.zip](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-arm64.zip) | Command line: any distribution. Window: glibc with X11 or Wayland. Unzip, `chmod +x`, run. |
+| System | Installer | Notes |
+|---|---|---|
+| **Windows** | [openucl-setup-win-x64.exe](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/openucl-setup-win-x64.exe) | Windows 10 or later (x64). For your user only: no administrator needed. Uninstall from the Windows settings. |
+| **macOS** | [openucl-osx-universal.pkg](https://github.com/fanellomiramare/OpenUCL/releases/latest) | Intel and Apple Silicon. It can join a release later than the others, when GitHub has a free Mac to test it: if it is not there yet, take the [previous release](https://github.com/fanellomiramare/OpenUCL/releases). |
+| **Linux** | [openucl-linux-x64.deb](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/openucl-linux-x64.deb) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/openucl-linux-arm64.deb) | Ubuntu 24.04, Debian 13 or later: `sudo apt install ./openucl-linux-x64.deb` |
+| **Portable** | command line: [Windows](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-win-x64.zip) · [macOS](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip) · [Linux x64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-arm64.zip)<br>window: [Windows](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-win-x64.zip) · [macOS](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-osx-universal.zip) · [Linux x64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-arm64.zip) | Nothing to install: unzip and run. The Linux command line runs on any distribution, the window on those with glibc 2.39 or later. |
+
+> [!IMPORTANT]
+> **The installers are not signed yet**, so the system warns about them. Download them only from this page;
+> `SHA256SUMS` in each release lets you check them.
+> - **Windows:** "Windows protected your PC" → **More info** → **Run anyway**. On a computer managed by an
+>   organization this may be blocked: ask its administrators, or try the portable files.
+> - **macOS:** after the first attempt to open the .pkg, go to **System Settings → Privacy & Security** and choose
+>   **Open Anyway**.
 
 > [!NOTE]
 > **The window** follows the ProUCL workflow. It opens data files as a
@@ -48,37 +57,33 @@ goodness of fit, outlier tests, hypothesis tests, ANOVA, trend and minimum sampl
 > [v0.16.2](https://github.com/fanellomiramare/OpenUCL/releases/tag/v0.16.2).
 
 > [!NOTE]
-> **macOS:** browser downloads are quarantined by Gatekeeper, downloads made with `curl`
-> are not. A 404 error means that the macOS files of the latest release are not ready yet.
+> **macOS:** to remove OpenUCL, `sudo rm -rf /Applications/OpenUCL.app /usr/local/bin/openucl`. The portable files
+> downloaded with `curl` raise no warning:
 > ```sh
 > curl -fLO https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip
-> unzip cli-osx-universal.zip && chmod +x openucl
-> ./openucl --help
-> curl -fLO https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-osx-universal.zip
-> unzip gui-osx-universal.zip && chmod +x openucl-gui
-> ./openucl-gui
+> unzip cli-osx-universal.zip && ./openucl --help
 > ```
 
-Quick start, with the [example files](examples/README.md) in the same folder as the
-program (in Windows PowerShell write `.\openucl` instead of `./openucl`):
+Quick start, from a terminal in the folder of the [example files](examples/README.md) (with the portable
+program in that folder, write `./openucl`, or `.\openucl` in Windows PowerShell):
 
 ```sh
-./openucl summary demo-packed.csv          # descriptive statistics for every series
-./openucl gof demo-packed.csv              # goodness of fit (Shapiro-Wilk, Lilliefors)
-./openucl ucl x-example-packed.csv         # UCLs with the recommended one
-./openucl btv demo-packed.csv              # background values: UPL, UTL, USL
-./openucl ndstats demo-packed.csv          # Kaplan-Meier, ROS, DL/2 with nondetects
-./openucl ucl demo-packed.csv -o results   # one sheet per series + CSV and XLSX summary
-./openucl ucl demo-packed.csv -o results --workbook   # also one workbook, summary with links
+openucl summary demo-packed.csv          # descriptive statistics for every series
+openucl gof demo-packed.csv              # goodness of fit (Shapiro-Wilk, Lilliefors)
+openucl ucl x-example-packed.csv         # UCLs with the recommended one
+openucl btv demo-packed.csv              # background values: UPL, UTL, USL
+openucl ndstats demo-packed.csv          # Kaplan-Meier, ROS, DL/2 with nondetects
+openucl ucl demo-packed.csv -o results   # one sheet per series + CSV and XLSX summary
+openucl ucl demo-packed.csv -o results --workbook   # also one workbook, summary with links
 ```
 
 ProUCL's own files open directly, for example its Oahu data with nondetects:
 
 ```sh
-./openucl ucl Oahu.xls --value-col Arsenic
+openucl ucl Oahu.xls --value-col Arsenic
 ```
 
-`./openucl --help` lists every command and option, `./openucl ucl --help` those of one
+`openucl --help` lists every command and option, `openucl ucl --help` those of one
 command, with examples. For scripts, the exit code says how it went:
 
 | Exit code | Meaning |
@@ -144,7 +149,7 @@ one table, each cell with its Q-Q plot. And trends in time, well by well, with r
 | Editing the data | cut, copy, paste, one column name at a time | also undo and redo, insert and delete rows and columns, fill a selection; a renamed variable keeps its `D_` column; nondetects and cells left out are marked again at every change |
 | Reproducibility | fixed output sheets | self-documenting sheets: command, options, seed, input hash |
 | License | free, closed source | open source (Apache-2.0) |
-| Distribution | Windows installer | one executable per system, nothing to install |
+| Distribution | Windows installer | installers for Windows, macOS and Linux, and portable files |
 
 ### Where ProUCL gets it wrong
 
