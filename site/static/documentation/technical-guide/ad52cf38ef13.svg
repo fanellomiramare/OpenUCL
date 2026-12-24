@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 232" width="640" height="232" font-family="Noto Sans, Segoe UI, sans-serif">
+<text x="300.00" y="21.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="400">comparison value</text>
+<text x="420.00" y="21.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="400">value + S</text>
+<text x="136.00" y="47.85" font-size="11" fill="#191919" text-anchor="end" font-weight="600">Form 1</text>
+<line x1="150.00" y1="44.00" x2="300.00" y2="44.00" stroke="#257de0" stroke-width="9"/>
+<line x1="300.00" y1="44.00" x2="620.00" y2="44.00" stroke="#f47230" stroke-width="9"/>
+<text x="136.00" y="89.85" font-size="11" fill="#191919" text-anchor="end" font-weight="600">Form 2</text>
+<line x1="150.00" y1="86.00" x2="300.00" y2="86.00" stroke="#f47230" stroke-width="9"/>
+<line x1="300.00" y1="86.00" x2="620.00" y2="86.00" stroke="#257de0" stroke-width="9"/>
+<text x="136.00" y="131.85" font-size="11" fill="#191919" text-anchor="end" font-weight="600">Form 2 with S</text>
+<line x1="150.00" y1="128.00" x2="420.00" y2="128.00" stroke="#f47230" stroke-width="9"/>
+<line x1="420.00" y1="128.00" x2="620.00" y2="128.00" stroke="#257de0" stroke-width="9"/>
+<text x="136.00" y="173.85" font-size="11" fill="#191919" text-anchor="end" font-weight="600">Two-sided</text>
+<line x1="150.00" y1="170.00" x2="620.00" y2="170.00" stroke="#f47230" stroke-width="9"/>
+<line x1="298.00" y1="170.00" x2="302.00" y2="170.00" stroke="#257de0" stroke-width="9"/>
+<line x1="300.00" y1="28.00" x2="300.00" y2="190.00" stroke="#191919" stroke-width="1.2" stroke-dasharray="5 4"/>
+<line x1="420.00" y1="28.00" x2="420.00" y2="190.00" stroke="#191919" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="620.00" y="203.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">mean or median of the site →</text>
+<line x1="150.00" y1="222.00" x2="168.00" y2="222.00" stroke="#257de0" stroke-width="9"/>
+<text x="176.00" y="225.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">H0, kept until the data contradict it</text>
+<line x1="402.00" y1="222.00" x2="420.00" y2="222.00" stroke="#f47230" stroke-width="9"/>
+<text x="428.00" y="225.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">HA, what the test can show</text>
+</svg>

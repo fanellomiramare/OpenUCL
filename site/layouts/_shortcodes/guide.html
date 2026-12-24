@@ -1,0 +1,5 @@
+{{- $kind := .Get 0 }}{{ $guide := index hugo.Data.guides $kind }}{{ $url := printf "/documentation/%s-guide/" $kind }}{{ $cover := resources.Get (printf "images/cover-%s.webp" $kind) -}}
+<div class="guide"><img src="{{ $cover.RelPermalink }}" alt="" width="190" height="269"><div><h2>{{ .Get 1 }}</h2><p>{{ .Inner | safeHTML }}</p>
+<p><a class="btn" href="{{ $url }}">Read it online</a><a class="btn second" href="/documentation/{{ $kind }}-guide.pdf">Download the PDF</a></p>
+<p class="small">Version {{ site.Params.version }} · PDF: {{ $guide.pages }} pages, {{ $guide.mb }} MB</p>
+<ol>{{ range $guide.chapters }}<li><span>{{ .number }}</span><a href="{{ $url }}#{{ .id }}">{{ .title }}</a></li>{{ end }}</ol></div></div>

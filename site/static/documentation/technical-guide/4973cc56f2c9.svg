@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 262" width="640" height="262" font-family="Noto Sans, Segoe UI, sans-serif">
+<line x1="60.00" y1="212.00" x2="620.00" y2="212.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="52.00" y="215.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">0</text>
+<line x1="60.00" y1="165.75" x2="620.00" y2="165.75" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="52.00" y="169.60" font-size="11" fill="#666666" text-anchor="end" font-weight="400">0.25</text>
+<line x1="60.00" y1="119.50" x2="620.00" y2="119.50" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="52.00" y="123.35" font-size="11" fill="#666666" text-anchor="end" font-weight="400">0.5</text>
+<line x1="60.00" y1="73.25" x2="620.00" y2="73.25" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="52.00" y="77.10" font-size="11" fill="#666666" text-anchor="end" font-weight="400">0.75</text>
+<line x1="60.00" y1="27.00" x2="620.00" y2="27.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="52.00" y="30.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">1</text>
+<text x="60.00" y="227.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">0</text>
+<text x="140.00" y="227.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">0.5</text>
+<text x="220.00" y="227.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">1</text>
+<text x="300.00" y="227.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">1.5</text>
+<text x="380.00" y="227.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">2</text>
+<text x="460.00" y="227.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">2.5</text>
+<text x="540.00" y="227.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">3</text>
+<text x="620.00" y="227.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">3.5</text>
+<path d="M60.0,27.0 L60.0,212.0 L140.0,212.0 L140.0,148.4 L156.0,148.4 L156.0,127.2 L172.0,127.2 L172.0,84.8 L204.0,84.8 L204.0,66.6 L300.0,66.6 L300.0,54.5 L332.0,54.5 L332.0,42.4 L508.0,42.4 L508.0,34.7 L572.0,34.7 L572.0,27.0 Z" fill="#257de0" fill-opacity="0.10"/>
+<polyline points="60.00,212.00 140.00,212.00 140.00,148.41 156.00,148.41 156.00,127.21 172.00,127.21 172.00,84.81 204.00,84.81 204.00,66.64 300.00,66.64 300.00,54.53 332.00,54.53 332.00,42.42 508.00,42.42 508.00,34.71 572.00,34.71 572.00,27.00 620.00,27.00" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<polyline points="60.0,212.0 140.0,212.0 140.0,195.2 140.0,195.2 140.0,178.4 140.0,178.4 140.0,161.5 156.0,161.5 156.0,144.7 172.0,144.7 172.0,127.9 172.0,127.9 172.0,111.1 204.0,111.1 204.0,94.3 300.0,94.3 300.0,77.5 332.0,77.5 332.0,60.6 508.0,60.6 508.0,43.8 572.0,43.8 572.0,27.0 620.0,27.0" fill="none" stroke="#9a9a9a" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="140.00" cy="148.41" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="156.00" cy="127.21" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="172.00" cy="84.81" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="204.00" cy="66.64" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="300.00" cy="54.53" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="332.00" cy="42.42" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="508.00" cy="34.71" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="572.00" cy="27.00" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<line x1="204.00" y1="212.00" x2="204.00" y2="200.00" stroke="#f47230" stroke-width="2.5"/>
+<text x="198.00" y="206.50" font-size="10" fill="#f47230" text-anchor="end" font-weight="400">1 ND</text>
+<line x1="220.00" y1="212.00" x2="220.00" y2="200.00" stroke="#f47230" stroke-width="2.5"/>
+<text x="226.00" y="206.50" font-size="10" fill="#f47230" text-anchor="start" font-weight="400">4 ND</text>
+<line x1="380.00" y1="212.00" x2="380.00" y2="200.00" stroke="#f47230" stroke-width="2.5"/>
+<text x="386.00" y="206.50" font-size="10" fill="#f47230" text-anchor="start" font-weight="400">8 ND</text>
+<text x="63.20" y="43.80" font-size="11" fill="#191919" text-anchor="start" font-weight="400">area = 0.949,</text>
+<text x="63.20" y="58.60" font-size="11" fill="#191919" text-anchor="start" font-weight="400">the KM mean</text>
+<text x="620.00" y="243.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">arsenic concentration</text>
+<line x1="60.00" y1="254.00" x2="78.00" y2="254.00" stroke="#257de0" stroke-width="2"/>
+<text x="84.00" y="257.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">Kaplan-Meier estimate of F</text>
+<line x1="260.00" y1="254.00" x2="278.00" y2="254.00" stroke="#9a9a9a" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="284.00" y="257.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">detects only</text>
+<line x1="372.00" y1="250.00" x2="372.00" y2="258.00" stroke="#f47230" stroke-width="2.5"/>
+<text x="380.00" y="257.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">detection limits, with the number of nondetects</text>
+</svg>

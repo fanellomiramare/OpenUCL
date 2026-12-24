@@ -1,0 +1,6 @@
+{{- /* data-l: the name of the column, shown beside each value on a phone (class "found") */ -}}
+{{- $head := index .THead 0 -}}
+<div class="scroll" tabindex="0"><table>
+<thead><tr>{{ range $head }}{{ with .Text }}<th>{{ . }}</th>{{ else }}<td></td>{{ end }}{{ end }}</tr></thead>
+<tbody>{{ range .TBody }}<tr>{{ range $i, $c := . }}<td data-l="{{ (index $head $i).Text | plainify }}"{{ with $c.Alignment }} style="text-align:{{ . }}"{{ end }}>{{ $c.Text }}</td>{{ end }}</tr>
+{{ end }}</tbody></table></div>

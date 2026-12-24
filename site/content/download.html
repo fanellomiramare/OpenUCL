@@ -1,0 +1,26 @@
+---
+title: Download
+description: OpenUCL for Windows, macOS and Linux, with an installer or as portable files. Free and open source.
+lead: Version VERSION, for Windows, macOS and Linux. Each installer brings both programs, the window and the command line.
+sections: true
+---
+<section><div class="in"><h2>Installers</h2><div class="cards">
+<div><h3>Windows</h3><p>Windows 10 or later. No administrator needed.</p><a class="btn" href="{{< file "openucl-setup-win-x64.exe" >}}">Installer .exe</a></div>
+<div><h3>macOS</h3><p>Intel and Apple Silicon.</p><a class="btn" href="{{< file "openucl-osx-universal.pkg" >}}">Installer .pkg</a></div>
+<div><h3>Linux</h3><p>Ubuntu 24.04, Debian 13 or later.</p><a class="btn" href="{{< file "openucl-linux-x64.deb" >}}">x64 .deb</a><a class="btn" href="{{< file "openucl-linux-arm64.deb" >}}">arm64 .deb</a></div></div><div class="beta"><h3>This is a beta</h3><p>Everything planned for it is there. Before 1.0 it needs use on real data: check critical results with a second method, and <a href="/about/#contact">write to us</a> if a number does not convince you.</p>
+<p>No agency has approved OpenUCL. Before using it in a regulatory report, ask the authority that will read it.</p></div>
+</div></section>
+<section class="alt" id="warnings"><div class="in"><h2>The warning when you install</h2><p>The installers are not signed yet, so the system does not know who made them. Take them only from here or from <a href="{{< github "/releases/latest" >}}">GitHub</a>.</p><div class="three">
+<div><h3>Windows</h3><p>“Windows protected your PC”: choose <b>More info</b>, then <b>Run anyway</b>. A computer managed by an organization may block it: ask its administrators, or try the portable files.</p></div>
+<div><h3>macOS</h3><p>Try to open the .pkg once. Then go to <b>System Settings → Privacy &amp; Security</b> and choose <b>Open Anyway</b>.</p></div>
+<div><h3>Linux</h3><p>From the folder of the file: <code>sudo apt install ./openucl-linux-x64.deb</code></p></div></div>
+<p style="margin-top:28px">To check a file, compare its SHA-256 with the list <a href="{{< file "SHA256SUMS" >}}">SHA256SUMS</a> of the same release.</p></div></section>
+<section><div class="in"><h2>Portable files</h2><p>Nothing to install: unzip and run.</p>
+<div class="scroll" tabindex="0"><table><thead><tr><th>System</th><th>Window</th><th>Command line</th></tr></thead><tbody>
+<tr><td>Windows x64</td><td><a href="{{< file "gui-win-x64.zip" >}}">gui-win-x64.zip</a></td><td><a href="{{< file "cli-win-x64.zip" >}}">cli-win-x64.zip</a></td></tr>
+<tr><td>macOS</td><td><a href="{{< file "gui-osx-universal.zip" >}}">gui-osx-universal.zip</a></td><td><a href="{{< file "cli-osx-universal.zip" >}}">cli-osx-universal.zip</a></td></tr>
+<tr><td>Linux x64</td><td><a href="{{< file "gui-linux-x64.zip" >}}">gui-linux-x64.zip</a></td><td><a href="{{< file "cli-linux-x64.zip" >}}">cli-linux-x64.zip</a></td></tr>
+<tr><td>Linux arm64</td><td><a href="{{< file "gui-linux-arm64.zip" >}}">gui-linux-arm64.zip</a></td><td><a href="{{< file "cli-linux-arm64.zip" >}}">cli-linux-arm64.zip</a></td></tr></tbody></table></div>
+<p style="margin-top:18px">On Linux the command line runs on any distribution, the window on those with glibc 2.39 or later.</p></div></section>
+<section class="alt"><div class="in two" style="align-items:start"><div><h2>You have an older version?</h2><p>Please update. The versions before 1.0.0-beta could read some CSV files wrongly, such as <code>1,234</code> or wells named <code>1.10</code> and <code>1.1</code>, and some results changed since. <a href="{{< github "#download" >}}">What to check again</a></p><p><a href="{{< github "/releases" >}}">All the versions</a></p></div>
+<div><h2>To remove it</h2><p><b>Windows:</b> from the settings, like any other program.</p><p><b>macOS:</b> <code>sudo rm -rf /Applications/OpenUCL.app /usr/local/bin/openucl</code></p><p><b>Linux:</b> <code>sudo apt remove openucl</code></p></div></div></section>

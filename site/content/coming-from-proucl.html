@@ -1,0 +1,22 @@
+---
+title: Coming from ProUCL
+description: What stays the same between ProUCL 5.2 and OpenUCL, what changes, and the errors found in ProUCL, each with the numbers to check it.
+lead: ProUCL made these methods available to everyone, free, with a guide that explains them. OpenUCL starts from that work. This page says what stays the same, what changes, and what we found wrong.
+sections: true
+---
+<section class="alt"><div class="in"><h2>In short</h2><div class="three"><div><h3>What stays the same</h3><p>The methods, the names of the menus and your .xls files. Of the numbers both programs print, three out of four agree to the last digit.</p></div>
+<div><h3>What changes</h3><p>One summary for many results, graphs ready for a report, a command line, and macOS and Linux beside Windows.</p></div>
+<div><h3>When a number differs</h3><p>Look for it in the <a href="/documentation/differences-from-proucl/">list of the differences</a>. If it is not there, <a href="/about/#contact">write to us</a>: the error may be ours.</p></div></div></div></section>
+<section id="found"><div class="in"><h2>What we found in ProUCL 5.2</h2>
+<p>In December 2026 we ran ProUCL 5.2 on its own example files, and on a few made for the purpose, and checked its sheets with OpenUCL and R. Most numbers were right. These were not, and OpenUCL does not repeat them.</p>
+<h3 style="margin-top:32px">{{< count "serious" >}} serious errors</h3><p>They can give a wrong result, or change a decision, and nothing on the sheet warns.</p>
+{{< errors "Serious" >}}
+<div style="margin-top:36px"><details><summary>{{< count "moderate" >}} moderate errors <span>a number slightly off, a sheet that contradicts itself, or a fault that stops the work</span></summary>{{< errors "Moderate" >}}</details>
+<details><summary>{{< count "minor" >}} minor errors <span>presentation, or a negligible effect</span></summary>{{< errors "Minor" >}}</details></div>
+<p style="margin-top:24px"><a href="/documentation/differences-from-proucl/">The full page, with the evidence for each one</a></p></div></section>
+<section style="padding-top:0"><div class="in"><h2>Two limits worth knowing</h2><p>These are not errors: ProUCL does what its User Guide says. The effect can still be large.</p>
+<ul><li><strong>Values written <code>&lt;0.5</code> are discarded</strong> as text. They are the lowest values, so the UCL goes up: 1.76 instead of 1.23 on the arsenic of the Oahu file.</li>
+<li><strong>ANOVA and Kruskal-Wallis ignore the marks of the nondetects.</strong> Zinc in two zones: Kruskal-Wallis gives p = 0.052, instead of 0.018 when the nondetects are ranked as such.</li></ul>
+<p><a href="/documentation/differences-from-proucl/#limits-worth-knowing">More on these limits</a></p></div></section>
+<section class="alt"><div class="in two"><div><h2>If you have reports made with ProUCL</h2><p>An error in this list does not make a report wrong. Each one appears in particular conditions: check whether your data meet them, then repeat that computation.</p></div>
+<div><h2>We make errors too</h2><p>The validation found errors in OpenUCL as well. They are corrected, and <a href="/validation/#corrected">published in the same way</a>. If you can show that one of our findings is wrong, we will correct the page.</p></div></div></section>

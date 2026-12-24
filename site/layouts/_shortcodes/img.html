@@ -1,0 +1,5 @@
+{{- /* img file "alternative text" ["class"] ["WxH" of a crop from the top left] */ -}}
+{{- $img := resources.Get (printf "images/%s" (.Get 0)) }}{{ with .Get 3 }}{{ $img = $img.Crop (printf "%s TopLeft" .) }}{{ end -}}
+{{- $img = $img.Resize (printf "%dx webp q92" (math.Min $img.Width 1300 | int)) -}}
+<img{{ with .Get 2 }} class="{{ . }}"{{ end }} src="{{ $img.RelPermalink }}" width="{{ $img.Width }}" height="{{ $img.Height }}" alt="{{ .Get 1 }}" loading="lazy">
+{{- /**/ -}}

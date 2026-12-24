@@ -1,0 +1,6 @@
+{{- /* The numbers written by hand on the site must still be in the documents they come from */ -}}
+{{- $facts := dict
+  "validation" (slice "44 025 numbers compared" "47 differ" "28 example files" "7 574" "6 437" "8 111" "11 384" "4 379" "1 466" "1 172" "| 740 |" "| 504 |" "| 543 |" "1 715" "41 sheets" "5 898 in all" "3 300 are the same" "74 differ" "912 differ" "184 are bootstrap" "1 428 are quantities" "691 numbers" "1 instead of 0.964" "always read as 1.234" "31% of the time instead of 5%")
+  "differences-from-proucl" (slice "three out of four are the same" "41 of them number by number" "1.76 instead of 1.23" "p = 0.052") -}}
+{{- range $doc, $list := $facts }}{{ $raw := (site.GetPage (printf "/documentation/%s" $doc)).RawContent }}
+{{- range $list }}{{ if not (in $raw .) }}{{ errorf "docs/%s.md no longer says %q: correct the pages of the site" $doc . }}{{ end }}{{ end }}{{ end -}}

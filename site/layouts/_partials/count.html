@@ -1,0 +1,4 @@
+{{- /* How many errors of a level the page of the differences states */ -}}
+{{- $m := findRESubmatch (printf `\[(\d+) %s\]` .) (site.GetPage "/documentation/differences-from-proucl").RawContent 1 -}}
+{{- if not $m }}{{ errorf "docs/differences-from-proucl.md: no count of the %s errors" . }}{{ end -}}
+{{- return int (index (index $m 0) 1) -}}

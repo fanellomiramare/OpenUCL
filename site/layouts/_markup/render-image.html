@@ -1,0 +1,6 @@
+{{- $img := resources.Get .Destination -}}
+{{- if not $img }}{{ errorf "%s: no image %q" .Page.Path .Destination }}{{ end -}}
+{{- $w := math.Min $img.Width 1400 | int -}}
+{{- $small := $img.Resize (printf "%dx webp q90" $w) -}}
+<img src="{{ $small.RelPermalink }}" width="{{ $small.Width }}" height="{{ $small.Height }}" alt="{{ .PlainText }}" loading="lazy">
+{{- /**/ -}}

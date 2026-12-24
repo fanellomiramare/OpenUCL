@@ -1,0 +1,1 @@
+{{ with .Get 0 }}{{ partial "count.html" . }}{{ else }}{{ add (partial "count.html" "serious") (partial "count.html" "moderate") (partial "count.html" "minor") }}{{ end }}

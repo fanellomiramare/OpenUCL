@@ -1,0 +1,15 @@
+{{- /* Links written for GitHub: pages of docs/ open here, the other files of the repository open there. */ -}}
+{{- $url := .Destination -}}
+{{- if strings.HasPrefix $url "../" -}}
+  {{- $url = printf "%s/blob/main/%s" site.Params.github (strings.TrimPrefix "../" $url) -}}
+{{- else if findRE `^[\w-]+\.md` $url -}}
+  {{- $parts := split $url "#" -}}
+  {{- $page := site.GetPage (printf "/documentation/%s" (strings.TrimSuffix ".md" (index $parts 0))) -}}
+  {{- if not $page }}{{ errorf "%s: no page for %q" .Page.Path $url }}{{ end -}}
+  {{- $url = $page.RelPermalink -}}
+  {{- with index $parts 1 }}{{ $url = printf "%s#%s" $url . }}{{ end -}}
+{{- else if strings.HasPrefix $url "images/" -}}
+  {{- $url = (resources.Get $url).RelPermalink -}}
+{{- end -}}
+<a href="{{ $url | safeURL }}">{{ .Text }}</a>
+{{- /**/ -}}

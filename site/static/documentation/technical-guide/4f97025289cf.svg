@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 520" width="700" height="520" font-family="Noto Sans, Segoe UI, sans-serif">
+<text x="206.00" y="17.85" font-size="11" fill="#1b6e53" text-anchor="start" font-weight="600">All values detected</text>
+<text x="446.00" y="17.85" font-size="11" fill="#1b6e53" text-anchor="start" font-weight="600">With nondetects</text>
+<text x="12.00" y="17.85" font-size="11" fill="#1b6e53" text-anchor="start" font-weight="600">Tests on the detected values</text>
+<rect x="12" y="28" width="150" height="46" rx="5" fill="#eef6f2" stroke="#c9d5d0"/>
+<text x="87.00" y="46.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="600">Normal?</text>
+<text x="87.00" y="62.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="400">level 1%</text>
+<rect x="206" y="28" width="226" height="46" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="216.00" y="54.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">Student's t</text>
+<rect x="446" y="28" width="242" height="46" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="456.00" y="54.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">KM t</text>
+<line x1="162.00" y1="51.00" x2="199.00" y2="51.00" stroke="#191919" stroke-width="1.2"/>
+<path d="M198,47.0 L206,51.0 L198,55.0 Z" fill="#191919"/>
+<text x="183.00" y="45.50" font-size="10" fill="#191919" text-anchor="middle" font-weight="400">yes</text>
+<line x1="87.00" y1="74.00" x2="87.00" y2="91.00" stroke="#191919" stroke-width="1.2"/>
+<path d="M83.0,90 L87.0,98 L91.0,90 Z" fill="#191919"/>
+<text x="95.00" y="88.50" font-size="10" fill="#191919" text-anchor="start" font-weight="400">no</text>
+<rect x="12" y="98" width="150" height="46" rx="5" fill="#eef6f2" stroke="#c9d5d0"/>
+<text x="87.00" y="116.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="600">Fewer than 10</text>
+<text x="87.00" y="132.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="400">observations?</text>
+<rect x="206" y="98" width="226" height="46" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="216.00" y="124.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">no suggestion</text>
+<rect x="446" y="98" width="242" height="46" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="456.00" y="124.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">no suggestion</text>
+<line x1="162.00" y1="121.00" x2="199.00" y2="121.00" stroke="#191919" stroke-width="1.2"/>
+<path d="M198,117.0 L206,121.0 L198,125.0 Z" fill="#191919"/>
+<text x="183.00" y="115.50" font-size="10" fill="#191919" text-anchor="middle" font-weight="400">yes</text>
+<line x1="87.00" y1="144.00" x2="87.00" y2="161.00" stroke="#191919" stroke-width="1.2"/>
+<path d="M83.0,160 L87.0,168 L91.0,160 Z" fill="#191919"/>
+<text x="95.00" y="158.50" font-size="10" fill="#191919" text-anchor="start" font-weight="400">no</text>
+<rect x="12" y="168" width="150" height="138" rx="5" fill="#eef6f2" stroke="#c9d5d0"/>
+<text x="87.00" y="232.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="600">Gamma?</text>
+<text x="87.00" y="248.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="400">level 5%</text>
+<rect x="206" y="168" width="226" height="138" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="216.00" y="216.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">k below 0.5, or n below 50:</text>
+<text x="216.00" y="232.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">   adjusted gamma</text>
+<text x="216.00" y="248.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">otherwise:</text>
+<text x="216.00" y="264.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">   approximate gamma</text>
+<rect x="446" y="168" width="242" height="138" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="456.00" y="184.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">k* above 1, n below 50:</text>
+<text x="456.00" y="200.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">   KM or GROS adjusted gamma</text>
+<text x="456.00" y="216.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">k* above 1, n from 50:</text>
+<text x="456.00" y="232.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">   KM or GROS approximate gamma</text>
+<text x="456.00" y="248.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">k* up to 1:</text>
+<text x="456.00" y="264.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">   n below 15: KM bootstrap-t or KM H</text>
+<text x="456.00" y="280.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">   n 15 to 49: KM adjusted gamma</text>
+<text x="456.00" y="296.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">   n from 50: KM approximate gamma</text>
+<line x1="162.00" y1="237.00" x2="199.00" y2="237.00" stroke="#191919" stroke-width="1.2"/>
+<path d="M198,233.0 L206,237.0 L198,241.0 Z" fill="#191919"/>
+<text x="183.00" y="231.50" font-size="10" fill="#191919" text-anchor="middle" font-weight="400">yes</text>
+<line x1="87.00" y1="306.00" x2="87.00" y2="319.00" stroke="#191919" stroke-width="1.2"/>
+<path d="M83.0,318 L87.0,326 L91.0,318 Z" fill="#191919"/>
+<text x="95.00" y="318.50" font-size="10" fill="#191919" text-anchor="start" font-weight="400">no</text>
+<rect x="12" y="326" width="150" height="100" rx="5" fill="#eef6f2" stroke="#c9d5d0"/>
+<text x="87.00" y="371.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="600">Lognormal?</text>
+<text x="87.00" y="387.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="400">level 10%</text>
+<rect x="206" y="326" width="226" height="100" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="216.00" y="363.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">n above 1001: no suggestion</text>
+<text x="216.00" y="379.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">n from 28, or s below 1.5: H-UCL</text>
+<text x="216.00" y="395.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">otherwise: Student's t</text>
+<rect x="446" y="326" width="242" height="100" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="456.00" y="355.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">n from 75: KM H-UCL</text>
+<text x="456.00" y="371.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">n below 75:</text>
+<text x="456.00" y="387.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">   s below 1.5: KM t or KM BCA</text>
+<text x="456.00" y="403.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">   s from 1.5: no suggestion</text>
+<line x1="162.00" y1="376.00" x2="199.00" y2="376.00" stroke="#191919" stroke-width="1.2"/>
+<path d="M198,372.0 L206,376.0 L198,380.0 Z" fill="#191919"/>
+<text x="183.00" y="370.50" font-size="10" fill="#191919" text-anchor="middle" font-weight="400">yes</text>
+<line x1="87.00" y1="426.00" x2="87.00" y2="443.00" stroke="#191919" stroke-width="1.2"/>
+<path d="M83.0,442 L87.0,450 L91.0,442 Z" fill="#191919"/>
+<text x="95.00" y="440.50" font-size="10" fill="#191919" text-anchor="start" font-weight="400">no</text>
+<rect x="12" y="450" width="150" height="46" rx="5" fill="#eef6f2" stroke="#c9d5d0"/>
+<text x="87.00" y="476.85" font-size="11" fill="#191919" text-anchor="middle" font-weight="600">None of them</text>
+<rect x="206" y="450" width="226" height="46" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="216.00" y="476.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">Student's t</text>
+<rect x="446" y="450" width="242" height="46" rx="5" fill="#ffffff" stroke="#c9d5d0"/>
+<text x="456.00" y="476.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">KM t</text>
+<line x1="162.00" y1="473.00" x2="199.00" y2="473.00" stroke="#191919" stroke-width="1.2"/>
+<path d="M198,469.0 L206,473.0 L198,477.0 Z" fill="#191919"/>
+<text x="12.00" y="515.67" font-size="10.5" fill="#666666" text-anchor="start" font-weight="400">n counts all observations, nondetects included; k, k* and s (standard deviation of the logarithms) come from the detected values.</text>
+</svg>

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 270" width="640" height="270" font-family="Noto Sans, Segoe UI, sans-serif">
+<line x1="62.00" y1="215.00" x2="615.00" y2="215.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="54.00" y="218.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">0</text>
+<line x1="62.00" y1="167.94" x2="615.00" y2="167.94" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="54.00" y="171.79" font-size="11" fill="#666666" text-anchor="end" font-weight="400">4 000</text>
+<line x1="62.00" y1="120.88" x2="615.00" y2="120.88" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="54.00" y="124.73" font-size="11" fill="#666666" text-anchor="end" font-weight="400">8 000</text>
+<line x1="62.00" y1="73.82" x2="615.00" y2="73.82" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="54.00" y="77.67" font-size="11" fill="#666666" text-anchor="end" font-weight="400">12 000</text>
+<line x1="62.00" y1="26.76" x2="615.00" y2="26.76" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="54.00" y="30.61" font-size="11" fill="#666666" text-anchor="end" font-weight="400">16 000</text>
+<text x="70.00" y="235.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">0%</text>
+<text x="205.00" y="235.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">25%</text>
+<text x="340.00" y="235.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">50%</text>
+<text x="475.00" y="235.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">75%</text>
+<text x="583.00" y="235.85" font-size="11" fill="#666666" text-anchor="middle" font-weight="400">95%</text>
+<polyline points="70.00,194.88 93.48,183.24 116.96,181.47 140.43,174.65 163.91,169.94 187.39,169.12 210.87,166.65 234.35,160.76 257.83,154.65 281.30,141.12 304.78,140.29 328.26,135.12 351.74,129.94 375.22,122.76 398.70,108.65 422.17,105.47 445.65,100.53 469.13,92.65 492.61,89.12 516.09,78.53 539.57,67.94 563.04,35.00 586.52,33.82 610.00,24.41" fill="none" stroke="#b9b9b9" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="70.00" cy="194.88" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="93.48" cy="183.24" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="116.96" cy="181.47" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="140.43" cy="174.65" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="163.91" cy="169.94" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="187.39" cy="169.12" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="210.87" cy="166.65" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="234.35" cy="160.76" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="257.83" cy="154.65" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="281.30" cy="141.12" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="304.78" cy="140.29" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="328.26" cy="135.12" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="351.74" cy="129.94" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="375.22" cy="122.76" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="398.70" cy="108.65" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="422.17" cy="105.47" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="445.65" cy="100.53" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="469.13" cy="92.65" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="492.61" cy="89.12" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="516.09" cy="78.53" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="539.57" cy="67.94" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="563.04" cy="35.00" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="586.52" cy="33.82" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="610.00" cy="24.41" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<line x1="205.00" y1="215.00" x2="205.00" y2="167.26" stroke="#f47230" stroke-width="1.5" stroke-dasharray="4 3"/>
+<line x1="62.00" y1="167.26" x2="205.00" y2="167.26" stroke="#f47230" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="205.00" cy="167.26" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<text x="197.00" y="160.11" font-size="11" fill="#191919" text-anchor="end" font-weight="600">4057.5</text>
+<line x1="340.00" y1="215.00" x2="340.00" y2="132.53" stroke="#f47230" stroke-width="1.5" stroke-dasharray="4 3"/>
+<line x1="62.00" y1="132.53" x2="340.00" y2="132.53" stroke="#f47230" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="340.00" cy="132.53" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<text x="332.00" y="125.38" font-size="11" fill="#191919" text-anchor="end" font-weight="600">7010</text>
+<line x1="475.00" y1="215.00" x2="475.00" y2="91.76" stroke="#f47230" stroke-width="1.5" stroke-dasharray="4 3"/>
+<line x1="62.00" y1="91.76" x2="475.00" y2="91.76" stroke="#f47230" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="475.00" cy="91.76" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<text x="467.00" y="84.61" font-size="11" fill="#191919" text-anchor="end" font-weight="600">10475</text>
+<line x1="583.00" y1="215.00" x2="583.00" y2="34.00" stroke="#f47230" stroke-width="1.5" stroke-dasharray="4 3"/>
+<line x1="62.00" y1="34.00" x2="583.00" y2="34.00" stroke="#f47230" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="583.00" cy="34.00" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<text x="575.00" y="26.85" font-size="11" fill="#191919" text-anchor="end" font-weight="600">15385</text>
+<text x="612.00" y="252.85" font-size="11" fill="#191919" text-anchor="end" font-weight="400">percentile</text>
+<circle cx="76.00" cy="262.00" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="86.00" y="265.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">ordered values, aluminum (n = 24)</text>
+<circle cx="300.00" cy="262.00" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<text x="310.00" y="265.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">percentiles read on the line between them</text>
+</svg>

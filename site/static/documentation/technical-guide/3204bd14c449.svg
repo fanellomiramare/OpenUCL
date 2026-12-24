@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="671" viewBox="0 0 660 671" font-family="'Segoe UI', Ubuntu, 'Helvetica Neue', Arial, sans-serif">
+<rect width="660" height="671" fill="#ffffff"/>
+<text x="20" y="20" dy=".35em" font-size="17" fill="#1c1e21">Mn-GW by Well ID</text>
+<text x="20" y="40" dy=".35em" font-size="12" fill="#5c6066">times read from the data · every value detected</text>
+<circle cx="25" cy="62" r="4" fill="#5c6066" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<text x="35" y="62" dy=".35em" font-size="12" fill="#5c6066">value</text>
+<line x1="82.5" y1="62" x2="108.5" y2="62" stroke="#1c1e21" stroke-width="2.2"/>
+<text x="115.5" y="62" dy=".35em" font-size="12" fill="#5c6066">Theil-Sen</text>
+<circle cx="26" cy="86" r="5" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<text x="38" y="86" dy=".35em" font-size="12" fill="#1c1e21">1: Decreasing (p = 0.0191) · Theil-Sen -7.833 per unit of time</text>
+<line x1="66" y1="183.65" x2="640" y2="183.65" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="183.65" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">2000</text>
+<line x1="66" y1="128.51" x2="640" y2="128.51" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="128.51" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">4000</text>
+<path d="M79.67 226.11L116.11 224.26L152.56 222.82L189 223.87L225.44 224.51L261.89 222.96L298.33 226.11L334.78 223.71L371.22 222.11L407.67 225.11L444.11 225.61L480.56 224.78L517 225.86L553.44 225.69L589.89 227.46L626.33 228.04" fill="none" stroke-linejoin="round" stroke="#257de0" stroke-width="1.2"/>
+<line x1="79.67" y1="223.33" x2="626.33" y2="226.57" stroke="#1c1e21" stroke-width="2.4"/>
+<circle cx="79.67" cy="226.11" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="116.11" cy="224.26" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="152.56" cy="222.82" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="189" cy="223.87" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="225.44" cy="224.51" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="261.89" cy="222.96" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="298.33" cy="226.11" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="334.78" cy="223.71" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="371.22" cy="222.11" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="407.67" cy="225.11" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="444.11" cy="225.61" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="480.56" cy="224.78" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="517" cy="225.86" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="553.44" cy="225.69" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="589.89" cy="227.46" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="626.33" cy="228.04" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<line x1="66" y1="235" x2="640" y2="235" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="116.11" y1="235" x2="116.11" y2="239" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="189" y1="235" x2="189" y2="239" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="261.89" y1="235" x2="261.89" y2="239" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="334.78" y1="235" x2="334.78" y2="239" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="407.67" y1="235" x2="407.67" y2="239" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="480.56" y1="235" x2="480.56" y2="239" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="553.44" y1="235" x2="553.44" y2="239" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="626.33" y1="235" x2="626.33" y2="239" stroke="#c4c8cd" stroke-width="1"/>
+<circle cx="26" cy="259" r="5" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<text x="38" y="259" dy=".35em" font-size="12" fill="#1c1e21">8: No trend shown (p = 0.482) · Theil-Sen -4.762 per unit of time</text>
+<line x1="66" y1="356.65" x2="640" y2="356.65" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="356.65" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">2000</text>
+<line x1="66" y1="301.51" x2="640" y2="301.51" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="301.51" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">4000</text>
+<path d="M79.67 284.96L116.11 335.69L152.56 376.77L189 360.51L225.44 362.44L261.89 364.09L298.33 372.64L334.78 370.43L371.22 367.4L407.67 373.19L444.11 374.57L480.56 362.99L517 355.27L553.44 345.07L589.89 366.85L626.33 334.32" fill="none" stroke-linejoin="round" stroke="#f47230" stroke-width="1.2"/>
+<line x1="79.67" y1="362.56" x2="626.33" y2="364.52" stroke="#1c1e21" stroke-width="2.4"/>
+<circle cx="79.67" cy="284.96" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="116.11" cy="335.69" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="152.56" cy="376.77" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="189" cy="360.51" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="225.44" cy="362.44" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="261.89" cy="364.09" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="298.33" cy="372.64" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="334.78" cy="370.43" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="371.22" cy="367.4" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="407.67" cy="373.19" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="444.11" cy="374.57" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="480.56" cy="362.99" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="517" cy="355.27" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="553.44" cy="345.07" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="589.89" cy="366.85" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="626.33" cy="334.32" r="4.3" fill="#f47230" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<line x1="66" y1="408" x2="640" y2="408" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="116.11" y1="408" x2="116.11" y2="412" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="189" y1="408" x2="189" y2="412" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="261.89" y1="408" x2="261.89" y2="412" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="334.78" y1="408" x2="334.78" y2="412" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="407.67" y1="408" x2="407.67" y2="412" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="480.56" y1="408" x2="480.56" y2="412" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="553.44" y1="408" x2="553.44" y2="412" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="626.33" y1="408" x2="626.33" y2="412" stroke="#c4c8cd" stroke-width="1"/>
+<circle cx="26" cy="432" r="5" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<text x="38" y="432" dy=".35em" font-size="12" fill="#1c1e21">9: Decreasing (p = 0.0058) · Theil-Sen -72.5 per unit of time</text>
+<line x1="66" y1="529.65" x2="640" y2="529.65" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="529.65" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">2000</text>
+<line x1="66" y1="474.51" x2="640" y2="474.51" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="474.51" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">4000</text>
+<path d="M79.67 524.13L116.11 520.27L152.56 520.27L189 518.07L225.44 525.51L261.89 523.58L298.33 528.27L334.78 527.99L371.22 535.99L407.67 548.12L444.11 540.95L480.56 542.61L517 543.98L553.44 555.84L589.89 499.87L626.33 532.96" fill="none" stroke-linejoin="round" stroke="#00b894" stroke-width="1.2"/>
+<line x1="79.67" y1="513.14" x2="626.33" y2="543.12" stroke="#1c1e21" stroke-width="2.4"/>
+<circle cx="79.67" cy="524.13" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="116.11" cy="520.27" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="152.56" cy="520.27" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="189" cy="518.07" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="225.44" cy="525.51" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="261.89" cy="523.58" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="298.33" cy="528.27" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="334.78" cy="527.99" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="371.22" cy="535.99" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="407.67" cy="548.12" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="444.11" cy="540.95" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="480.56" cy="542.61" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="517" cy="543.98" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="553.44" cy="555.84" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="589.89" cy="499.87" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="626.33" cy="532.96" r="4.3" fill="#00b894" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<line x1="66" y1="581" x2="640" y2="581" stroke="#c4c8cd" stroke-width="1"/>
+<line x1="116.11" y1="581" x2="116.11" y2="585" stroke="#c4c8cd" stroke-width="1"/>
+<text x="116.11" y="597" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">2</text>
+<line x1="189" y1="581" x2="189" y2="585" stroke="#c4c8cd" stroke-width="1"/>
+<text x="189" y="597" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">4</text>
+<line x1="261.89" y1="581" x2="261.89" y2="585" stroke="#c4c8cd" stroke-width="1"/>
+<text x="261.89" y="597" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">6</text>
+<line x1="334.78" y1="581" x2="334.78" y2="585" stroke="#c4c8cd" stroke-width="1"/>
+<text x="334.78" y="597" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">8</text>
+<line x1="407.67" y1="581" x2="407.67" y2="585" stroke="#c4c8cd" stroke-width="1"/>
+<text x="407.67" y="597" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">10</text>
+<line x1="480.56" y1="581" x2="480.56" y2="585" stroke="#c4c8cd" stroke-width="1"/>
+<text x="480.56" y="597" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">12</text>
+<line x1="553.44" y1="581" x2="553.44" y2="585" stroke="#c4c8cd" stroke-width="1"/>
+<text x="553.44" y="597" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">14</text>
+<line x1="626.33" y1="581" x2="626.33" y2="585" stroke="#c4c8cd" stroke-width="1"/>
+<text x="626.33" y="597" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">16</text>
+<text transform="translate(14 333.5) rotate(-90)" dy=".35em" font-size="12" fill="#1c1e21" text-anchor="middle">Mn-GW</text>
+<text x="353" y="616" dy=".35em" font-size="12" fill="#1c1e21" text-anchor="middle">index</text>
+<text x="20" y="641" dy=".35em" font-size="10.5" fill="#5c6066"></text>
+<text x="20" y="656" dy=".35em" font-size="10.5" fill="#5c6066">MW-1-8-9.xls · OpenUCL 1.0.0-beta.3</text>
+</svg>

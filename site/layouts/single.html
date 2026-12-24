@@ -1,0 +1,2 @@
+{{ define "main" }}{{ partial "hero.html" . }}
+{{ if .Params.sections }}{{ .Content }}{{ else }}<section><div class="in prose">{{ .Content | replaceRE `(?s)<h1[^>]*>.*?</h1>` "" | safeHTML }}</div></section>{{ end }}{{ end }}

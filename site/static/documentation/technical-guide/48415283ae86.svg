@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 272" width="700" height="272" font-family="Noto Sans, Segoe UI, sans-serif">
+<text x="46.00" y="15.85" font-size="11" fill="#191919" text-anchor="start" font-weight="600">Coverage of the 95% limit, %; dashed: 95%</text>
+<text x="46.00" y="37.85" font-size="11" fill="#191919" text-anchor="start" font-weight="600">Gamma, k = 0.5</text>
+<line x1="46.00" y1="210.00" x2="188.00" y2="210.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="39.00" y="213.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">50</text>
+<line x1="46.00" y1="178.00" x2="188.00" y2="178.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="39.00" y="181.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">60</text>
+<line x1="46.00" y1="146.00" x2="188.00" y2="146.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="39.00" y="149.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">70</text>
+<line x1="46.00" y1="114.00" x2="188.00" y2="114.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="39.00" y="117.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">80</text>
+<line x1="46.00" y1="82.00" x2="188.00" y2="82.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="39.00" y="85.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">90</text>
+<line x1="46.00" y1="50.00" x2="188.00" y2="50.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="39.00" y="53.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">100</text>
+<line x1="46.00" y1="66.00" x2="188.00" y2="66.00" stroke="#191919" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="54.00" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">10</text>
+<text x="91.93" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">20</text>
+<text x="142.07" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">50</text>
+<text x="180.00" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">100</text>
+<polyline points="54.00,79.06 91.93,87.50 114.12,83.66 142.07,78.61 180.00,72.72" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="54.00" cy="79.06" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="91.93" cy="87.50" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="114.12" cy="83.66" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="142.07" cy="78.61" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="180.00" cy="72.72" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="54.00,59.86 91.93,68.05 114.12,66.38 142.07,66.64 180.00,64.78" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="54.00" cy="59.86" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="91.93" cy="68.05" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="114.12" cy="66.38" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="142.07" cy="66.64" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="180.00" cy="64.78" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="54.00,60.14 91.93,68.18 114.12,65.84 142.07,64.11 180.00,60.85" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="54.00" cy="60.14" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="91.93" cy="68.18" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="114.12" cy="65.84" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="142.07" cy="64.11" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="180.00" cy="60.85" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="54.00,85.74 91.93,92.56 114.12,88.27 142.07,81.74 180.00,75.63" fill="none" stroke="#8e5bd0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="54.00" cy="85.74" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="91.93" cy="92.56" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="114.12" cy="88.27" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="142.07" cy="81.74" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="180.00" cy="75.63" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="212.00" y="37.85" font-size="11" fill="#191919" text-anchor="start" font-weight="600">Lognormal, σ = 0.5</text>
+<line x1="212.00" y1="210.00" x2="354.00" y2="210.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="212.00" y1="178.00" x2="354.00" y2="178.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="212.00" y1="146.00" x2="354.00" y2="146.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="212.00" y1="114.00" x2="354.00" y2="114.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="212.00" y1="82.00" x2="354.00" y2="82.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="212.00" y1="50.00" x2="354.00" y2="50.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="212.00" y1="66.00" x2="354.00" y2="66.00" stroke="#191919" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="220.00" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">10</text>
+<text x="257.93" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">20</text>
+<text x="308.07" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">50</text>
+<text x="346.00" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">100</text>
+<polyline points="220.00,59.41 257.93,66.48 280.12,63.54 308.07,59.31 346.00,55.86" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="220.00" cy="59.41" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="257.93" cy="66.48" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="280.12" cy="63.54" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="308.07" cy="59.31" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="346.00" cy="55.86" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="220.00,56.34 257.93,64.75 280.12,61.87 308.07,58.80 346.00,55.79" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="220.00" cy="56.34" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="257.93" cy="64.75" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="280.12" cy="61.87" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="308.07" cy="58.80" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="346.00" cy="55.79" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="220.00,62.90 257.93,74.29 280.12,70.80 308.07,66.16 346.00,60.91" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="220.00" cy="62.90" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="257.93" cy="74.29" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="280.12" cy="70.80" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="308.07" cy="66.16" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="346.00" cy="60.91" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="220.00,66.64 257.93,82.32 280.12,79.28 308.07,78.03 346.00,77.01" fill="none" stroke="#8e5bd0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="220.00" cy="66.64" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="257.93" cy="82.32" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="280.12" cy="79.28" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="308.07" cy="78.03" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="346.00" cy="77.01" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="378.00" y="37.85" font-size="11" fill="#191919" text-anchor="start" font-weight="600">Lognormal, σ = 1</text>
+<line x1="378.00" y1="210.00" x2="520.00" y2="210.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="378.00" y1="178.00" x2="520.00" y2="178.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="378.00" y1="146.00" x2="520.00" y2="146.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="378.00" y1="114.00" x2="520.00" y2="114.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="378.00" y1="82.00" x2="520.00" y2="82.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="378.00" y1="50.00" x2="520.00" y2="50.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="378.00" y1="66.00" x2="520.00" y2="66.00" stroke="#191919" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="386.00" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">10</text>
+<text x="423.93" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">20</text>
+<text x="474.07" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">50</text>
+<text x="512.00" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">100</text>
+<polyline points="386.00,83.79 423.93,93.10 446.12,89.55 474.07,82.03 512.00,74.26" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="386.00" cy="83.79" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="423.93" cy="93.10" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="446.12" cy="89.55" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="474.07" cy="82.03" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="512.00" cy="74.26" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="386.00,68.08 423.93,78.99 446.12,78.99 474.07,73.23 512.00,68.18" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="386.00" cy="68.08" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="423.93" cy="78.99" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="446.12" cy="78.99" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="474.07" cy="73.23" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="512.00" cy="68.18" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="386.00,77.87 423.93,96.11 446.12,98.22 474.07,99.98 512.00,106.16" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="386.00" cy="77.87" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="423.93" cy="96.11" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="446.12" cy="98.22" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="474.07" cy="99.98" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="512.00" cy="106.16" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="386.00,93.33 423.93,102.19 446.12,100.62 474.07,91.95 512.00,85.71" fill="none" stroke="#8e5bd0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="386.00" cy="93.33" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="423.93" cy="102.19" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="446.12" cy="100.62" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="474.07" cy="91.95" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="512.00" cy="85.71" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="544.00" y="37.85" font-size="11" fill="#191919" text-anchor="start" font-weight="600">Lognormal, σ = 1.5</text>
+<line x1="544.00" y1="210.00" x2="686.00" y2="210.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="544.00" y1="178.00" x2="686.00" y2="178.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="544.00" y1="146.00" x2="686.00" y2="146.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="544.00" y1="114.00" x2="686.00" y2="114.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="544.00" y1="82.00" x2="686.00" y2="82.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="544.00" y1="50.00" x2="686.00" y2="50.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<line x1="544.00" y1="66.00" x2="686.00" y2="66.00" stroke="#191919" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="552.00" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">10</text>
+<text x="589.93" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">20</text>
+<text x="640.07" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">50</text>
+<text x="678.00" y="225.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">100</text>
+<polyline points="552.00,128.98 589.93,132.37 612.12,127.47 640.07,118.10 678.00,105.71" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="552.00" cy="128.98" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="589.93" cy="132.37" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="612.12" cy="127.47" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="640.07" cy="118.10" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="678.00" cy="105.71" r="3.4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="552.00,88.30 589.93,100.98 612.12,100.75 640.07,95.79 678.00,90.32" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="552.00" cy="88.30" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="589.93" cy="100.98" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="612.12" cy="100.75" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="640.07" cy="95.79" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="678.00" cy="90.32" r="3.4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="552.00,93.49 589.93,115.34 612.12,127.54 640.07,140.08 678.00,167.86" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="552.00" cy="93.49" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="589.93" cy="115.34" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="612.12" cy="127.54" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="640.07" cy="140.08" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="678.00" cy="167.86" r="3.4" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<polyline points="552.00,136.40 589.93,136.46 612.12,132.59 640.07,122.77 678.00,110.80" fill="none" stroke="#8e5bd0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="552.00" cy="136.40" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="589.93" cy="136.46" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="612.12" cy="132.59" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="640.07" cy="122.77" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="678.00" cy="110.80" r="3.4" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="690.00" y="245.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">number of observations n (log scale); 50% of nondetects</text>
+<line x1="46.00" y1="262.00" x2="64.00" y2="262.00" stroke="#257de0" stroke-width="2"/>
+<circle cx="55.00" cy="262.00" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="70.00" y="265.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">KM t</text>
+<line x1="115.20" y1="262.00" x2="133.20" y2="262.00" stroke="#f47230" stroke-width="2"/>
+<circle cx="124.20" cy="262.00" r="4.0" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<text x="139.20" y="265.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">KM adjusted gamma</text>
+<line x1="266.30" y1="262.00" x2="284.30" y2="262.00" stroke="#00b894" stroke-width="2"/>
+<circle cx="275.30" cy="262.00" r="4.0" fill="#00b894" stroke="#ffffff" stroke-width="1.5"/>
+<text x="290.30" y="265.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">KM H-UCL</text>
+<line x1="360.70" y1="262.00" x2="378.70" y2="262.00" stroke="#8e5bd0" stroke-width="2"/>
+<circle cx="369.70" cy="262.00" r="4.0" fill="#8e5bd0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="384.70" y="265.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">LROS t</text>
+</svg>

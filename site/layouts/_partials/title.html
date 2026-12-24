@@ -1,0 +1,4 @@
+{{- /* The pages of docs/ have no front matter: their title is the first line */ -}}
+{{- $title := .Title -}}
+{{- with findRESubmatch `^\s*# (.+)` .RawContent 1 }}{{ $title = index (index . 0) 1 | strings.TrimSpace }}{{ end -}}
+{{- return $title -}}
