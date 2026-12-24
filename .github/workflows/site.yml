@@ -1,0 +1,52 @@
+name: Site
+
+# openucl.org. A pull request builds the site and checks its links; a push to main also publishes it.
+on:
+  push:
+    branches: [main]
+    paths: &paths [site/**, docs/**, examples/**, assets/openucl.svg, .github/workflows/site.yml]
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HUGO: 0.173.0
+      SHA256: 9fbb26f0856f77526827852818a34afd336b7739cbb48a9780177741dd596f22
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Hugo
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/hugo.tar.gz" "https://github.com/gohugoio/hugo/releases/download/v$HUGO/hugo_extended_${HUGO}_linux-amd64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/hugo.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/hugo.tar.gz" -C "$RUNNER_TEMP" hugo
+      - run: '"$RUNNER_TEMP/hugo" --panicOnWarning'
+      - run: python3 tools/check_links.py
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/public
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    # Not two at once, and never stopped halfway.
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

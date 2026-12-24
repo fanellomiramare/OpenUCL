@@ -1,0 +1,4 @@
+{{- /* The result in the opening of the home: on a phone only its first cards, large enough to read */ -}}
+{{- $all := (resources.Get "images/ucl-sheet.png").Crop "753x704 TopLeft webp q92" }}{{ $top := (resources.Get "images/ucl-sheet.png").Crop "636x226 TopLeft webp q92" -}}
+<picture><source media="(max-width:600px)" srcset="{{ $top.RelPermalink }}" width="636" height="226"><img src="{{ $all.RelPermalink }}" width="753" height="704" alt="A result in OpenUCL: arsenic, 24 values, 13 nondetects. Suggested 95% UCL 1.23121, with the reason and the table of the other methods" fetchpriority="high"></picture>
+{{- /**/ -}}

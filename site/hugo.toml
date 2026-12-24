@@ -1,0 +1,47 @@
+baseURL = "https://openucl.org/"
+title = "OpenUCL"
+locale = "en"
+disableKinds = ["taxonomy", "term", "RSS"]
+enableRobotsTXT = true
+
+[params]
+version = "1.0.0-beta.3" # the release that the site describes
+github = "https://github.com/fanellomiramare/OpenUCL"
+mail = "info@openucl.org"
+description = "Free, open-source environmental statistics for Windows, macOS and Linux: upper confidence limits (UCLs), background values, tests and trends, with the methods of ProUCL."
+
+[markup.goldmark.extensions]
+typographer = false # the text of docs/ as GitHub shows it: "--" stays "--"
+
+[markup.goldmark.renderer]
+unsafe = true # the pages of docs/ use <br>
+
+[security]
+allowContent = ["^text/(markdown|html)$"] # our own pages, some written in HTML
+
+# The pages of docs/, their images and the PDF guides are read from the repository: no copies here.
+[module]
+mounts = [
+  { source = "content", target = "content" },
+  { source = "../docs", target = "content/documentation", files = ["*.md"] },
+  { source = "layouts", target = "layouts" },
+  { source = "data", target = "data" },
+  { source = "assets", target = "assets" },
+  { source = "../docs/images", target = "assets/images" },
+  { source = "../assets/openucl.svg", target = "assets/openucl.svg" },
+  { source = "static", target = "static" },
+  { source = "../assets/openucl.svg", target = "static/openucl.svg" },
+  { source = "../docs", target = "static/documentation", files = ["*.pdf"] },
+  { source = "../examples", target = "static/examples", files = ["*.csv"] },
+]
+
+[menus]
+main = [
+  { name = "Download", pageRef = "/download", weight = 1 },
+  { name = "Get started", pageRef = "/get-started", weight = 2 },
+  { name = "Documentation", pageRef = "/documentation", weight = 3 },
+  { name = "Validation", pageRef = "/validation", weight = 4 },
+  { name = "Coming from ProUCL", pageRef = "/coming-from-proucl", weight = 5 },
+  { name = "News", pageRef = "/news", weight = 6 },
+  { name = "About", pageRef = "/about", weight = 7 },
+]

@@ -1,0 +1,15 @@
+---
+title: Your first UCL
+linkTitle: Get started
+description: From the download to a saved result in four steps, with the arsenic data of the ProUCL examples.
+lead: From a file of data to a result, in four steps. The UCL, or upper confidence limit, is a careful estimate of the mean of a site; it is high enough that the true mean is probably below it.
+sections: true
+---
+<section><div class="in"><p>First <a href="/download/">install OpenUCL</a>, and open it.</p><ol class="steps">
+<li><div><h2>Open a file</h2><p>Choose <b>File → Open…</b>, or drop the file on the window. Excel and CSV files both work.</p><p>The example is <code>Oahu.xls</code>, installed with ProUCL. Without ProUCL, take <a href="/examples/workshop.csv">workshop.csv</a> (invented data) and follow <a href="/documentation/user-guide/#chapter-17">chapter 17 of the User Guide</a>.</p></div>{{< img "ucl-data.png" "The data in the window: the columns Arsenic and D_Arsenic, with the nondetects in blue" >}}</li>
+<li><div><h2>Ask the question</h2><p>Choose <b>UCLs/EPCs → With NDs → All…</b></p><p>NDs are nondetects: the values below the detection limit. If you have none, the result is the same.</p></div>{{< img "ucl-menu.png" "The menu UCLs/EPCs open on With NDs, with the entries Normal, Gamma, Lognormal, Nonparametric and All" >}}</li>
+<li><div><h2>Tick and compute</h2><p>Tick <b>Arsenic</b>, leave the rest, and press <b>Compute</b>.</p></div>{{< img "ucl-dialog.png" "The dialog UCLs and EPCs: Arsenic is ticked, with 24 values and 13 nondetects" >}}</li>
+<li><div><h2>Read the answer</h2><p>The suggested UCL is <b>1.23</b>, in the unit of your data. Beside it, what the values look like; below, why this method was chosen.</p><p>Compare the UCL, not the average, with your limit. To keep the result: <b>File → Save As…</b></p></div>{{< img "ucl-answer.png" "The result for arsenic: 24 values, distribution normal, suggested 95% UCL 1.23121 with the method KM (t)" >}}</li></ol></div></section>
+<section class="alt"><div class="in"><h2>Then</h2><div class="three"><div><h3><a href="/documentation/user-guide/#chapter-4">Your own data</a></h3><p>How a file should look, and what to do with “less than”.</p></div>
+<div><h3><a href="/documentation/user-guide/#chapter-7">What the result means</a></h3><p>Below the limit, above it, or in doubt.</p></div>
+<div><h3><a href="/documentation/user-guide/#chapter-18">In a report</a></h3><p>What to write, and what to attach.</p></div></div></div></section>

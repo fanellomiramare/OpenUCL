@@ -1,0 +1,11 @@
+{{- /* One level of the errors of ProUCL, read from docs/differences-from-proucl.md. In: level, rows (0 = all), page */ -}}
+{{- $raw := replace (site.GetPage "/documentation/differences-from-proucl").RawContent "\r\n" "\n" -}}
+{{- $parts := split $raw (printf "\n### %s errors\n" .level) -}}
+{{- if ne (len $parts) 2 }}{{ errorf "docs/differences-from-proucl.md: no section %q" .level }}{{ end -}}
+{{- $part := index (split (index $parts 1) "\n##") 0 | strings.TrimSpace -}}
+{{- $part = replaceRE `(?m)^\| (?:🔴 |🟠 )?\| ` "| " $part | replaceRE `(?m)^\|---` "" -}}
+{{- $part = replace $part "](#" "](differences-from-proucl.md#" -}}
+{{- if eq .level "Minor" }}{{ $part = replaceRE `^🟡[^\n]*\n+` "" $part | replaceRE ` 📘:` " (its own Technical Guide says otherwise):" }}{{ end -}}
+{{- $part = replaceRE ` 📘( \||:|$)` "<small>Its own Technical Guide says otherwise</small>$1" $part -}}
+{{- with .rows }}{{ $part = delimit (first (add 2 .) (split $part "\n")) "\n" }}{{ end -}}
+<div class="found">{{ .page.RenderString (dict "display" "block") $part }}</div>

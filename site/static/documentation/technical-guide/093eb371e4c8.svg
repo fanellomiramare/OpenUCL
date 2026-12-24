@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 262" width="640" height="262" font-family="Noto Sans, Segoe UI, sans-serif">
+<line x1="50.00" y1="205.00" x2="620.00" y2="205.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="42.00" y="208.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">0</text>
+<line x1="50.00" y1="156.00" x2="620.00" y2="156.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="42.00" y="159.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">0.5</text>
+<line x1="50.00" y1="107.00" x2="620.00" y2="107.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="42.00" y="110.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">1</text>
+<line x1="50.00" y1="58.00" x2="620.00" y2="58.00" stroke="#e7e7e7" stroke-width="1.0"/>
+<text x="42.00" y="61.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">1.5</text>
+<text x="50.00" y="17.85" font-size="11" fill="#191919" text-anchor="start" font-weight="600">Distance of the 95% limit from the mean, in standard deviations</text>
+<polyline points="60.00,111.93 105.12,124.40 140.12,132.91 168.72,139.19 213.84,148.01 248.84,154.03 312.44,163.38 357.56,168.96 421.16,175.57 501.28,182.20 610.00,188.88" fill="none" stroke="#b9b9b9" stroke-width="2" stroke-linejoin="round"/>
+<polyline points="60.00,39.79 105.12,89.69 140.12,111.57 168.72,124.38 213.84,139.36 248.84,148.19 312.44,160.43 357.56,167.11 421.16,174.60 501.28,181.76 610.00,188.73" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="60.00" cy="39.79" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="60.00" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">3</text>
+<text x="69.00" y="36.64" font-size="11" fill="#191919" text-anchor="start" font-weight="400">1.69</text>
+<circle cx="105.12" cy="89.69" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="105.12" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">4</text>
+<circle cx="140.12" cy="111.57" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="140.12" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">5</text>
+<text x="149.12" y="108.42" font-size="11" fill="#191919" text-anchor="start" font-weight="400">0.95</text>
+<circle cx="168.72" cy="124.38" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="168.72" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">6</text>
+<circle cx="213.84" cy="139.36" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="213.84" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">8</text>
+<circle cx="248.84" cy="148.19" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="248.84" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">10</text>
+<text x="257.84" y="145.04" font-size="11" fill="#191919" text-anchor="start" font-weight="400">0.58</text>
+<circle cx="312.44" cy="160.43" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="312.44" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">15</text>
+<circle cx="357.56" cy="167.11" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="357.56" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">20</text>
+<text x="366.56" y="163.96" font-size="11" fill="#191919" text-anchor="start" font-weight="400">0.39</text>
+<circle cx="421.16" cy="174.60" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="421.16" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">30</text>
+<circle cx="501.28" cy="181.76" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="501.28" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">50</text>
+<text x="510.28" y="178.61" font-size="11" fill="#191919" text-anchor="start" font-weight="400">0.24</text>
+<circle cx="610.00" cy="188.73" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="610.00" y="221.50" font-size="10" fill="#666666" text-anchor="middle" font-weight="400">100</text>
+<text x="620.00" y="238.85" font-size="11" fill="#666666" text-anchor="end" font-weight="400">number of observations n (log scale)</text>
+<line x1="50.00" y1="252.00" x2="68.00" y2="252.00" stroke="#257de0" stroke-width="2"/>
+<circle cx="59.00" cy="252.00" r="4.0" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="74.00" y="255.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">Student's t, standard deviation estimated</text>
+<line x1="352.30" y1="252.00" x2="370.30" y2="252.00" stroke="#b9b9b9" stroke-width="2"/>
+<circle cx="361.30" cy="252.00" r="4.0" fill="#b9b9b9" stroke="#ffffff" stroke-width="1.5"/>
+<text x="376.30" y="255.85" font-size="11" fill="#191919" text-anchor="start" font-weight="400">normal, standard deviation known</text>
+</svg>

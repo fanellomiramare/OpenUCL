@@ -1,0 +1,1 @@
+{{ partial "errors.html" (dict "level" (.Get 0) "rows" (.Get 1 | default 0 | int) "page" .Page) }}

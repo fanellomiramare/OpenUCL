@@ -13,6 +13,8 @@ one small program, with nothing else to install.
 [![Release](https://img.shields.io/github/v/release/fanellomiramare/OpenUCL)](https://github.com/fanellomiramare/OpenUCL/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
+**Website** — [openucl.org](https://openucl.org/)
+
 **New here?** The [User Guide](docs/user-guide.pdf) goes from your data to a result you can explain, one question at a time.
 
 **Download** — [Windows](#download) · [macOS](#download) · [Linux](#download) · [All releases](https://github.com/fanellomiramare/OpenUCL/releases)
@@ -39,8 +41,8 @@ installation. 👉 [Latest release](https://github.com/fanellomiramare/OpenUCL/r
 | **Portable** | command line: [Windows](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-win-x64.zip) · [macOS](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-osx-universal.zip) · [Linux x64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/cli-linux-arm64.zip)<br>window: [Windows](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-win-x64.zip) · [macOS](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-osx-universal.zip) · [Linux x64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-x64.zip) · [arm64](https://github.com/fanellomiramare/OpenUCL/releases/latest/download/gui-linux-arm64.zip) | Nothing to install: unzip and run. The Linux command line runs on any distribution, the window on those with glibc 2.39 or later. |
 
 > [!IMPORTANT]
-> **The installers are not signed yet**, so the system warns about them. Download them only from this page;
-> `SHA256SUMS` in each release lets you check them.
+> **The installers are not signed yet**, so the system warns about them. Download them only from this page
+> or from [openucl.org](https://openucl.org/download/); `SHA256SUMS` in each release lets you check them.
 > - **Windows:** "Windows protected your PC" → **More info** → **Run anyway**. On a computer managed by an
 >   organization this may be blocked: ask its administrators, or try the portable files.
 > - **macOS:** after the first attempt to open the .pkg, go to **System Settings → Privacy & Security** and choose
@@ -284,6 +286,7 @@ Version-by-version changelog: [Releases](https://github.com/fanellomiramare/Open
 - [Where OpenUCL differs from ProUCL](docs/differences-from-proucl.md) — the errors found in ProUCL, sorted by
   severity, its limits, and every other known difference, with the numbers
 - [Validation](docs/validation.md) — the numbers compared with R and ProUCL, and [how to repeat it](validation/README.md)
+- [The site](site/README.md) — the source of openucl.org, and how to build it
 - [Examples](examples/README.md) — ready-made inputs and the exact commands to try them
 - [ProUCL Technical Guide 5.2](https://www.epa.gov/land-research/proucl-software) —
   the methodological reference (public domain); each implementation cites the

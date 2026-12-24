@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="512" viewBox="0 0 640 512" font-family="'Segoe UI', Ubuntu, 'Helvetica Neue', Arial, sans-serif">
+<rect width="640" height="512" fill="#ffffff"/>
+<text x="20" y="20" dy=".35em" font-size="17" fill="#1c1e21">Example of 25 values: normal Q-Q plot</text>
+<text x="20" y="40" dy=".35em" font-size="12" fill="#5c6066">every value detected</text>
+<line x1="66" y1="424" x2="620" y2="424" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="424" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">0</text>
+<line x1="66" y1="326.39" x2="620" y2="326.39" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="326.39" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">50</text>
+<line x1="66" y1="228.79" x2="620" y2="228.79" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="228.79" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">100</text>
+<line x1="66" y1="131.18" x2="620" y2="131.18" stroke="#e8eaed" stroke-width="1"/>
+<text x="58" y="131.18" dy=".35em" font-size="12" fill="#5c6066" text-anchor="end">150</text>
+<text transform="translate(14 245) rotate(-90)" dy=".35em" font-size="12" fill="#1c1e21" text-anchor="middle">X</text>
+<line x1="81.85" y1="66" x2="81.85" y2="424" stroke="#e8eaed" stroke-width="1"/>
+<text x="81.85" y="439" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">-2</text>
+<line x1="212.42" y1="66" x2="212.42" y2="424" stroke="#e8eaed" stroke-width="1"/>
+<text x="212.42" y="439" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">-1</text>
+<line x1="343" y1="66" x2="343" y2="424" stroke="#e8eaed" stroke-width="1"/>
+<text x="343" y="439" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">0</text>
+<line x1="473.58" y1="66" x2="473.58" y2="424" stroke="#e8eaed" stroke-width="1"/>
+<text x="473.58" y="439" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">1</text>
+<line x1="604.15" y1="66" x2="604.15" y2="424" stroke="#e8eaed" stroke-width="1"/>
+<text x="604.15" y="439" dy=".35em" font-size="12" fill="#5c6066" text-anchor="middle">2</text>
+<path d="M86.52 422.88L90.79 422.41L95.07 421.82L99.34 421.12L103.62 420.32L107.89 419.41L112.17 418.41L116.44 417.32L120.72 416.14L124.99 414.88L129.27 413.54L133.54 412.12L137.81 410.63L142.09 409.08L146.36 407.45L150.64 405.77L154.91 404.03L159.19 402.23L163.46 400.37L167.74 398.47L172.01 396.51L176.29 394.5L180.56 392.45L184.84 390.36L189.11 388.22L193.39 386.04L197.66 383.83L201.94 381.57L206.21 379.28L210.48 376.96L214.76 374.6L219.03 372.2L223.31 369.78L227.58 367.33L231.86 364.85L236.13 362.34L240.41 359.8L244.68 357.23L248.96 354.64L253.23 352.03L257.51 349.39L261.78 346.73L266.06 344.04L270.33 341.33L274.6 338.6L278.88 335.85L283.15 333.08L287.43 330.28L291.7 327.47L295.98 324.64L300.25 321.79L304.53 318.91L308.8 316.02L313.08 313.11L317.35 310.19L321.63 307.24L325.9 304.28L330.18 301.29L334.45 298.29L338.73 295.28L343 292.24L347.27 289.19L351.55 286.11L355.82 283.03L360.1 279.92L364.37 276.79L368.65 273.65L372.92 270.49L377.2 267.31L381.47 264.11L385.75 260.89L390.02 257.65L394.3 254.4L398.57 251.12L402.85 247.83L407.12 244.51L411.4 241.17L415.67 237.81L419.94 234.43L424.22 231.03L428.49 227.6L432.77 224.15L437.04 220.68L441.32 217.18L445.59 213.65L449.87 210.1L454.14 206.52L458.42 202.92L462.69 199.28L466.97 195.61L471.24 191.91L475.52 188.18L479.79 184.42L484.06 180.62L488.34 176.79L492.61 172.91L496.89 169L501.16 165.05L505.44 161.06L509.71 157.02L513.99 152.93L518.26 148.8L522.54 144.62L526.81 140.38L531.09 136.09L535.36 131.75L539.64 127.34L543.91 122.87L548.19 118.34L552.46 113.74L556.73 109.07L561.01 104.32L565.28 99.49L569.56 94.58L573.83 89.58L578.11 84.5L582.38 79.31L586.66 74.03L590.93 68.64L595.21 66L595.21 253.45L590.93 254.04L586.66 254.74L582.38 255.55L578.11 256.45L573.83 257.45L569.56 258.55L565.28 259.73L561.01 260.99L556.73 262.33L552.46 263.74L548.19 265.23L543.91 266.79L539.64 268.41L535.36 270.09L531.09 271.84L526.81 273.64L522.54 275.49L518.26 277.4L513.99 279.35L509.71 281.36L505.44 283.41L501.16 285.51L496.89 287.64L492.61 289.82L488.34 292.04L484.06 294.29L479.79 296.58L475.52 298.91L471.24 301.27L466.97 303.66L462.69 306.08L458.42 308.54L454.14 311.02L449.87 313.53L445.59 316.07L441.32 318.63L437.04 321.22L432.77 323.83L428.49 326.47L424.22 329.14L419.94 331.82L415.67 334.53L411.4 337.26L407.12 340.01L402.85 342.79L398.57 345.58L394.3 348.39L390.02 351.23L385.75 354.08L381.47 356.95L377.2 359.84L372.92 362.75L368.65 365.68L364.37 368.62L360.1 371.59L355.82 374.57L351.55 377.57L347.27 380.59L343 383.62L338.73 386.68L334.45 389.75L330.18 392.84L325.9 395.95L321.63 399.07L317.35 402.21L313.08 405.38L308.8 408.56L304.53 411.75L300.25 414.97L295.98 418.21L291.7 421.47L287.43 424L283.15 424L278.88 424L274.6 424L270.33 424L266.06 424L261.78 424L257.51 424L253.23 424L248.96 424L244.68 424L240.41 424L236.13 424L231.86 424L227.58 424L223.31 424L219.03 424L214.76 424L210.48 424L206.21 424L201.94 424L197.66 424L193.39 424L189.11 424L184.84 424L180.56 424L176.29 424L172.01 424L167.74 424L163.46 424L159.19 424L154.91 424L150.64 424L146.36 424L142.09 424L137.81 424L133.54 424L129.27 424L124.99 424L120.72 424L116.44 424L112.17 424L107.89 424L103.62 424L99.34 424L95.07 424L90.79 424L86.52 424z" fill="#257de0" fill-opacity="0.13"/>
+<line x1="222.16" y1="424" x2="620" y2="140.64" stroke="#257de0" stroke-width="2"/>
+<circle cx="86.52" cy="423.32" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="144.63" cy="422.34" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="178.56" cy="419.03" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="204.01" cy="419" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="225.04" cy="417.42" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="243.39" cy="414.45" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="259.95" cy="414.06" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="275.27" cy="412.99" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="289.71" cy="410.26" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="303.52" cy="396.34" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="316.9" cy="394.21" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="330.02" cy="389.6" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="343" cy="387.36" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="355.98" cy="377.77" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="369.1" cy="375.11" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="382.48" cy="361.98" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="396.29" cy="305.49" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="410.73" cy="293.03" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="426.05" cy="282.23" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="442.61" cy="270.1" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="460.96" cy="267.66" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="481.99" cy="203.36" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="507.44" cy="195.53" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="541.37" cy="103.21" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="599.48" cy="92.47" r="4.3" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<circle cx="84" cy="80" r="5" fill="#257de0" fill-opacity="0.8" stroke="#ffffff" stroke-width="1"/>
+<text x="95" y="80" dy=".35em" font-size="12" fill="#1c1e21" stroke="#ffffff" stroke-width="3" paint-order="stroke">X · R 0.899</text>
+<line x1="66" y1="424" x2="620" y2="424" stroke="#c4c8cd" stroke-width="1"/>
+<text x="343" y="457" dy=".35em" font-size="12" fill="#1c1e21" text-anchor="middle">Theoretical quantiles (standard normal)</text>
+<text x="20" y="482" dy=".35em" font-size="10.5" fill="#5c6066">Line: least squares. Band: 95% pointwise interval if the distribution is right. Blom plotting positions.</text>
+<text x="20" y="497" dy=".35em" font-size="10.5" fill="#5c6066">example-5-1.csv · OpenUCL 1.0.0-beta.3</text>
+</svg>

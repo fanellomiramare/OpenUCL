@@ -1,0 +1,2 @@
+<section class="hero"><div class="in">{{ if and .File (eq .Section "documentation") .IsPage }}<p class="small"><a href="/documentation/">Documentation</a></p>{{ end }}{{ $title := partial "title.html" . }}<h1 id="{{ $title | anchorize }}">{{ $title }}</h1>
+{{ with .Params.lead }}<p class="lead">{{ replace . "VERSION" site.Params.version | safeHTML }}</p>{{ end }}{{ if and (eq .Section "news") .IsPage }}<p class="small"><time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "2 January 2006" }}</time></p>{{ end }}</div></section>

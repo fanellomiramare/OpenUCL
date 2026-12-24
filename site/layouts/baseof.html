@@ -1,0 +1,30 @@
+{{- $title := partial "title.html" . -}}
+{{- $lang := .Params.lang | default site.Language.Locale -}}
+{{- $description := .Description | default site.Params.description -}}
+{{- $css := resources.Get "css/main.css" | minify | fingerprint -}}
+<!DOCTYPE html>
+<html lang="{{ $lang }}">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ if .IsHome }}OpenUCL: open-source environmental statistics{{ else }}{{ $title }}{{ if not (in $title "OpenUCL") }} · OpenUCL{{ end }}{{ end }}</title>
+<meta name="description" content="{{ $description }}">
+<link rel="canonical" href="{{ .Permalink }}">
+<link rel="icon" href="/openucl.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+<meta property="og:title" content="{{ if .IsHome }}OpenUCL{{ else }}{{ $title }}{{ end }}"><meta property="og:description" content="{{ $description }}">
+<meta property="og:type" content="website"><meta property="og:url" content="{{ .Permalink }}"><meta property="og:image" content="{{ (resources.Get "images/ucl-sheet.png").Permalink }}">
+<script>try{const t=localStorage.theme;if(t)document.documentElement.dataset.theme=t}catch{}</script>
+</head>
+<body{{ if not .IsHome }} class="page"{{ end }}>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="in"><a class="logo" href="/"><img src="/openucl.svg" alt="" width="36" height="36">OpenUCL</a>{{ partial "tools.html" . }}
+<nav aria-label="Main">{{ $here := . }}{{ range site.Menus.main }}<a href="{{ .URL }}"{{ if $here.IsMenuCurrent "main" . }} aria-current="page"{{ else if $here.HasMenuCurrent "main" . }} aria-current="true"{{ end }}>{{ .Name }}</a>{{ end }}</nav></div></header>
+<main id="main">{{ block "main" . }}{{ end }}</main>
+<footer lang="en"><div class="in"><p><strong>Not affiliated with or endorsed by the U.S. EPA.</strong> ProUCL is a U.S. EPA product, named here only to describe the methods and the comparison.
+In OpenUCL, UCL means <i>upper confidence limit</i>: the project has no connection with University College London.</p>
+<p>Open source, Apache-2.0. Developed with AI coding assistants under human direction: <a href="/about/#ai">how</a>. This site sets no cookies; your browser remembers the theme you choose.</p>
+<p><a href="/privacy/">Privacy</a> · <a href="{{ site.Params.github }}">Source code</a> · <a href="{{ site.Params.github }}/issues">Report a problem</a> · <a href="/about/#contact">Contact</a> · <a href="/it/" lang="it" hreflang="it">In italiano</a></p></div></footer>
+{{ $js := resources.Get "js/main.js" | minify | fingerprint }}<script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+{{ define "main" }}{{ partial "hero.html" . }}
+{{ .Content }}
+{{ if eq .Section "news" }}<section><div class="in prose">{{ range .Pages.ByDate.Reverse }}<h2><a href="{{ .RelPermalink }}">{{ .Title }}</a></h2><p class="small"><time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "2 January 2006" }}</time></p><p>{{ .Description }}</p>{{ end }}
+<p style="margin-top:48px">Every earlier version, with what changed: <a href="{{ site.Params.github }}/releases">releases on GitHub</a>.</p></div></section>{{ end }}{{ end }}

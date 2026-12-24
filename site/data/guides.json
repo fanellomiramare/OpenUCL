@@ -1,0 +1,229 @@
+{
+ "user": {
+  "pages": 64,
+  "mb": "3.2",
+  "chapters": [
+   {
+    "id": "chapter-1",
+    "number": "1",
+    "title": "How do I get my first UCL in five minutes?"
+   },
+   {
+    "id": "chapter-2",
+    "number": "2",
+    "title": "Which menu answers my question?"
+   },
+   {
+    "id": "chapter-3",
+    "number": "3",
+    "title": "What is what in the window?"
+   },
+   {
+    "id": "chapter-4",
+    "number": "4",
+    "title": "How should my data file look?"
+   },
+   {
+    "id": "chapter-5",
+    "number": "5",
+    "title": "What do I do with “less than”?"
+   },
+   {
+    "id": "chapter-6",
+    "number": "6",
+    "title": "What do my data look like?"
+   },
+   {
+    "id": "chapter-7",
+    "number": "7",
+    "title": "Is the average concentration of my site below the limit?"
+   },
+   {
+    "id": "chapter-8",
+    "number": "8",
+    "title": "Which values are usual in the background?"
+   },
+   {
+    "id": "chapter-9",
+    "number": "9",
+    "title": "Which distribution fits my data?"
+   },
+   {
+    "id": "chapter-10",
+    "number": "10",
+    "title": "Is this single value strange?"
+   },
+   {
+    "id": "chapter-11",
+    "number": "11",
+    "title": "Is it above the limit, or below?"
+   },
+   {
+    "id": "chapter-12",
+    "number": "12",
+    "title": "Is the site different from the background?"
+   },
+   {
+    "id": "chapter-13",
+    "number": "13",
+    "title": "Are three or more areas different?"
+   },
+   {
+    "id": "chapter-14",
+    "number": "14",
+    "title": "Is the concentration going down?"
+   },
+   {
+    "id": "chapter-15",
+    "number": "15",
+    "title": "How many samples do I need?"
+   },
+   {
+    "id": "chapter-16",
+    "number": "16",
+    "title": "How do I do a hundred results at once?"
+   },
+   {
+    "id": "chapter-17",
+    "number": "17",
+    "title": "A complete case, from the file to the report"
+   },
+   {
+    "id": "chapter-18",
+    "number": "18",
+    "title": "How do I write it in a report?"
+   },
+   {
+    "id": "chapter-19",
+    "number": "19",
+    "title": "What does this message mean?"
+   },
+   {
+    "id": "chapter-20",
+    "number": "20",
+    "title": "I know ProUCL. What changes?"
+   },
+   {
+    "id": "chapter-21",
+    "number": "21",
+    "title": "Can I do it without the window?"
+   },
+   {
+    "id": "chapter-22",
+    "number": "22",
+    "title": "What does this word mean?"
+   }
+  ]
+ },
+ "technical": {
+  "pages": 141,
+  "mb": "4.4",
+  "chapters": [
+   {
+    "id": "ch01",
+    "number": "1",
+    "title": "Introduction"
+   },
+   {
+    "id": "ch02",
+    "number": "2",
+    "title": "Data and descriptive statistics"
+   },
+   {
+    "id": "ch03",
+    "number": "3",
+    "title": "Distributions and goodness of fit"
+   },
+   {
+    "id": "ch04",
+    "number": "4",
+    "title": "Estimation with nondetects"
+   },
+   {
+    "id": "ch05",
+    "number": "5",
+    "title": "Upper confidence limits of the mean"
+   },
+   {
+    "id": "ch06",
+    "number": "6",
+    "title": "Upper confidence limits with nondetects"
+   },
+   {
+    "id": "ch07",
+    "number": "7",
+    "title": "The suggested UCL"
+   },
+   {
+    "id": "ch08",
+    "number": "8",
+    "title": "Background threshold values"
+   },
+   {
+    "id": "ch09",
+    "number": "9",
+    "title": "Background threshold values with nondetects"
+   },
+   {
+    "id": "ch10",
+    "number": "10",
+    "title": "Outliers"
+   },
+   {
+    "id": "ch11",
+    "number": "11",
+    "title": "Hypothesis testing and one-sample tests"
+   },
+   {
+    "id": "ch12",
+    "number": "12",
+    "title": "Two-sample tests"
+   },
+   {
+    "id": "ch13",
+    "number": "13",
+    "title": "Comparing several groups"
+   },
+   {
+    "id": "ch14",
+    "number": "14",
+    "title": "Trend analysis"
+   },
+   {
+    "id": "ch15",
+    "number": "15",
+    "title": "Sample sizes and power"
+   },
+   {
+    "id": "ch16",
+    "number": "16",
+    "title": "Graphs"
+   },
+   {
+    "id": "ch17",
+    "number": "17",
+    "title": "Numerical methods"
+   },
+   {
+    "id": "ch18",
+    "number": "18",
+    "title": "Validation and differences from ProUCL"
+   },
+   {
+    "id": "app-a",
+    "number": "A",
+    "title": "Critical values"
+   },
+   {
+    "id": "app-b",
+    "number": "B",
+    "title": "From the output to the guide"
+   },
+   {
+    "id": "app-c",
+    "number": "C",
+    "title": "OpenUCL and EPA section numbers"
+   }
+  ]
+ }
+}
