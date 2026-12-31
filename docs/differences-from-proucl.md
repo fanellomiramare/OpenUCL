@@ -1,5 +1,8 @@
 # Where OpenUCL differs from ProUCL
 
+ProUCL made these methods available to everyone, and OpenUCL started from it. The differences are published here because better
+numbers help everyone; the errors found in OpenUCL are in the [validation](validation.md#what-the-campaign-corrected).
+
 OpenUCL reproduces ProUCL 5.2, and on most numbers the two programs agree: of those that both print on 41 sheets saved from
 ProUCL, three out of four are the same to the last digit ([validation](validation.md)). Where ProUCL's result is approximate or
 wrong, OpenUCL uses the correct method and lists the difference here, with the numbers to check it.

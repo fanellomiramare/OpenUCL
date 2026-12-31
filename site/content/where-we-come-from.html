@@ -1,14 +1,18 @@
 ---
-title: Coming from ProUCL
+title: Where we come from
+aliases: [/coming-from-proucl/]
 description: What stays the same between ProUCL 5.2 and OpenUCL, what changes, and the errors found in ProUCL, each with the numbers to check it.
-lead: ProUCL made these methods available to everyone, free, with a guide that explains them. OpenUCL starts from that work. This page says what stays the same, what changes, and what we found wrong.
+lead: ProUCL made these methods available to everyone, free, with a guide that explains them. OpenUCL starts from that work. This page says what stays the same, what changes, and what we learned by comparing.
 sections: true
 ---
 <section class="alt"><div class="in"><h2>In short</h2><div class="three"><div><h3>What stays the same</h3><p>The methods, the names of the menus and your .xls files. Of the numbers both programs print, three out of four agree to the last digit.</p></div>
 <div><h3>What changes</h3><p>One summary for many results, graphs ready for a report, a command line, and macOS and Linux beside Windows.</p></div>
 <div><h3>When a number differs</h3><p>Look for it in the <a href="/documentation/differences-from-proucl/">list of the differences</a>. If it is not there, <a href="/about/#contact">write to us</a>: the error may be ours.</p></div></div></div></section>
-<section id="found"><div class="in"><h2>What we found in ProUCL 5.2</h2>
-<p>In December 2026 we ran ProUCL 5.2 on its own example files, and on a few made for the purpose, and checked its sheets with OpenUCL and R. Most numbers were right. These were not, and OpenUCL does not repeat them.</p>
+<section style="padding-bottom:0"><div class="in"><h2>Before the list of errors</h2><p>ProUCL made environmental statistics available to everyone, and it inspired OpenUCL. We want to carry that work forward, not to compete with it.</p>
+<p>The list below is not a judgement on ProUCL or on the people who made it. We publish it because decisions on real sites depend on these numbers, and because anyone, the EPA included, can use it to improve. We hold our own program to the same rule: <a href="/validation/#corrected">its errors are published too</a>.</p>
+<p><a href="/philosophy/">Our philosophy</a></p></div></section>
+<section id="found"><div class="in"><h2>What we learned by comparing</h2>
+<p>In December 2026 we ran ProUCL 5.2.0, on Windows in Italian, on its own example files, and on a few made for the purpose, and checked its sheets with OpenUCL and R. Most numbers were right. These were not, and OpenUCL computes them in another way.</p>
 <h3 style="margin-top:32px">{{< count "serious" >}} serious errors</h3><p>They can give a wrong result, or change a decision, and nothing on the sheet warns.</p>
 {{< errors "Serious" >}}
 <div style="margin-top:36px"><details><summary>{{< count "moderate" >}} moderate errors <span>a number slightly off, a sheet that contradicts itself, or a fault that stops the work</span></summary>{{< errors "Moderate" >}}</details>

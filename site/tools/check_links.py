@@ -35,7 +35,8 @@ faults, outside, inside = [], set(), 0
 for path, page in pages.items():
     where = path.relative_to(PUBLIC).as_posix()
     faults += [f"{where}: {f}" for f in page.faults]
-    if page.h1 != 1 and "guide" not in where:
+    moved = 'http-equiv="refresh"' in path.read_text("utf8")  # the old address of a page
+    if page.h1 != 1 and "guide" not in where and not moved:
         faults.append(f"{where}: {page.h1} h1")
     for link in page.links:
         if link == "#":

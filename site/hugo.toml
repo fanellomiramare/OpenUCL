@@ -41,7 +41,8 @@ main = [
   { name = "Get started", pageRef = "/get-started", weight = 2 },
   { name = "Documentation", pageRef = "/documentation", weight = 3 },
   { name = "Validation", pageRef = "/validation", weight = 4 },
-  { name = "Coming from ProUCL", pageRef = "/coming-from-proucl", weight = 5 },
-  { name = "News", pageRef = "/news", weight = 6 },
-  { name = "About", pageRef = "/about", weight = 7 },
+  { name = "Where we come from", pageRef = "/where-we-come-from", weight = 5 },
+  { name = "Our Philosophy", pageRef = "/philosophy", weight = 6 },
+  { name = "News", pageRef = "/news", weight = 7 },
+  { name = "About", pageRef = "/about", weight = 8 },
 ]
