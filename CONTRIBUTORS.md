@@ -25,5 +25,5 @@ project from C# to Rust (v0.17.0).
 AI coding agents under human direction. Every contribution is committed to the
 public repository where it can be reviewed, tested and audited by anyone. All
 statistical algorithms are implemented from published, citable sources (the
-public-domain ProUCL Technical Guide and peer-reviewed literature), and each
+publicly available ProUCL Technical Guide and peer-reviewed literature), and each
 method carries references to the equations it implements.

@@ -15,8 +15,8 @@ Therefore, in this repository:
 
 - **Statistical implementations** must never be derived from the ProUCL binaries — only
   from:
-  - the public ProUCL **Technical Guide** and **User Guide** (works of the U.S. Federal
-    Government, public domain) — https://www.epa.gov/land-research/proucl-software
+  - the public ProUCL **Technical Guide** and **User Guide** (published by the
+    U.S. EPA) — https://www.epa.gov/land-research/proucl-software
   - peer-reviewed papers and standard statistical literature,
   - other open-source statistical libraries under compatible licenses.
 - **UI/UX workflow** may be mapped from the running ProUCL application by direct

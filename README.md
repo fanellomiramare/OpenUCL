@@ -154,13 +154,17 @@ one table, each cell with its Q-Q plot. And trends in time, well by well, with r
 | Data check | the number of missing values | also which cells are left out and why; nondetects and cells left out are colored in the grid |
 | Editing the data | cut, copy, paste, one column name at a time | also undo and redo, insert and delete rows and columns, fill a selection; a renamed variable keeps its `D_` column; nondetects and cells left out are marked again at every change |
 | Reproducibility | fixed output sheets | self-documenting sheets: command, options, seed, input hash |
-| License | free, closed source | open source (Apache-2.0) |
+| License | free | free and open source (Apache-2.0) |
 | Distribution | Windows installer | installers for Windows, macOS and Linux, and portable files |
 
-### Where ProUCL gets it wrong
+### What we learned by comparing
+
+ProUCL made environmental statistics available to everyone, and it inspired OpenUCL. We want to carry that work forward, not to
+compete with it, and we publish the differences we find because better numbers help everyone: [our philosophy](https://openucl.org/philosophy/).
+The [errors found in OpenUCL](docs/validation.md#what-the-campaign-corrected) are published too.
 
 Of the numbers that OpenUCL and ProUCL 5.2 both print, three out of four are the same to the last digit. These are the serious exceptions: ProUCL can give a wrong result,
-or lead to another decision, and nothing on its sheet warns. OpenUCL gives the correct one.
+or lead to another decision, and nothing on its sheet warns. The last column is the correct one, given by OpenUCL.
 
 | 🔴 Serious error | Case | ProUCL 5.2 | Correct |
 |---|---|---|---|
@@ -289,7 +293,7 @@ Version-by-version changelog: [Releases](https://github.com/fanellomiramare/Open
 - [The site](site/README.md) — the source of openucl.org, and how to build it
 - [Examples](examples/README.md) — ready-made inputs and the exact commands to try them
 - [ProUCL Technical Guide 5.2](https://www.epa.gov/land-research/proucl-software) —
-  the methodological reference (public domain); each implementation cites the
+  the methodological reference, publicly available from the EPA; each implementation cites the
   equations it reproduces
 
 ## Building from source
@@ -328,7 +332,7 @@ of the libraries it includes.
 
 OpenUCL is an independent open-source project, **not** affiliated with, endorsed by
 or sponsored by the U.S. EPA. All methods are implemented from publicly available
-documentation (the ProUCL Technical Guide and User Guide, works of the U.S. Federal
-Government) and peer-reviewed literature, with citations in the code. Statistical
+documentation (the ProUCL Technical Guide and User Guide, published by the U.S.
+EPA) and peer-reviewed literature, with citations in the code. Statistical
 results can drive regulatory decisions: always validate critical results and consult
 a qualified statistician when in doubt.

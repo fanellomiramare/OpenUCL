@@ -9,9 +9,9 @@ governmental agency.
   project solely to describe the statistical methodology that OpenUCL reimplements and to
   enable result interoperability.
 - OpenUCL's statistical methods are a **clean-room implementation** written from publicly
-  available documentation (the ProUCL Technical Guide and User Guide, which are works of
-  the U.S. Federal Government and therefore in the public domain) and from peer-reviewed
-  statistical literature. It contains **no code** from the ProUCL software. The desktop
+  available documentation (the ProUCL Technical Guide and User Guide, which the U.S. EPA
+  publishes on its website) and from peer-reviewed statistical literature. It contains
+  **no code** from the ProUCL software. The desktop
   interface is modeled on the ProUCL workflow by direct observation of
   the running application.
 - OpenUCL is provided **"as is"**, without warranty of any kind, express or implied,
